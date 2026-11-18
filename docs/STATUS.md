@@ -34,5 +34,32 @@ Known limitations
 - No clouds, held-item view, audio, particles, or third-person camera yet (M11).
 - Stairs, fences, doors and other shaped blocks are M5.
 
-## M2-M12: not started
+## M2 Items, inventory, crafting: done except where noted
+- Items: 95 (block items generated from blocks, plus materials and 26 tools in 5 tiers), tags,
+  per-stack durability and names, validated sanitising of every stack from saves or the network.
+- Inventory: player inventory (hotbar, storage, armor, off-hand), transactional window ops with
+  item-conservation checks (fuzz-tested), click/split/merge/swap/shift/double-click/drop.
+- Crafting: shaped (offset and mirrored), shapeless, tags, processing (smelting/smoking/blasting),
+  cutting, upgrade (keeps name and wear); startup validation including duplication-loop detection;
+  ingredient/output index for search; 2x2 inventory grid and 3x3 workbench.
+- Mining: one rule set for break time, harvest tier, tool effectiveness, wear; timed survival
+  digging validated by the server; crack overlay on the client.
+- Loot tables: pools, weights, alternatives, conditions, functions, simulator; every block covered.
+- Dropped items: physics, pickup delay, merging, despawn, entity budget, saved with their chunk,
+  restored exactly once, replicated to clients that can see them, rendered as spinning cubes or sprites.
+- Containers: chests and furnaces as block entities, spill on break, persistence (chunk format v2
+  with migration from v1), furnace ticks only while it has work and resumes after a restart.
+- Modes: survival (default), build, spectate; build mode uses the same inventory with a free
+  block list. Commands /give and /clear.
+- Verified by `npm run e2e:survival` (UI-driven: dig, pick up, craft in inventory and workbench,
+  place and open a workbench, keyboard navigation) and `tests/survival.test.ts`.
+
+Known limitations
+- Furnaces do not yet show a lit front while burning.
+- No recipe book screen yet (the index and search exist; the UI is M9 together with unlocks).
+- Smoker/blast-furnace and cutting-station blocks are defined as machine types and recipes but
+  have no blocks yet.
+- Armor items do not exist yet (armor slots work and are tested empty); they arrive with M3.
+
+## M3-M12: not started
 See docs/PLAN.md.

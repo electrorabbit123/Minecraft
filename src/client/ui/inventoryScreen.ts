@@ -1,0 +1,208 @@
+/**
+ * Inventory window UI: player inventory, workbench, chest and furnace.
+ *
+ * The screen never changes item state itself. Every click becomes a window op sent to the
+ * server; the server answers with the window's true contents, which this view re-renders.
+ *
+ * Mouse: left click take/place all, right click take half/place one, shift-click quick move,
+ * double click gather, click outside the panel drops the held stack.
+ * Keyboard: arrow keys move between slots, Enter = left click, Space = right click,
+ * Shift+Enter = quick move, 1-9 swap with hotbar, Q drop one (Ctrl+Q whole stack).
+ */
+import type { ItemRegistry } from '../../items/items.ts';
+import type { WindowMsg, WireStack } from '../../net/protocol.ts';
+import { t } from '../i18n.ts';
+import { el } from './dom.ts';
+import { itemNameKey, renderStack, type BlockIcons } from './hud.ts';
+
+export interface InventoryActions {
+  op(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor', slot: number, button?: number, hotbar?: number, all?: boolean): void;
+  close(): void;
+}
+
+/** Visual sections per window kind: [range name, columns, heading key]. */
+const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
+  player: [['armor', 1, 'inventory.armor'], ['grid', 2, 'inventory.crafting'], ['output', 1, 'inventory.result'], ['offhand', 1, 'inventory.offhand'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  workbench: [['grid', 3, 'inventory.crafting'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  chest: [['container', 9, 'inventory.chest'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  furnace: [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+};
+
+export class InventoryView {
+  readonly root: HTMLElement;
+  private readonly items: ItemRegistry;
+  private readonly icons: BlockIcons;
+  private readonly actions: InventoryActions;
+  private readonly slotEls = new Map<number, HTMLButtonElement>();
+  private readonly cursorEl: HTMLElement;
+  private readonly tooltip: HTMLElement;
+  private readonly gauges: HTMLElement;
+  private kind: WindowMsg['kind'] | null = null;
+  private msg: WindowMsg | null = null;
+  private hovered = -1;
+  private lastClick = { slot: -1, at: 0 };
+
+  constructor(items: ItemRegistry, icons: BlockIcons, actions: InventoryActions) {
+    this.items = items;
+    this.icons = icons;
+    this.actions = actions;
+    this.cursorEl = el('div', { class: 'cursor-stack', 'aria-hidden': 'true' });
+    this.tooltip = el('div', { class: 'item-tooltip', role: 'tooltip', hidden: true });
+    this.gauges = el('div', { class: 'gauges', hidden: true });
+    this.root = el('div', { class: 'inventory', 'aria-label': t('inventory.title') });
+    this.root.addEventListener('mousemove', (e) => this.moveCursor(e.clientX, e.clientY));
+    this.root.addEventListener('mousedown', (e) => {
+      // Clicking outside every panel throws the held stack.
+      if (e.target === this.root && this.msg?.cursor) this.actions.op('dropCursor', -1, 0, 0, e.button === 0);
+    });
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.root.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  private build(msg: WindowMsg): void {
+    this.kind = msg.kind;
+    this.slotEls.clear();
+    const panel = el('div', { class: `panel inventory-panel kind-${msg.kind}` }, el('h1', { text: t(`inventory.title.${msg.kind}`) }));
+    const top = el('div', { class: 'inv-top' });
+    const bottom = el('div', { class: 'inv-bottom' });
+    for (const [range, cols, heading] of SECTIONS[msg.kind]) {
+      const r = msg.ranges[range];
+      if (!r) continue;
+      const grid = el('div', { class: `slot-grid range-${range}`, role: 'grid', 'aria-label': t(heading) });
+      grid.style.setProperty('--cols', String(cols));
+      for (let i = r[0]; i < r[1]; i++) grid.append(this.makeSlot(i, range));
+      const section = el('section', { class: `inv-section section-${range}` }, el('h2', { text: t(heading) }), grid);
+      (range === 'storage' || range === 'hotbar' ? bottom : top).append(section);
+      if (range === 'grid' || (msg.kind === 'furnace' && range === 'fuel')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
+    }
+    if (msg.kind === 'furnace') top.append(this.gauges);
+    panel.append(top, bottom, el('p', { class: 'hint', text: t('inventory.hint') }));
+    this.root.replaceChildren(panel, this.cursorEl, this.tooltip);
+  }
+
+  private makeSlot(index: number, range: string): HTMLButtonElement {
+    const b = el('button', { type: 'button', class: `inv-slot role-${range}`, 'data-slot': String(index) });
+    b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      b.focus({ preventScroll: true });
+      this.click(index, e.button === 2 ? 1 : 0, e.shiftKey);
+    });
+    b.addEventListener('mouseenter', () => this.hover(index));
+    b.addEventListener('focus', () => this.hover(index));
+    b.addEventListener('mouseleave', () => this.hover(-1));
+    this.slotEls.set(index, b);
+    return b;
+  }
+
+  private click(slot: number, button: 0 | 1, shift: boolean): void {
+    const now = performance.now();
+    if (shift) this.actions.op('shift', slot);
+    else if (button === 0 && this.lastClick.slot === slot && now - this.lastClick.at < 300 && this.msg?.cursor) this.actions.op('collect', slot);
+    else this.actions.op('click', slot, button);
+    this.lastClick = { slot, at: now };
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const slot = this.hovered;
+    if (/^Digit[1-9]$/.test(e.code) && slot >= 0) {
+      this.actions.op('swap', slot, 0, Number(e.code.slice(5)) - 1);
+      e.preventDefault();
+    } else if (e.code === 'KeyQ' && slot >= 0) {
+      this.actions.op('drop', slot, 0, 0, e.ctrlKey || e.metaKey);
+      e.preventDefault();
+    } else if ((e.code === 'Enter' || e.code === 'Space') && slot >= 0) {
+      this.click(slot, e.code === 'Space' ? 1 : 0, e.shiftKey);
+      e.preventDefault();
+    } else if (e.code.startsWith('Arrow')) {
+      this.moveFocus(e.code);
+      e.preventDefault();
+    } else if (e.code === 'KeyE') {
+      this.actions.close();
+      e.preventDefault();
+    }
+  }
+
+  /** Arrow-key navigation over the visual layout (nearest slot in the pressed direction). */
+  private moveFocus(code: string): void {
+    const current = this.slotEls.get(this.hovered) ?? [...this.slotEls.values()][0];
+    if (!current) return;
+    const from = current.getBoundingClientRect();
+    const dx = code === 'ArrowRight' ? 1 : code === 'ArrowLeft' ? -1 : 0;
+    const dy = code === 'ArrowDown' ? 1 : code === 'ArrowUp' ? -1 : 0;
+    let best: HTMLButtonElement | null = null;
+    let bestScore = Infinity;
+    for (const b of this.slotEls.values()) {
+      if (b === current) continue;
+      const r = b.getBoundingClientRect();
+      const ox = r.left + r.width / 2 - (from.left + from.width / 2);
+      const oy = r.top + r.height / 2 - (from.top + from.height / 2);
+      const along = ox * dx + oy * dy;
+      if (along <= 1) continue;
+      const across = Math.abs(ox * dy) + Math.abs(oy * dx);
+      const score = along + across * 3;
+      if (score < bestScore) {
+        bestScore = score;
+        best = b;
+      }
+    }
+    best?.focus();
+  }
+
+  private hover(slot: number): void {
+    this.hovered = slot;
+    this.renderTooltip();
+  }
+
+  private moveCursor(x: number, y: number): void {
+    this.cursorEl.style.transform = `translate(${x - 18}px, ${y - 18}px)`;
+    this.tooltip.style.transform = `translate(${x + 16}px, ${y + 12}px)`;
+  }
+
+  private renderTooltip(): void {
+    const stack = this.hovered >= 0 ? (this.msg?.slots[this.hovered] ?? null) : null;
+    if (!stack || this.msg?.cursor) {
+      this.tooltip.hidden = true;
+      return;
+    }
+    const def = this.items.get(stack.item);
+    const lines = [el('strong', { text: stack.data?.name ?? t(itemNameKey(this.items, stack.item)) })];
+    if (def?.tool) {
+      lines.push(el('span', { text: t('tooltip.mining_tier', { tier: t(`tier.${def.tool.tier}`) }) }));
+      lines.push(el('span', { text: t('tooltip.damage', { damage: def.tool.damage }) }));
+      lines.push(el('span', { text: t('tooltip.durability', { left: def.tool.durability - (stack.data?.damage ?? 0), max: def.tool.durability }) }));
+    }
+    if (def && def.fuel > 0) lines.push(el('span', { text: t('tooltip.fuel', { seconds: Math.round(def.fuel / 20) }) }));
+    this.tooltip.replaceChildren(...lines);
+    this.tooltip.hidden = false;
+    // The focused slot's tooltip is also its accessible description.
+    this.slotEls.get(this.hovered)?.setAttribute('aria-description', lines.map((l) => l.textContent).join('. '));
+  }
+
+  update(msg: WindowMsg): void {
+    if (this.kind !== msg.kind || !this.msg || this.msg.window !== msg.window) this.build(msg);
+    this.msg = msg;
+    for (const [index, b] of this.slotEls) {
+      const stack: WireStack | null = msg.slots[index] ?? null;
+      renderStack(b, stack, this.icons, this.items);
+      b.setAttribute('aria-label', stack ? `${t(itemNameKey(this.items, stack.item))}${stack.count > 1 ? ` ×${stack.count}` : ''}` : t('hud.empty_slot'));
+    }
+    renderStack(this.cursorEl, msg.cursor, this.icons, this.items);
+    this.cursorEl.hidden = !msg.cursor;
+    if (msg.kind === 'furnace') {
+      this.gauges.hidden = false;
+      const pct = (v: number | undefined): string => `${Math.round((v ?? 0) * 100)}%`;
+      // Each gauge pairs a bar with a number, so progress is readable without colour.
+      this.gauges.replaceChildren(
+        el('div', { class: 'gauge burn', role: 'meter', 'aria-label': t('inventory.fuel_left'), 'aria-valuenow': pct(msg.burn) }, el('span', { style: `--v:${msg.burn ?? 0}` }), el('em', { text: pct(msg.burn) })),
+        el('div', { class: 'gauge progress', role: 'meter', 'aria-label': t('inventory.progress'), 'aria-valuenow': pct(msg.progress) }, el('span', { style: `--v:${msg.progress ?? 0}` }), el('em', { text: pct(msg.progress) })),
+      );
+    }
+    this.renderTooltip();
+  }
+
+  focus(): void {
+    const first = this.slotEls.get(this.msg?.ranges.hotbar?.[0] ?? 0) ?? [...this.slotEls.values()][0];
+    first?.focus({ preventScroll: true });
+  }
+}

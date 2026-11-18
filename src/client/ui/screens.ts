@@ -36,9 +36,12 @@ export interface AppActions {
   sendCommand(text: string): void;
   lastWorld(): string;
   version(): string;
+  /** The inventory window view (owned by the app; the screen only hosts it). */
+  inventoryRoot(): HTMLElement;
+  closeWindow(): void;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error';
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window';
 
 const formatCode = (code: string): string => {
   if (code.startsWith('Mouse')) return t(`input.mouse.${code.slice(5)}`);
@@ -112,6 +115,10 @@ export class Screens {
       this.actions.resume();
       return true;
     }
+    if (name === 'window') {
+      this.actions.closeWindow();
+      return true;
+    }
     if (name === 'palette' || name === 'command') {
       this.clear();
       this.actions.resume();
@@ -154,6 +161,8 @@ export class Screens {
         return this.loading(String(arg ?? ''));
       case 'error':
         return this.error(arg as { title: string; detail: string });
+      case 'window':
+        return el('div', { class: 'window-host' }, this.actions.inventoryRoot());
     }
   }
 
@@ -244,7 +253,7 @@ export class Screens {
   private create(): HTMLElement {
     const name = el('input', { type: 'text', maxLength: 64, value: t('create.default_name'), autofocus: true, id: 'world-name' });
     const seed = el('input', { type: 'text', maxLength: 64, placeholder: t('create.seed_placeholder'), id: 'world-seed', autocomplete: 'off', spellcheck: false });
-    const mode = el('select', { id: 'world-mode' }, el('option', { value: 'build', text: t('mode.build') }), el('option', { value: 'spectate', text: t('mode.spectate') }));
+    const mode = el('select', { id: 'world-mode' }, el('option', { value: 'survive', text: t('mode.survive') }), el('option', { value: 'build', text: t('mode.build') }), el('option', { value: 'spectate', text: t('mode.spectate') }));
     const submit = (): void => this.actions.createWorld(name.value, seed.value, mode.value as GameMode);
     const form = el(
       'form',

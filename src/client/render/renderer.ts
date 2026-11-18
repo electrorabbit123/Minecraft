@@ -44,6 +44,18 @@ export interface FrameState {
   reducedMotion: boolean;
   /** World-space selection boxes [minX,minY,minZ,maxX,maxY,maxZ,...] or null. */
   selection: number[] | null;
+  /** Per-frame geometry drawn with the cutout pass (dropped items). */
+  entities?: DynamicMesh | null;
+  /** Per-frame geometry drawn blended on top (breaking cracks). */
+  overlay?: DynamicMesh | null;
+}
+
+export interface DynamicMesh {
+  data: ArrayBuffer;
+  quads: number;
+  originX: number;
+  originY: number;
+  originZ: number;
 }
 
 export interface RenderStats {
@@ -128,6 +140,8 @@ export class Renderer {
   private readonly skyVao: WebGLVertexArrayObject;
   private readonly lineVao: WebGLVertexArrayObject;
   private readonly lineVbo: WebGLBuffer;
+  /** Two reusable buffers for per-frame geometry: [0] entities, [1] overlay. */
+  private readonly dynamic: LayerBuffers[] = [];
   private readonly sections = new Map<number, SectionMesh>();
   private readonly minY: number;
   private vertexBytes = 0;
@@ -192,6 +206,44 @@ export class Renderer {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
     gl.bindVertexArray(null);
+    for (let i = 0; i < 2; i++) this.dynamic.push(this.createLayer());
+  }
+
+  /** A vertex array + buffer configured for the chunk vertex format. */
+  private createLayer(): LayerBuffers {
+    const gl = this.gl;
+    const layer: LayerBuffers = { vao: gl.createVertexArray()!, vbo: gl.createBuffer()!, quads: 0, bytes: 0 };
+    gl.bindVertexArray(layer.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, VERTEX_BYTES, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 1, gl.UNSIGNED_SHORT, false, VERTEX_BYTES, 6);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, false, VERTEX_BYTES, 8);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, VERTEX_BYTES, 12);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, VERTEX_BYTES, 16);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    gl.bindVertexArray(null);
+    return layer;
+  }
+
+  /** Uploads and draws one per-frame mesh with the chunk program already bound. */
+  private drawDynamic(index: number, mesh: DynamicMesh | null | undefined, frame: FrameState): void {
+    if (!mesh || mesh.quads === 0) return;
+    const gl = this.gl;
+    const layer = this.dynamic[index]!;
+    gl.bindVertexArray(layer.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(mesh.data, 0, mesh.quads * 4 * VERTEX_BYTES), gl.STREAM_DRAW);
+    const p = this.chunkProgram;
+    gl.uniform3f(p.loc('uOffset'), mesh.originX - frame.x, mesh.originY - frame.y, mesh.originZ - frame.z);
+    gl.uniform3f(p.loc('uWorldMod'), 0, 0, 0);
+    gl.drawElements(gl.TRIANGLES, mesh.quads * 6, gl.UNSIGNED_INT, 0);
+    this.stats.drawCalls++;
+    this.stats.triangles += mesh.quads * 2;
   }
 
   setAnisotropy(level: number): void {
@@ -409,6 +461,10 @@ export class Renderer {
     drawLayer(0, false);
     gl.uniform1f(p.loc('uAlphaTest'), 0.4);
     drawLayer(1, false);
+    // Dropped items are small models: draw both faces so thin sprites never vanish edge-on.
+    gl.disable(gl.CULL_FACE);
+    this.drawDynamic(0, frame.entities, frame);
+    gl.enable(gl.CULL_FACE);
 
     /* ---- selection outline ---- */
     if (frame.selection && frame.selection.length >= 6) this.drawSelection(frame, viewProj);
@@ -421,6 +477,16 @@ export class Renderer {
     gl.uniform1f(p.loc('uAlphaTest'), 0.02);
     gl.uniform1f(p.loc('uAnimate'), frame.reducedMotion ? 0 : 1);
     drawLayer(2, true);
+    gl.uniform1f(p.loc('uAnimate'), 0);
+    // Cracks sit on the block surface; a small depth offset keeps them from flickering.
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1, -2);
+    // Overlay quads are seen from outside only (the camera is never inside the mined block), so
+    // winding does not matter; skipping culling keeps the geometry code simple.
+    gl.disable(gl.CULL_FACE);
+    this.drawDynamic(1, frame.overlay, frame);
+    gl.enable(gl.CULL_FACE);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
@@ -470,6 +536,10 @@ export class Renderer {
     gl.deleteTexture(this.texture);
     gl.deleteBuffer(this.indexBuffer);
     gl.deleteBuffer(this.lineVbo);
+    for (const d of this.dynamic) {
+      gl.deleteVertexArray(d.vao);
+      gl.deleteBuffer(d.vbo);
+    }
     gl.deleteVertexArray(this.skyVao);
     gl.deleteVertexArray(this.lineVao);
     gl.deleteProgram(this.chunkProgram.program);

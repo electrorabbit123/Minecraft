@@ -15,7 +15,8 @@ import { getLogger, logHub } from '../core/log.ts';
 import { AABB, clamp, lerp } from '../core/math.ts';
 import { resolvePlacement } from '../blocks/placement.ts';
 import type { GameContent } from '../content/content.ts';
-import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg } from '../net/protocol.ts';
+import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
+import { breakTicks } from '../items/mining.ts';
 import { PortEndpoint } from '../net/transport.ts';
 import { raycastBlocks, type RayHit } from '../physics/collision.ts';
 import { MOVE_STATE_NAMES, bodyBox, createBody, eyeHeight, stepPlayer, type GameMode, type PlayerBody } from '../physics/player.ts';
@@ -25,6 +26,8 @@ import { LightEngine } from '../world/light.ts';
 import { World } from '../world/world.ts';
 import type { Input } from './input.ts';
 import { MeshScheduler } from './mesh/meshScheduler.ts';
+import { addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
+import { cameraBasis } from './render/mat4.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
 import { computeSky, dayFraction, type Rgb } from './render/sky.ts';
 import type { Settings } from './settings.ts';
@@ -33,14 +36,28 @@ const log = getLogger('client');
 const EDIT_REPEAT_MS = 210;
 const SPAWN_READY_RADIUS = 2;
 
-export const DEFAULT_HOTBAR = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw:alder_planks', 'lw:alder_log', 'lw:glass', 'lw:torch', 'lw:stone_slab'];
+export interface ClientItemEntity {
+  item: string;
+  count: number;
+  x: number;
+  y: number;
+  z: number;
+  px: number;
+  py: number;
+  pz: number;
+  spawnedAt: number;
+  updatedAt: number;
+}
 
 export type LoadStage = 'opening' | 'terrain' | 'meshing' | 'ready';
 
 export interface GameCallbacks {
   onLoadProgress(stage: LoadStage, done: number, total: number): void;
   onNotice(level: 'info' | 'warn' | 'error', key: string, params?: Record<string, string | number>): void;
-  onHotbarChange(): void;
+  /** The player's inventory or hotbar selection changed. */
+  onInventoryChange(): void;
+  /** A window opened, changed (msg) or closed (null). */
+  onWindow(msg: WindowMsg | null): void;
   onModeChange(mode: GameMode): void;
   /** The session cannot continue (worker crashed, rejected, world failed to open). */
   onFatal(key: string, detail: string): void;
@@ -95,8 +112,18 @@ export class ClientGame {
   private endpoint: PortEndpoint<ClientMessage, ServerMessage> | null = null;
 
   mode: GameMode = 'build';
-  hotbar: string[];
+  /** Mirror of the server's inventory for this player (41 slots). */
+  inventory: (WireStack | null)[] = new Array<WireStack | null>(41).fill(null);
   selectedSlot = 0;
+  /** The open window, as last sent by the server. */
+  window: WindowMsg | null = null;
+  /** Dropped items in view: authoritative position plus the previous one for interpolation. */
+  readonly entities = new Map<number, ClientItemEntity>();
+  private readonly layerOf: ReadonlyMap<string, number>;
+  private readonly entityMesh = new DynamicMeshBuilder();
+  private readonly overlayMesh = new DynamicMeshBuilder();
+  private dig: { x: number; y: number; z: number; state: number; ticks: number; needed: number } | null = null;
+  private digCooldown = 0;
   target: RayHit | null = null;
   worldName = '';
   private stage: LoadStage = 'opening';
@@ -130,13 +157,13 @@ export class ClientGame {
   corrections = 0;
   private renderStats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
 
-  constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks, hotbar: string[]) {
+  constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks) {
     this.canvas = canvas;
+    this.layerOf = layerOf;
     this.content = content;
     this.settings = settings;
     this.input = input;
     this.callbacks = callbacks;
-    this.hotbar = hotbar;
     const dim = content.dimensions.get('lw:overworld')!;
     this.world = new World(content.blocks, dim);
     this.light = new LightEngine(this.world);
@@ -316,6 +343,42 @@ export class ClientGame {
       case 'stats':
         this.serverStats = msg;
         break;
+      case 'inventory':
+        this.inventory = msg.slots;
+        this.selectedSlot = msg.selected;
+        this.callbacks.onInventoryChange();
+        break;
+      case 'window':
+        this.window = msg;
+        this.callbacks.onWindow(msg);
+        break;
+      case 'windowClosed':
+        if (this.window?.window === msg.window) {
+          this.window = null;
+          this.callbacks.onWindow(null);
+        }
+        break;
+      case 'entitySpawn':
+        this.entities.set(msg.id, { item: msg.item, count: msg.count, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, spawnedAt: performance.now(), updatedAt: performance.now() });
+        break;
+      case 'entityMove':
+        for (let i = 0; i + 3 < msg.data.length; i += 4) {
+          const e = this.entities.get(msg.data[i]!);
+          if (!e) continue;
+          e.px = e.x;
+          e.py = e.y;
+          e.pz = e.z;
+          e.x = msg.data[i + 1]!;
+          e.y = msg.data[i + 2]!;
+          e.z = msg.data[i + 3]!;
+          e.updatedAt = performance.now();
+        }
+        break;
+      case 'entityRemove':
+        for (const id of msg.ids) this.entities.delete(id);
+        break;
+      case 'digProgress':
+        break;
       case 'pong':
         break;
     }
@@ -338,6 +401,7 @@ export class ClientGame {
   /* ---------------------------------------------------------------------------------------- */
 
   private tick(): void {
+    this.tickDigging();
     const body = this.body;
     const cfg = this.content.physics;
     this.prevX = body.x;
@@ -373,63 +437,143 @@ export class ClientGame {
   /* ---------------------------------------------------------------------------------------- */
 
   private interact(now: number, eyeX: number, eyeY: number, eyeZ: number): void {
-    const blocks = this.content.blocks;
+    const { blocks, items } = this.content;
     const look = lookVector(this.body.yaw, this.body.pitch);
-    this.target = this.mode === 'spectate' ? null : raycastBlocks(this.world, blocks, eyeX, eyeY, eyeZ, look.x, look.y, look.z, this.content.physics.player.creativeReach);
+    const reach = this.mode === 'build' ? this.content.physics.player.creativeReach : this.content.physics.player.reach;
+    this.target = this.mode === 'spectate' ? null : raycastBlocks(this.world, blocks, eyeX, eyeY, eyeZ, look.x, look.y, look.z, reach);
     const input = this.input;
 
     for (let i = 0; i < 9; i++) if (input.consumePress(`hotbar_${i + 1}` as 'hotbar_1', now)) this.selectSlot(i);
     const wheel = input.takeWheel();
     if (wheel !== 0) this.selectSlot((((this.selectedSlot + wheel) % 9) + 9) % 9);
+    if (input.consumePress('drop', now) && this.mode !== 'spectate') this.endpoint?.send({ t: 'dropHeld', all: input.isDown('sprint') });
 
     const attackPressed = input.consumePress('attack', now);
     const usePressed = input.consumePress('use', now);
     const pickPressed = input.consumePress('pick_block', now);
     const hit = this.target;
-    if (!hit || this.mode !== 'build') return;
+    if (!hit || this.mode === 'spectate') return;
 
     if (pickPressed) {
       const def = blocks.defOf(hit.state);
-      if (def.modelType !== 'none' && !def.tags.has('dev')) {
-        this.hotbar[this.selectedSlot] = def.id;
-        this.callbacks.onHotbarChange();
-      }
-    }
-    const wantBreak = attackPressed || (input.isDown('attack') && now >= this.nextEditAt);
-    const wantPlace = usePressed || (input.isDown('use') && now >= this.nextEditAt);
-    if (wantBreak) {
-      this.nextEditAt = now + EDIT_REPEAT_MS;
-      // Predict, then ask. If the server disagrees it sends the true state back.
-      this.world.setState(hit.x, hit.y, hit.z, blocks.airState);
-      this.endpoint?.send({ t: 'break', x: hit.x, y: hit.y, z: hit.z });
-    } else if (wantPlace) {
-      this.nextEditAt = now + EDIT_REPEAT_MS;
-      const def = blocks.defs.get(this.hotbar[this.selectedSlot] ?? '');
-      if (!def) return;
-      const hitY = clamp(hit.hitY - hit.y, 0, 1);
-      const result = resolvePlacement(blocks, this.world, { x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, def });
-      if (!result) return;
-      if (blocks.solid[result.state] === 1) {
-        const me = bodyBox(this.body, this.content.physics);
-        const boxes = blocks.collisionBoxes(result.state);
-        for (let i = 0; i < boxes.length; i += 6) {
-          if (me.intersectsBox(result.x + boxes[i]!, result.y + boxes[i + 1]!, result.z + boxes[i + 2]!, result.x + boxes[i + 3]!, result.y + boxes[i + 4]!, result.z + boxes[i + 5]!)) return;
+      if (items.get(def.id)) {
+        if (this.mode === 'build') this.endpoint?.send({ t: 'creativeSet', slot: this.selectedSlot, item: def.id });
+        else {
+          const slot = this.inventory.findIndex((s, i) => i < 9 && s?.item === def.id);
+          if (slot >= 0) this.selectSlot(slot);
         }
       }
-      this.world.setState(result.x, result.y, result.z, result.state);
-      this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
     }
+
+    // Survival digging is handled per tick (it takes time); build mode breaks on click.
+    if (this.mode === 'build') {
+      const wantBreak = attackPressed || (input.isDown('attack') && now >= this.nextEditAt);
+      if (wantBreak) {
+        this.nextEditAt = now + EDIT_REPEAT_MS;
+        // Predict, then ask. If the server disagrees it sends the true state back.
+        this.world.setState(hit.x, hit.y, hit.z, blocks.airState);
+        this.endpoint?.send({ t: 'break', x: hit.x, y: hit.y, z: hit.z });
+        return;
+      }
+    }
+
+    const wantUse = usePressed || (input.isDown('use') && now >= this.nextEditAt);
+    if (!wantUse) return;
+    this.nextEditAt = now + EDIT_REPEAT_MS;
+    // Blocks with a window open it, unless crouching (which lets you place against them).
+    const targetDef = blocks.defOf(hit.state);
+    if ((targetDef.interaction || targetDef.blockEntity) && !input.isDown('crouch')) {
+      if (usePressed) this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z });
+      return;
+    }
+    const held = this.heldStack();
+    const def = held ? blocks.defs.get(items.get(held.item)?.block ?? '') : undefined;
+    if (!def) return;
+    const hitY = clamp(hit.hitY - hit.y, 0, 1);
+    const result = resolvePlacement(blocks, this.world, { x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, def, yaw: this.body.yaw });
+    if (!result) return;
+    if (blocks.solid[result.state] === 1) {
+      const me = bodyBox(this.body, this.content.physics);
+      const boxes = blocks.collisionBoxes(result.state);
+      for (let i = 0; i < boxes.length; i += 6) {
+        if (me.intersectsBox(result.x + boxes[i]!, result.y + boxes[i + 1]!, result.z + boxes[i + 2]!, result.x + boxes[i + 3]!, result.y + boxes[i + 4]!, result.z + boxes[i + 5]!)) return;
+      }
+    }
+    this.world.setState(result.x, result.y, result.z, result.state);
+    this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
+  }
+
+  /** Survival digging, advanced once per simulation tick so its timing matches the server's. */
+  private tickDigging(): void {
+    const { blocks, items } = this.content;
+    const hit = this.target;
+    const holding = this.mode === 'survive' && this.isReady && this.input.isDown('attack') && hit !== null;
+    if (!holding || !hit) {
+      if (this.dig) {
+        this.endpoint?.send({ t: 'dig', x: this.dig.x, y: this.dig.y, z: this.dig.z, action: 'abort' });
+        this.dig = null;
+      }
+      return;
+    }
+    if (this.digCooldown > 0) {
+      this.digCooldown--;
+      return;
+    }
+    const state = this.world.getState(hit.x, hit.y, hit.z);
+    if (!this.dig || this.dig.x !== hit.x || this.dig.y !== hit.y || this.dig.z !== hit.z || this.dig.state !== state) {
+      if (this.dig) this.endpoint?.send({ t: 'dig', x: this.dig.x, y: this.dig.y, z: this.dig.z, action: 'abort' });
+      this.dig = { x: hit.x, y: hit.y, z: hit.z, state, ticks: 0, needed: breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround }) };
+      this.endpoint?.send({ t: 'dig', x: hit.x, y: hit.y, z: hit.z, action: 'start' });
+    }
+    const d = this.dig;
+    if (!Number.isFinite(d.needed)) return;
+    // Conditions can change mid-dig (jumping, entering water); re-evaluate each tick.
+    d.needed = breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround });
+    d.ticks++;
+    if (d.ticks >= d.needed) {
+      this.world.setState(d.x, d.y, d.z, blocks.airState);
+      this.endpoint?.send({ t: 'break', x: d.x, y: d.y, z: d.z });
+      this.dig = null;
+      // A short pause between blocks, as when digging by hand.
+      this.digCooldown = d.needed === 0 ? 0 : 5;
+    }
+  }
+
+  /** Breaking progress for the overlay: the block and a stage 0..9, or null. */
+  digProgress(): { x: number; y: number; z: number; stage: number } | null {
+    const d = this.dig;
+    if (!d || !Number.isFinite(d.needed) || d.needed <= 0) return null;
+    return { x: d.x, y: d.y, z: d.z, stage: Math.min(9, Math.floor((d.ticks / d.needed) * 10)) };
+  }
+
+  heldStack(): WireStack | null {
+    return this.inventory[this.selectedSlot] ?? null;
   }
 
   selectSlot(slot: number): void {
     if (slot === this.selectedSlot) return;
     this.selectedSlot = slot;
-    this.callbacks.onHotbarChange();
+    this.endpoint?.send({ t: 'select', slot });
+    this.callbacks.onInventoryChange();
   }
 
-  setHotbarSlot(slot: number, blockId: string): void {
-    this.hotbar[slot] = blockId;
-    this.callbacks.onHotbarChange();
+  /** Build mode: put any block or item into the selected hotbar slot. */
+  setHotbarSlot(slot: number, itemId: string): void {
+    this.endpoint?.send({ t: 'creativeSet', slot, item: itemId });
+  }
+
+  openInventory(): void {
+    this.endpoint?.send({ t: 'openInventory' });
+  }
+
+  closeWindow(): void {
+    if (this.window) this.endpoint?.send({ t: 'closeWindow', window: this.window.window });
+  }
+
+  /** Sends one inventory operation for the open window; the server answers with the new contents. */
+  windowOp(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor', slot: number, button = 0, hotbar = 0, all = false): void {
+    if (!this.window) return;
+    this.endpoint?.send({ t: 'windowOp', window: this.window.window, op, slot, button, hotbar, all });
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -535,6 +679,7 @@ export class ClientGame {
     // Nothing is drawn behind the loading screen: the time goes to building the world instead.
     if (this.stage !== 'ready') return;
     const sprinting = this.body.state === 1 && !this.settings.reducedMotion ? 4 : 0;
+    this.buildDynamic(camX, camY, camZ, now);
     this.renderer.resize(this.settings.pixelRatio * Math.min(window.devicePixelRatio || 1, 2));
     this.renderStats = this.renderer.render({
       x: camX,
@@ -550,8 +695,42 @@ export class ClientGame {
       gamma: this.settings.gamma,
       reducedMotion: this.settings.reducedMotion,
       selection,
+      entities: this.entityMesh.quads > 0 ? this.dynamicOf(this.entityMesh) : null,
+      overlay: this.overlayMesh.quads > 0 ? this.dynamicOf(this.overlayMesh) : null,
     });
   };
+
+  private dynamicOf(m: DynamicMeshBuilder): { data: ArrayBuffer; quads: number; originX: number; originY: number; originZ: number } {
+    return { data: m.data, quads: m.quads, originX: m.originX, originY: m.originY, originZ: m.originZ };
+  }
+
+  /** Rebuilds per-frame geometry: dropped items (interpolated between server updates) and cracks. */
+  private buildDynamic(camX: number, camY: number, camZ: number, now: number): void {
+    const { blocks, items } = this.content;
+    const em = this.entityMesh;
+    em.reset(camX, camY, camZ);
+    const right = cameraBasis(this.body.yaw, 0).right;
+    const time = this.settings.reducedMotion ? 0 : now / 1000;
+    for (const [id, e] of this.entities) {
+      // Server positions arrive each tick; blend from the previous one over one tick.
+      const k = Math.min(1, (now - e.updatedAt) / this.tickMs);
+      const x = e.px + (e.x - e.px) * k;
+      const y = e.py + (e.y - e.py) * k;
+      const z = e.pz + (e.z - e.pz) * k;
+      if (Math.abs(x - camX) > 100 || Math.abs(z - camZ) > 100) continue;
+      const light = this.world.getLight(Math.floor(x), Math.floor(y + 0.2), Math.floor(z));
+      addItemEntity(em, blocks, items, this.layerOf, e.item, e.count, x, y, z, time, id % 97, right, light >> 4, light & 15);
+    }
+    const om = this.overlayMesh;
+    om.reset(camX, camY, camZ);
+    const dig = this.digProgress();
+    if (dig) {
+      const layer = this.layerOf.get(`crack_${dig.stage}`);
+      const state = this.world.getState(dig.x, dig.y, dig.z);
+      const light = this.world.getLight(dig.x, dig.y + 1, dig.z);
+      if (layer !== undefined) addCracks(om, blocks.selectionBoxes(state), dig.x, dig.y, dig.z, layer, light >> 4, light & 15);
+    }
+  }
 
   debugInfo(): DebugInfo {
     const b = this.body;

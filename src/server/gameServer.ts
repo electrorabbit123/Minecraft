@@ -49,6 +49,7 @@ import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type
 const log = getLogger('server');
 
 const OVERWORLD = 'lw:overworld';
+const BUILD_STARTER = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw:alder_planks', 'lw:alder_log', 'lw:glass', 'lw:torch', 'lw:stone_slab'];
 const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
 const CHUNK_SENDS_PER_TICK = 8;
@@ -338,6 +339,7 @@ export class GameServer {
   private audit(player: ServerPlayer, event: string, detail: string): void {
     player.violations++;
     this.auditLog.push({ tick: this.tickCount, player: player.id || '(handshake)', event, detail });
+    log.debug('Rejected client action', { player: player.id, event, detail });
     if (this.auditLog.length > 500) this.auditLog.splice(0, this.auditLog.length - 500);
     if (player.violations > MAX_VIOLATIONS) {
       log.warn('Disconnecting client after repeated invalid messages', { player: player.id, violations: player.violations });
@@ -553,6 +555,13 @@ export class GameServer {
     player.x = pos.x;
     player.y = pos.y;
     player.z = pos.z;
+    if (player.isNew && player.mode === 'build') {
+      // A new builder starts with a useful palette; survival players start empty-handed.
+      BUILD_STARTER.forEach((item, i) => {
+        if (this.content.items.get(item)) player.items.inventory.slots[i] = { item, count: this.content.items.maxStack(item) };
+      });
+      player.items.inventory.markChanged();
+    }
     player.isNew = false;
     player.phase = 'playing';
     player.lastMoveTick = this.tickCount;

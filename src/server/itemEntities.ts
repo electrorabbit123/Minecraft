@@ -140,7 +140,8 @@ export class ItemEntities {
       if (e.pickupDelay === 0) {
         for (const p of players) {
           if (!p.alive) continue;
-          if (Math.abs(p.x - e.x) > 1 || Math.abs(p.z - e.z) > 1 || e.y < p.y - 0.5 || e.y > p.y + 2.3) continue;
+          // The player's box grown by 1 sideways and 0.5 vertically, against the item's own box.
+          if (Math.abs(p.x - e.x) > 1 + SIZE / 2 || Math.abs(p.z - e.z) > 1 + SIZE / 2 || e.y + SIZE < p.y - 0.5 || e.y > p.y + 2.3) continue;
           const taken = tryPickup(p.id, { ...e.stack });
           if (taken > 0) {
             e.stack.count -= taken;

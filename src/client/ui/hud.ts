@@ -4,6 +4,8 @@
  * only touched when their value actually changed.
  */
 import { TintType, type BlockRegistry } from '../../blocks/registry.ts';
+import type { ItemRegistry } from '../../items/items.ts';
+import type { WireStack } from '../../net/protocol.ts';
 import type { DebugInfo } from '../game.ts';
 import { t } from '../i18n.ts';
 import { TILE } from '../render/textureGen.ts';
@@ -18,53 +20,88 @@ const DEFAULT_TINTS: Record<number, [number, number, number]> = {
 
 export const blockNameKey = (id: string): string => `block.${id.replace(':', '.')}`;
 
-/** Renders small block icons from the same baked tiles the world uses. */
+/** Localization key for any item: block items use the block's name. */
+export const itemNameKey = (items: ItemRegistry, id: string): string => (items.get(id)?.block ? blockNameKey(id) : `item.${id.replace(':', '.')}`);
+
+/** Renders small icons for blocks and items from the same baked tiles the world uses. */
 export class BlockIcons {
   private readonly cache = new Map<string, string>();
   private readonly blocks: BlockRegistry;
+  private readonly items: ItemRegistry;
   private readonly tiles: readonly Uint8ClampedArray[];
+  private readonly layerOf: ReadonlyMap<string, number>;
 
-  constructor(blocks: BlockRegistry, tiles: readonly Uint8ClampedArray[]) {
+  constructor(blocks: BlockRegistry, items: ItemRegistry, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>) {
     this.blocks = blocks;
+    this.items = items;
     this.tiles = tiles;
+    this.layerOf = layerOf;
   }
 
-  url(blockId: string): string {
-    const cached = this.cache.get(blockId);
+  url(id: string): string {
+    const cached = this.cache.get(id);
     if (cached !== undefined) return cached;
     let url = '';
-    const def = this.blocks.defs.get(blockId);
-    if (def) {
-      const state = def.defaultState;
-      const cube = this.blocks.cubeModel(state);
-      const quads = this.blocks.quadModel(state);
-      // Side face for cubes (it shows the most character), first quad for models.
-      const layer = cube ? cube.layers[3]! : quads?.[0]?.layer;
-      const tint = cube ? cube.tints[3]! : (quads?.[0]?.tint ?? TintType.None);
-      const tile = layer === undefined ? undefined : this.tiles[layer];
-      if (tile) {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = TILE;
-        const ctx = canvas.getContext('2d')!;
-        const image = ctx.createImageData(TILE, TILE);
-        const rgb = DEFAULT_TINTS[tint];
-        const masked = tint === TintType.GrassMasked;
-        for (let i = 0; i < tile.length; i += 4) {
-          const a = tile[i + 3]! / 255;
-          for (let c = 0; c < 3; c++) {
-            const v = tile[i + c]!;
-            image.data[i + c] = rgb ? (masked ? v + (v * (rgb[c]! / 255) - v) * a : (v * rgb[c]!) / 255) : v;
-          }
-          image.data[i + 3] = masked ? 255 : tile[i + 3]!;
-        }
-        ctx.putImageData(image, 0, 0);
-        url = canvas.toDataURL();
+    let layer: number | undefined;
+    let tint: number = TintType.None;
+    const item = this.items.get(id);
+    if (item?.texture) layer = this.layerOf.get(item.texture);
+    else {
+      const def = this.blocks.defs.get(id);
+      if (def) {
+        const state = def.defaultState;
+        const cube = this.blocks.cubeModel(state);
+        const quads = this.blocks.quadModel(state);
+        // Front for facing blocks, a side face for other cubes, the first quad for models.
+        layer = cube ? cube.layers[def.modelType === 'facing' ? 2 : 3]! : quads?.[0]?.layer;
+        tint = cube ? cube.tints[3]! : (quads?.[0]?.tint ?? TintType.None);
       }
     }
-    this.cache.set(blockId, url);
+    const tile = layer === undefined ? undefined : this.tiles[layer];
+    if (tile && typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = TILE;
+      const ctx = canvas.getContext('2d')!;
+      const image = ctx.createImageData(TILE, TILE);
+      const rgb = DEFAULT_TINTS[tint];
+      const masked = tint === TintType.GrassMasked;
+      for (let i = 0; i < tile.length; i += 4) {
+        const a = tile[i + 3]! / 255;
+        for (let c = 0; c < 3; c++) {
+          const v = tile[i + c]!;
+          image.data[i + c] = rgb ? (masked ? v + (v * (rgb[c]! / 255) - v) * a : (v * rgb[c]!) / 255) : v;
+        }
+        image.data[i + 3] = masked ? 255 : tile[i + 3]!;
+      }
+      ctx.putImageData(image, 0, 0);
+      url = canvas.toDataURL();
+    }
+    this.cache.set(id, url);
     return url;
   }
 }
+
+/**
+ * The visual of one inventory slot: icon, count and durability bar. Shared by the HUD hotbar and
+ * every inventory screen so stacks look the same everywhere.
+ */
+export const renderStack = (slot: HTMLElement, stack: WireStack | null, icons: BlockIcons, items: ItemRegistry): void => {
+  slot.replaceChildren();
+  if (!stack) return;
+  const url = icons.url(stack.item);
+  if (url) slot.append(el('img', { src: url, alt: '', draggable: false }));
+  if (stack.count > 1) slot.append(el('span', { class: 'count', text: String(stack.count) }));
+  const tool = items.get(stack.item)?.tool;
+  const damage = stack.data?.damage ?? 0;
+  if (tool && damage > 0) {
+    const left = 1 - damage / tool.durability;
+    // Length shows wear; the bar also changes from a solid to a striped pattern when low, so it
+    // does not rely on colour alone.
+    const bar = el('span', { class: `durability${left < 0.25 ? ' low' : ''}` });
+    bar.style.setProperty('--left', String(left));
+    slot.append(bar);
+  }
+};
 
 export interface HudGroups {
   crosshair: boolean;
@@ -82,15 +119,18 @@ export class Hud {
   private readonly prompt: HTMLElement;
   private readonly debug: HTMLElement;
   private readonly icons: BlockIcons;
+  private readonly items: ItemRegistry;
   private lastHotbar = '';
+  private lastSelectedItem = '';
   private lastCoords = '';
   private lastDebug = '';
   private lastNoticeAt = 0;
   private lastNoticeText = '';
   debugVisible = false;
 
-  constructor(parent: HTMLElement, icons: BlockIcons) {
+  constructor(parent: HTMLElement, icons: BlockIcons, items: ItemRegistry) {
     this.icons = icons;
+    this.items = items;
     this.crosshair = el('div', { class: 'crosshair', 'aria-hidden': 'true' });
     this.hotbar = el('div', { class: 'hotbar', role: 'listbox', 'aria-label': t('hud.hotbar') });
     this.itemName = el('div', { class: 'item-name', 'aria-hidden': 'true' });
@@ -113,25 +153,29 @@ export class Hud {
     this.coords.hidden = !groups.coordinates;
   }
 
-  updateHotbar(slots: readonly string[], selected: number): void {
-    const stamp = `${slots.join('|')}#${selected}`;
+  updateHotbar(slots: readonly (WireStack | null)[], selected: number): void {
+    const stamp = `${JSON.stringify(slots.slice(0, 9))}#${selected}`;
     if (stamp === this.lastHotbar) return;
+    const selectionChanged = !this.lastHotbar.endsWith(`#${selected}`) || JSON.stringify(slots[selected]?.item) !== this.lastSelectedItem;
     this.lastHotbar = stamp;
+    this.lastSelectedItem = JSON.stringify(slots[selected]?.item);
     this.hotbar.replaceChildren(
-      ...slots.map((id, i) => {
-        const name = t(`block.${id.replace(':', '.')}`);
-        const slot = el('div', { class: `slot${i === selected ? ' selected' : ''}`, role: 'option', 'aria-selected': String(i === selected), 'aria-label': `${i + 1}: ${name}`, title: name });
-        const url = this.icons.url(id);
-        if (url) slot.append(el('img', { src: url, alt: '', draggable: false }));
+      ...slots.slice(0, 9).map((stack, i) => {
+        const name = stack ? t(itemNameKey(this.items, stack.item)) : t('hud.empty_slot');
+        const slot = el('div', { class: `slot${i === selected ? ' selected' : ''}`, role: 'option', 'aria-selected': String(i === selected), 'aria-label': `${i + 1}: ${name}${stack && stack.count > 1 ? ` ×${stack.count}` : ''}`, title: name });
+        renderStack(slot, stack, this.icons, this.items);
         // The number and the thick frame mark selection without relying on colour.
         slot.append(el('span', { class: 'key', text: String(i + 1) }));
         return slot;
       }),
     );
-    this.itemName.textContent = t(blockNameKey(slots[selected] ?? ''));
-    this.itemName.classList.remove('fade');
-    void this.itemName.offsetWidth;
-    this.itemName.classList.add('fade');
+    if (selectionChanged) {
+      const held = slots[selected];
+      this.itemName.textContent = held ? t(itemNameKey(this.items, held.item)) : '';
+      this.itemName.classList.remove('fade');
+      void this.itemName.offsetWidth;
+      this.itemName.classList.add('fade');
+    }
   }
 
   updateCoords(x: number, y: number, z: number, facing: string): void {

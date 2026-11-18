@@ -18,8 +18,9 @@
     "dev": "node tools/build.ts && node tools/serve.ts",
     "e2e": "node tools/e2e.ts",
     "genmap": "node tools/genmap.ts",
-    "ci": "npm run typecheck && npm run validate && npm test && npm run build && npm run e2e && npm run e2e:file",
-    "e2e:file": "node tools/e2e.ts --file --shots test-output/e2e-file"
+    "ci": "npm run typecheck && npm run validate && npm test && npm run build && npm run e2e && npm run e2e:survival && npm run e2e:file",
+    "e2e:file": "node tools/e2e.ts --file --shots test-output/e2e-file",
+    "e2e:survival": "node tools/e2e-survival.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

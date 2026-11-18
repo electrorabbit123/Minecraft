@@ -131,3 +131,35 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .reduced-motion *, .reduced-motion *::before, .reduced-motion *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 .reduced-motion .item-name.fade { opacity: 1; animation: none; }
 @media (prefers-reduced-motion: reduce) { .bar-fill { transition: none; } .btn:active { transform: none; } }
+
+/* ---------- inventory ---------- */
+.window-host { width: 100%; height: 100%; display: grid; place-items: center; }
+.inventory { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; overflow: auto; }
+.inventory-panel { width: fit-content; max-width: 100%; gap: 0.6rem; }
+.inventory-panel > .hint { max-width: 30rem; font-size: 0.8rem; }
+.inv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+.inv-bottom { display: grid; gap: 0.6rem; }
+.inv-section h2 { margin: 0 0 0.25rem; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.slot-grid { display: grid; grid-template-columns: repeat(var(--cols), var(--slot)); gap: 0.2rem; --slot: clamp(2.2rem, 7.4vw, 3rem); }
+.arrow { font-size: 1.6rem; color: var(--muted); }
+.inv-slot, .slot { position: relative; }
+.inv-slot { width: var(--slot); height: var(--slot); padding: 0; display: grid; place-items: center; background: #0f1317; border: 2px solid #3a4551; border-radius: 0.3rem; cursor: pointer; color: var(--text); font: inherit; }
+.inv-slot:hover, .inv-slot:focus-visible { background: #26303a; border-color: var(--focus); }
+.inv-slot.role-output { width: calc(var(--slot) * 1.2); height: calc(var(--slot) * 1.2); border-color: var(--accent); }
+.inv-slot img, .cursor-stack img { width: 72%; height: 72%; image-rendering: pixelated; pointer-events: none; }
+.count { position: absolute; right: 0.15rem; bottom: 0.05rem; font-size: 0.75rem; font-weight: 700; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; pointer-events: none; }
+.durability { position: absolute; left: 12%; right: 12%; bottom: 0.18rem; height: 0.2rem; background: #000; pointer-events: none; }
+.durability::after { content: ""; position: absolute; inset: 0; width: calc(var(--left) * 100%); background: #7ee05a; }
+.durability.low::after { background: repeating-linear-gradient(90deg, #f0a030 0 3px, #000 3px 4px); }
+.cursor-stack { position: fixed; left: 0; top: 0; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; pointer-events: none; z-index: 5; }
+.item-tooltip { position: fixed; left: 0; top: 0; z-index: 6; display: grid; gap: 0.15rem; max-width: 18rem; padding: 0.45rem 0.6rem; background: rgba(10, 12, 16, 0.96); border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.85rem; pointer-events: none; }
+.item-tooltip span { color: var(--muted); }
+.gauges { display: grid; gap: 0.35rem; min-width: 8rem; }
+.gauge { position: relative; height: 1.1rem; background: #0f1317; border: 1px solid var(--line); border-radius: 0.3rem; overflow: hidden; }
+.gauge span { position: absolute; inset: 0; width: calc(var(--v) * 100%); }
+.gauge.burn span { background: #e2741c; }
+.gauge.progress span { background: #d8d8d8; }
+.gauge em { position: relative; display: block; text-align: center; font-size: 0.72rem; font-style: normal; line-height: 1.1rem; color: #fff; text-shadow: 0 0 2px #000; }
+.slot .count { font-size: 0.7rem; }
+.slot .durability { bottom: 0.25rem; }
+.high-contrast .inv-slot { border-color: #fff; background: #000; }

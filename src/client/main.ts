@@ -9,12 +9,14 @@ import { loadContent, type GameContent } from '../content/content.ts';
 import type { GameMode } from '../physics/player.ts';
 import { IdbStore } from '../server/save/idbStore.ts';
 import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
-import { ClientGame, DEFAULT_HOTBAR, type WorkerUrls } from './game.ts';
+import { ClientGame, type WorkerUrls } from './game.ts';
+import { InventoryView } from './ui/inventoryScreen.ts';
 import { setLanguage, t } from './i18n.ts';
 import { Input, type Action } from './input.ts';
-import { bakeTextures, validateTextureSet, type TextureSet } from './render/textureGen.ts';
+import { buildTextureLayers } from './render/atlas.ts';
+import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
 import { loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
-import { BlockIcons, Hud, blockNameKey } from './ui/hud.ts';
+import { BlockIcons, Hud, itemNameKey } from './ui/hud.ts';
 import { Screens, type AppActions, type ScreenName } from './ui/screens.ts';
 
 declare const __DEV__: boolean;
@@ -36,7 +38,6 @@ const resolveWorkerUrls = (): WorkerUrls => {
 };
 
 const log = getLogger('app');
-const HOTBAR_KEY = 'loamwright.buildbar';
 
 const storage = (): Storage | undefined => {
   try {
@@ -51,9 +52,11 @@ class App {
   private readonly uiRoot: HTMLElement;
   private readonly content: GameContent;
   private readonly tiles: Uint8ClampedArray[];
+  private readonly layerOf: ReadonlyMap<string, number>;
   private readonly input: Input;
   private readonly screens: Screens;
   private readonly hud: Hud;
+  private readonly inventoryView: InventoryView;
   private readonly icons: BlockIcons;
   private settings: Settings;
   private game: ClientGame | null = null;
@@ -73,7 +76,7 @@ class App {
     this.content = loadContent();
     const textures = texturesJson as TextureSet;
     const problems = validateTextureSet(textures);
-    const baked = bakeTextures(textures, this.content.blocks.textureNames);
+    const baked = buildTextureLayers(this.content, textures);
     if (problems.length > 0 || baked.missing.length > 0) {
       throw new GameError(`Texture assets are invalid: ${[...problems, ...baked.missing.map((m) => `missing texture "${m}"`)].join('; ')}`, {
         subsystem: 'render',
@@ -83,12 +86,17 @@ class App {
       });
     }
     this.tiles = baked.tiles;
-    this.icons = new BlockIcons(this.content.blocks, this.tiles);
+    this.layerOf = baked.layerOf;
+    this.icons = new BlockIcons(this.content.blocks, this.content.items, this.tiles, this.layerOf);
 
     this.input = new Input(this.settings.bindings);
     this.input.attach(this.canvas);
     this.input.onPress = (action) => this.onAction(action);
-    this.hud = new Hud(this.uiRoot, this.icons);
+    this.hud = new Hud(this.uiRoot, this.icons, this.content.items);
+    this.inventoryView = new InventoryView(this.content.items, this.icons, {
+      op: (op, slot, button, hotbar, all) => this.game?.windowOp(op, slot, button, hotbar, all),
+      close: () => this.game?.closeWindow(),
+    });
     this.screens = new Screens(this.uiRoot, this.actions());
     this.screens.onChange = (active) => this.onScreenChange(active);
     this.applySettings();
@@ -195,10 +203,9 @@ class App {
           this.capture = resolve;
         }),
       placeableBlocks: () =>
-        this.content.blocks.defs
+        this.content.items.defs
           .values()
-          .filter((d) => d.modelType !== 'none' && !d.tags.has('dev'))
-          .map((d) => ({ id: d.id, name: t(blockNameKey(d.id)), tags: [...d.tags] }))
+          .map((d) => ({ id: d.id, name: t(itemNameKey(this.content.items, d.id)), tags: [...d.tags] }))
           .sort((a, b) => a.name.localeCompare(b.name)),
       iconUrl: (id) => this.icons.url(id),
       assignHotbar: (id) => {
@@ -207,6 +214,11 @@ class App {
       },
       sendCommand: (text) => this.game?.sendCommand(text),
       lastWorld: () => this.settings.lastWorld,
+      inventoryRoot: () => this.inventoryView.root,
+      closeWindow: () => {
+        if (this.game?.window) this.game.closeWindow();
+        else this.screens.clear();
+      },
       version: () => __VERSION__,
     };
   }
@@ -232,16 +244,6 @@ class App {
     this.game?.applySettings(s);
   }
 
-  private loadHotbar(): string[] {
-    try {
-      const raw: unknown = JSON.parse(storage()?.getItem(HOTBAR_KEY) ?? 'null');
-      if (Array.isArray(raw) && raw.length === 9 && raw.every((id) => typeof id === 'string' && this.content.blocks.defs.has(id))) return raw as string[];
-    } catch {
-      /* fall through to defaults */
-    }
-    return [...DEFAULT_HOTBAR];
-  }
-
   private async play(resolveWorld: (game: ClientGame) => Promise<string>): Promise<void> {
     if (this.game) return;
     this.quitting = false;
@@ -249,7 +251,7 @@ class App {
     const urls = resolveWorkerUrls();
     let game: ClientGame;
     try {
-      game = new ClientGame(this.canvas, this.content, this.tiles, this.settings, this.input, urls, {
+      game = new ClientGame(this.canvas, this.content, this.tiles, this.layerOf, this.settings, this.input, urls, {
         onLoadProgress: (stage, done, total) => {
           this.screens.setLoading(stage, done, total);
           if (stage === 'ready' && this.screens.active === 'loading') {
@@ -259,16 +261,22 @@ class App {
           }
         },
         onNotice: (level, key, params) => this.hud.notice(level, t(key, params)),
-        onHotbarChange: () => {
-          try {
-            storage()?.setItem(HOTBAR_KEY, JSON.stringify(this.game?.hotbar ?? []));
-          } catch {
-            /* non-essential */
+        onInventoryChange: () => this.refreshHud(),
+        onWindow: (msg) => {
+          if (msg) {
+            if (this.screens.active !== 'window') {
+              this.screens.show('window');
+              this.inventoryView.update(msg);
+              this.inventoryView.focus();
+            } else this.inventoryView.update(msg);
+          } else if (this.screens.active === 'window') {
+            this.screens.clear();
+            this.lockPointer();
           }
         },
         onModeChange: (mode: GameMode) => this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) })),
         onFatal: (key, detail) => this.fail(t(key), detail),
-      }, this.loadHotbar());
+      });
     } catch (e) {
       this.fail(t('error.start_failed'), String(describeError(e).message ?? e));
       return;
@@ -341,7 +349,11 @@ class App {
     }
     if (this.screens.active) return;
     if (action === 'pause') this.screens.show('pause');
-    else if (action === 'inventory') this.screens.show('palette');
+    else if (action === 'inventory') {
+      // Builders pick from every block; survivors open their real inventory.
+      if (game.mode === 'build') this.screens.show('palette');
+      else if (game.mode === 'survive') game.openInventory();
+    }
     else if (action === 'command') this.screens.show('command');
   }
 
@@ -349,7 +361,7 @@ class App {
     const game = this.game;
     if (!game?.isReady) return;
     const info = game.debugInfo();
-    this.hud.updateHotbar(game.hotbar, game.selectedSlot);
+    this.hud.updateHotbar(game.inventory, game.selectedSlot);
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);
     if (this.screens.active === null && !this.input.enabled) this.onScreenChange(null);

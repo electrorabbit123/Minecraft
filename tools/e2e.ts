@@ -17,6 +17,7 @@ interface Page {
   on(event: string, fn: (arg: { type(): string; text(): string; message?: string }) => void): void;
   click(selector: string): Promise<void>;
   fill(selector: string, value: string): Promise<void>;
+  selectOption(selector: string, value: string): Promise<unknown>;
   waitForSelector(selector: string, opts?: { timeout?: number; state?: string }): Promise<unknown>;
   waitForFunction(fn: string, arg?: unknown, opts?: { timeout?: number }): Promise<unknown>;
   evaluate<T>(fn: string): Promise<T>;
@@ -66,8 +67,10 @@ const server = await startServer(PORT);
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 const consoleErrors: string[] = [];
+const rejections: string[] = [];
 page.on('console', (m) => {
   if (m.type() === 'error') consoleErrors.push(m.text());
+  if (m.text().includes('Rejected client action')) rejections.push(m.text().slice(0, 300));
 });
 page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message ?? String(e)}`));
 
@@ -95,6 +98,7 @@ try {
   await page.click('#btn-new-world');
   await page.fill('#world-name', 'E2E World');
   await page.fill('#world-seed', 'e2e-fixed-seed');
+  await page.selectOption('#world-mode', 'build');
   const t0 = Date.now();
   await page.click('#btn-create');
   await page.waitForSelector('.screen-loading', { timeout: 10_000 });
@@ -124,7 +128,7 @@ try {
   check(!b0.flying && b0.onGround, `a new player starts standing on the ground (state "${b0.state}")`);
 
   // A single jump rises about 1.25 blocks and comes back down (needs headroom; forests may not have it).
-  const headroom = await page.evaluate<boolean>(`(() => { const g = ${game}, b = g.body; for (let dy = 2; dy <= 3; dy++) if (g.world.getState(Math.floor(b.x), Math.floor(b.y) + dy, Math.floor(b.z)) !== 0) return false; return true; })()`);
+  const headroom = await page.evaluate<boolean>(`(() => { const g = ${game}, b = g.body; for (let dy = 2; dy <= 4; dy++) for (const ox of [-0.3, 0.3]) for (const oz of [-0.3, 0.3]) if (g.world.getState(Math.floor(b.x + ox), Math.floor(b.y) + dy, Math.floor(b.z + oz)) !== 0) return false; return true; })()`);
   if (headroom) {
     // Sample the height inside the page so the measurement does not depend on automation latency.
     await page.evaluate(`(() => { window.__apex = -1e9; window.__apexTimer = setInterval(() => { window.__apex = Math.max(window.__apex, ${game}.body.y); }, 4); })()`);
@@ -230,7 +234,8 @@ try {
   await page.waitForSelector('.palette-item[data-block="lw:glass"]');
   await page.screenshot({ path: `${shots}/06-palette.png` });
   await page.click('.palette-item[data-block="lw:glass"]');
-  check((await page.evaluate<string>(`${game}.hotbar[${game}.selectedSlot]`)) === 'lw:glass', 'choosing a block in the list assigns it to the selected hotbar slot');
+  await page.waitForFunction(`${game}.heldStack() && ${game}.heldStack().item === 'lw:glass'`, undefined, { timeout: 5_000 }).catch(() => {});
+  check((await page.evaluate<string>(`${game}.heldStack() ? ${game}.heldStack().item : ''`)) === 'lw:glass', 'choosing a block in the list puts it in the selected hotbar slot (via the server)');
   await page.keyboard.press('F3');
   await page.waitForTimeout(400);
   check(await page.evaluate<boolean>(`!document.querySelector('.debug').hidden && document.querySelector('.debug').textContent.includes('biome')`), 'debug overlay shows live data');
@@ -283,12 +288,14 @@ try {
     .evaluate<string>(`(() => { const a = window.__lw && window.__lw.app, g = window.__lw && window.__lw.game; if (!g) return 'no game'; const b = g.body, i = a.input; return JSON.stringify({ enabled: i.enabled, screen: a.screens.active, held: [...i.held], heldCodes: [...i.heldCodes], doubleTaps: [...i.doubleTaps], mode: g.mode, flying: b.flying, onGround: b.onGround, y: b.y, corrections: g.corrections, focus: document.activeElement && document.activeElement.tagName, hidden: document.hidden }); })()`)
     .catch((err: unknown) => String(err));
   console.log(`state at failure: ${dump}`);
+  if (rejections.length) console.log(`server rejections:\n  ${rejections.slice(-8).join('\n  ')}`);
   if (consoleErrors.length) console.log(`console errors:\n  ${consoleErrors.slice(0, 12).join('\n  ')}`);
 } finally {
   await browser.close();
   server.close();
 }
 
+if (failures.length && rejections.length) console.log(`server rejections:\n  ${rejections.slice(-8).join('\n  ')}`);
 writeFileSync(`${shots}/result.json`, JSON.stringify({ passed: failures.length === 0, failures }, null, 2));
 console.log(failures.length === 0 ? '\nE2E PASSED' : `\nE2E FAILED (${failures.length})`);
 process.exit(failures.length === 0 ? 0 : 1);

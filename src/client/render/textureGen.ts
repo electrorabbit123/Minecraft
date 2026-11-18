@@ -581,6 +581,29 @@ const GENERATORS: Record<string, Generator> = {
     }
   },
 
+  /**
+   * Breaking cracks, one texture per stage (`scale` = stage 0..9). Branching dark lines that grow
+   * from the centre; drawn as a translucent overlay on the block being mined.
+   */
+  cracks: (t, p, r, seed) => {
+    const stage = r.scale ?? 0;
+    for (let i = 0; i < TILE * TILE; i++) t.set(i % TILE, Math.floor(i / TILE), p[0]!, 0);
+    const branches = 2 + stage;
+    const length = 3 + stage * 0.9;
+    for (let b = 0; b < branches; b++) {
+      let x = 7.5 + (pixelHash(seed, b, 9) - 0.5) * 3;
+      let y = 7.5 + (pixelHash(seed, b, 8) - 0.5) * 3;
+      let a = pixelHash(seed, b, 0) * Math.PI * 2;
+      for (let k = 0; k < length; k++) {
+        const ix = Math.round(x), iy = Math.round(y);
+        if (ix >= 0 && iy >= 0 && ix < TILE && iy < TILE) t.set(ix, iy, k % 3 === 0 ? p[1]! : p[0]!, 200);
+        a += (pixelHash(seed, b * 31 + k, 1) - 0.5) * 1.2;
+        x += Math.cos(a);
+        y += Math.sin(a);
+      }
+    }
+  },
+
   /** Development marker for content that could not be resolved. Deliberately loud. */
   checker: (t, p) => {
     for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, ((x >> 3) + (y >> 3)) % 2 === 0 ? p[0]! : p[1]!);

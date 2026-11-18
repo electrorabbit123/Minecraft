@@ -1162,5 +1162,95 @@
   ],
   "seed": 250,
   "feature": "shears"
+ },
+ "crack_0": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 0
+ },
+ "crack_1": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 1
+ },
+ "crack_2": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 2
+ },
+ "crack_3": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 3
+ },
+ "crack_4": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 4
+ },
+ "crack_5": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 5
+ },
+ "crack_6": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 6
+ },
+ "crack_7": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 7
+ },
+ "crack_8": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 8
+ },
+ "crack_9": {
+  "gen": "cracks",
+  "colors": [
+   "#0c0a08",
+   "#2a2520"
+  ],
+  "seed": 300,
+  "scale": 9
  }
 }

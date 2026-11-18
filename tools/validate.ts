@@ -38,6 +38,7 @@ const baked = bakeTextures(textures, content.blocks.textureNames);
 for (const name of baked.missing) errors.push(`texture "${name}" is referenced by a block but has no recipe in assets/textures.json`);
 const used = new Set(content.blocks.textureNames);
 for (const item of content.items.defs.values()) if (item.texture) used.add(item.texture);
+for (let i = 0; i < 10; i++) used.add(`crack_${i}`);
 const itemTextures = bakeTextures(textures, content.items.defs.values().filter((i) => i.texture).map((i) => i.texture));
 for (const name of itemTextures.missing) errors.push(`texture "${name}" is referenced by an item but has no recipe in assets/textures.json`);
 for (const r of Object.values(textures)) if (r.base) used.add(r.base);

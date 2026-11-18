@@ -308,6 +308,8 @@ test('items: dropped items unload with their chunk and come back, never duplicat
   const h = await openHarness(store, await newWorld(store, 'survive-unload', 'S', 'build'));
   const c = await h.join('Walker', 2);
   await h.run(20);
+  // Builders start with a palette; empty it so the thrown stack is exactly the one given here.
+  c.send({ t: 'command', text: '/clear' });
   c.send({ t: 'command', text: '/give glass 7' });
   await h.run(2);
   c.send({ t: 'select', slot: c.inventory.findIndex((s) => s?.item === 'lw:glass') });
