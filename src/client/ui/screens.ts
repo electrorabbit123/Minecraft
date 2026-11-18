@@ -1,0 +1,469 @@
+/**
+ * Menu screens. Each screen has an explicit open/close lifecycle managed by `Screens`: opening
+ * one gives it input focus, Escape goes back, and only one screen is active at a time.
+ * No text is hard-coded here; everything goes through localization keys.
+ */
+import type { GameMode } from '../../physics/player.ts';
+import type { WorldSummary } from '../../server/save/worldStorage.ts';
+import type { LoadStage } from '../game.ts';
+import { t } from '../i18n.ts';
+import { ACTIONS, DEFAULT_BINDINGS, findConflicts, type Action } from '../input.ts';
+import { SETTING_RANGES, type NumericSetting, type Settings } from '../settings.ts';
+import { button, confirmDialog, el, field, focusFirst, slider, toggle, trapFocus } from './dom.ts';
+
+export interface PlaceableBlock {
+  id: string;
+  name: string;
+  tags: string[];
+}
+
+export interface AppActions {
+  listWorlds(): Promise<WorldSummary[]>;
+  playWorld(id: string): void;
+  createWorld(name: string, seed: string, mode: GameMode): void;
+  deleteWorld(id: string): Promise<void>;
+  renameWorld(id: string, name: string): Promise<void>;
+  resume(): void;
+  saveNow(): void;
+  quitToTitle(): void;
+  settings(): Settings;
+  updateSettings(patch: Partial<Settings>): void;
+  /** Resolves with the next key/mouse code pressed, or null if cancelled with Escape. */
+  captureBinding(): Promise<string | null>;
+  placeableBlocks(): PlaceableBlock[];
+  iconUrl(id: string): string;
+  assignHotbar(id: string): void;
+  sendCommand(text: string): void;
+  lastWorld(): string;
+  version(): string;
+}
+
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error';
+
+const formatCode = (code: string): string => {
+  if (code.startsWith('Mouse')) return t(`input.mouse.${code.slice(5)}`);
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  return code.replace(/([a-z])([A-Z])/g, '$1 $2');
+};
+
+export class Screens {
+  private readonly host: HTMLElement;
+  private readonly actions: AppActions;
+  private stack: { name: ScreenName; node: HTMLElement }[] = [];
+  private loadingBar: HTMLElement | null = null;
+  private loadingText: HTMLElement | null = null;
+  /** Called whenever the active screen changes (null = no menu open). */
+  onChange: ((active: ScreenName | null) => void) | null = null;
+
+  constructor(host: HTMLElement, actions: AppActions) {
+    this.host = host;
+    this.actions = actions;
+  }
+
+  get active(): ScreenName | null {
+    return this.stack[this.stack.length - 1]?.name ?? null;
+  }
+
+  /** Opens a screen on top of the current one (Back returns to it). */
+  open(name: ScreenName, arg?: unknown): void {
+    const node = this.build(name, arg);
+    node.classList.add('screen', `screen-${name}`);
+    node.setAttribute('role', name === 'loading' ? 'status' : 'dialog');
+    trapFocus(node);
+    for (const s of this.stack) s.node.hidden = true;
+    this.stack.push({ name, node });
+    this.host.append(node);
+    focusFirst(node);
+    this.onChange?.(name);
+  }
+
+  /** Replaces every open screen with this one. */
+  show(name: ScreenName, arg?: unknown): void {
+    this.clear(false);
+    this.open(name, arg);
+  }
+
+  back(): void {
+    const top = this.stack.pop();
+    if (!top) return;
+    top.node.remove();
+    const next = this.stack[this.stack.length - 1];
+    if (next) {
+      next.node.hidden = false;
+      focusFirst(next.node);
+    }
+    this.onChange?.(next?.name ?? null);
+  }
+
+  clear(notify = true): void {
+    for (const s of this.stack) s.node.remove();
+    this.stack = [];
+    this.loadingBar = this.loadingText = null;
+    if (notify) this.onChange?.(null);
+  }
+
+  /** Handles Escape for the active screen. Returns true if it was consumed. */
+  escape(): boolean {
+    const name = this.active;
+    if (!name) return false;
+    if (name === 'loading' || name === 'title' || name === 'error') return true;
+    if (name === 'pause') {
+      this.actions.resume();
+      return true;
+    }
+    if (name === 'palette' || name === 'command') {
+      this.clear();
+      this.actions.resume();
+      return true;
+    }
+    this.back();
+    return true;
+  }
+
+  setLoading(stage: LoadStage, done: number, total: number): void {
+    if (!this.loadingBar || !this.loadingText) return;
+    const fraction = total > 0 ? done / total : 0;
+    // Three stages share one bar; each owns a third, so it only ever moves forward.
+    const base = stage === 'opening' ? 0 : stage === 'terrain' ? 1 / 3 : stage === 'meshing' ? 2 / 3 : 1;
+    const value = Math.min(1, base + (stage === 'ready' ? 0 : fraction / 3));
+    this.loadingBar.style.width = `${(value * 100).toFixed(1)}%`;
+    this.loadingBar.parentElement!.setAttribute('aria-valuenow', String(Math.round(value * 100)));
+    this.loadingText.textContent = t(`loading.${stage}`, { done, total });
+  }
+
+  private build(name: ScreenName, arg: unknown): HTMLElement {
+    switch (name) {
+      case 'title':
+        return this.title();
+      case 'worlds':
+        return this.worlds();
+      case 'create':
+        return this.create();
+      case 'settings':
+        return this.settings();
+      case 'pause':
+        return this.pause();
+      case 'credits':
+        return this.credits();
+      case 'palette':
+        return this.palette();
+      case 'command':
+        return this.command();
+      case 'loading':
+        return this.loading(String(arg ?? ''));
+      case 'error':
+        return this.error(arg as { title: string; detail: string });
+    }
+  }
+
+  private panel(titleKey: string, ...children: (Node | null)[]): HTMLElement {
+    const panel = el('div', { class: 'panel' }, el('h1', { text: t(titleKey) }));
+    for (const c of children) if (c) panel.append(c);
+    return el('div', { 'aria-label': t(titleKey) }, panel);
+  }
+
+  private title(): HTMLElement {
+    const last = this.actions.lastWorld();
+    return el(
+      'div',
+      { 'aria-label': t('title.name') },
+      el(
+        'div',
+        { class: 'panel title' },
+        el('h1', { class: 'logo', text: t('title.name') }),
+        el('p', { class: 'tagline', text: t('title.tagline') }),
+        last ? button('title.continue', () => this.actions.playWorld(last), { variant: 'primary', id: 'btn-continue' }) : null,
+        button('title.worlds', () => this.open('worlds'), { variant: last ? undefined : 'primary', id: 'btn-worlds' }),
+        button('title.settings', () => this.open('settings'), { id: 'btn-settings' }),
+        button('title.credits', () => this.open('credits')),
+        el('p', { class: 'version', text: t('title.version', { version: this.actions.version() }) }),
+      ),
+    );
+  }
+
+  private worlds(): HTMLElement {
+    const list = el('div', { class: 'world-list', role: 'list', 'aria-busy': 'true' }, el('p', { text: t('worlds.loading') }));
+    const refresh = (): void => {
+      void this.actions.listWorlds().then(
+        (worlds) => {
+          list.setAttribute('aria-busy', 'false');
+          if (worlds.length === 0) {
+            list.replaceChildren(el('p', { class: 'hint', text: t('worlds.empty') }));
+            return;
+          }
+          list.replaceChildren(...worlds.map((w) => this.worldRow(w, refresh)));
+        },
+        (e: unknown) => list.replaceChildren(el('p', { class: 'error-text', text: t('worlds.list_failed', { detail: e instanceof Error ? e.message : String(e) }) })),
+      );
+    };
+    refresh();
+    return this.panel('worlds.title', list, el('div', { class: 'row' }, button('worlds.create', () => this.open('create'), { variant: 'primary', id: 'btn-new-world' }), button('ui.back', () => this.back(), { variant: 'quiet' })));
+  }
+
+  private worldRow(w: WorldSummary, refresh: () => void): HTMLElement {
+    const meta = w.meta;
+    if (!meta) {
+      return el(
+        'div',
+        { class: 'world damaged', role: 'listitem' },
+        el('div', { class: 'world-info' }, el('strong', { text: w.id }), el('span', { class: 'error-text', text: t('worlds.damaged', { detail: w.error ?? '' }) })),
+        button('worlds.delete', () => void this.confirmDelete(w.id, w.id, refresh), { variant: 'danger' }),
+      );
+    }
+    const played = new Date(meta.lastPlayedAt).toLocaleString();
+    const minutes = Math.round(meta.playTimeTicks / 20 / 60);
+    return el(
+      'div',
+      { class: 'world', role: 'listitem' },
+      el(
+        'div',
+        { class: 'world-info' },
+        el('strong', { text: meta.name }),
+        el('span', { class: 'hint', text: t('worlds.details', { played, minutes, mode: t(`mode.${meta.defaultMode}`), version: meta.generationVersion }) }),
+      ),
+      el(
+        'div',
+        { class: 'row' },
+        button('worlds.play', () => this.actions.playWorld(meta.id), { variant: 'primary' }),
+        button('worlds.rename', () => {
+          const next = window.prompt(t('worlds.rename_prompt'), meta.name);
+          if (next && next.trim()) void this.actions.renameWorld(meta.id, next.trim().slice(0, 64)).then(refresh);
+        }),
+        button('worlds.delete', () => void this.confirmDelete(meta.id, meta.name, refresh), { variant: 'danger' }),
+      ),
+    );
+  }
+
+  private async confirmDelete(id: string, name: string, refresh: () => void): Promise<void> {
+    if (!(await confirmDialog(this.host, 'worlds.delete_title', 'worlds.delete_body', 'worlds.delete_confirm', { name }))) return;
+    await this.actions.deleteWorld(id);
+    refresh();
+  }
+
+  private create(): HTMLElement {
+    const name = el('input', { type: 'text', maxLength: 64, value: t('create.default_name'), autofocus: true, id: 'world-name' });
+    const seed = el('input', { type: 'text', maxLength: 64, placeholder: t('create.seed_placeholder'), id: 'world-seed', autocomplete: 'off', spellcheck: false });
+    const mode = el('select', { id: 'world-mode' }, el('option', { value: 'build', text: t('mode.build') }), el('option', { value: 'spectate', text: t('mode.spectate') }));
+    const submit = (): void => this.actions.createWorld(name.value, seed.value, mode.value as GameMode);
+    const form = el(
+      'form',
+      {
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          submit();
+        },
+      },
+      field('create.name', name),
+      field('create.seed', seed, 'create.seed_hint'),
+      field('create.mode', mode, 'create.mode_hint'),
+      el('div', { class: 'row' }, el('button', { type: 'submit', class: 'btn primary', text: t('create.submit'), id: 'btn-create' }), button('ui.back', () => this.back(), { variant: 'quiet' })),
+    );
+    return this.panel('create.title', form);
+  }
+
+  private pause(): HTMLElement {
+    return this.panel(
+      'pause.title',
+      button('pause.resume', () => this.actions.resume(), { variant: 'primary', id: 'btn-resume' }),
+      button('title.settings', () => this.open('settings'), { id: 'btn-pause-settings' }),
+      button('pause.save', () => this.actions.saveNow()),
+      button('pause.quit', () => this.actions.quitToTitle(), { id: 'btn-quit' }),
+    );
+  }
+
+  private credits(): HTMLElement {
+    return this.panel('credits.title', el('p', { text: t('credits.body') }), el('p', { class: 'hint', text: t('credits.assets') }), button('ui.back', () => this.back(), { variant: 'quiet' }));
+  }
+
+  private loading(worldName: string): HTMLElement {
+    this.loadingBar = el('div', { class: 'bar-fill' });
+    this.loadingText = el('p', { class: 'loading-text', text: t('loading.opening', { done: 0, total: 1 }) });
+    return this.panel(
+      'loading.title',
+      worldName ? el('p', { class: 'hint', text: worldName }) : null,
+      el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'aria-label': t('loading.title') }, this.loadingBar),
+      this.loadingText,
+    );
+  }
+
+  private error(info: { title: string; detail: string }): HTMLElement {
+    return this.panel(
+      'error.title',
+      el('p', { class: 'error-text', text: info.title }),
+      info.detail ? el('pre', { class: 'error-detail', text: info.detail }) : null,
+      button('error.back_to_title', () => this.actions.quitToTitle(), { variant: 'primary' }),
+    );
+  }
+
+  private command(): HTMLElement {
+    const input = el('input', { type: 'text', maxLength: 255, autofocus: true, autocomplete: 'off', spellcheck: false, 'aria-label': t('command.label'), value: '/' });
+    const form = el(
+      'form',
+      {
+        class: 'command-line',
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          const text = input.value.trim();
+          if (text.length > 1) this.actions.sendCommand(text);
+          this.clear();
+          this.actions.resume();
+        },
+      },
+      input,
+    );
+    return el('div', { 'aria-label': t('command.label') }, form);
+  }
+
+  private palette(): HTMLElement {
+    const all = this.actions.placeableBlocks();
+    const grid = el('div', { class: 'palette-grid', role: 'listbox', 'aria-label': t('palette.title') });
+    const count = el('p', { class: 'hint', role: 'status' });
+    const render = (query: string): void => {
+      const q = query.trim().toLowerCase();
+      const matches = all.filter((b) => q === '' || b.name.toLowerCase().includes(q) || b.id.includes(q) || b.tags.some((tag) => tag.includes(q)));
+      count.textContent = t('palette.count', { count: matches.length });
+      grid.replaceChildren(
+        ...matches.map((b) => {
+          const url = this.actions.iconUrl(b.id);
+          return el(
+            'button',
+            { type: 'button', class: 'palette-item', role: 'option', title: b.name, 'aria-label': b.name, 'data-block': b.id, onclick: () => {
+              this.actions.assignHotbar(b.id);
+              this.clear();
+              this.actions.resume();
+            } },
+            url ? el('img', { src: url, alt: '', draggable: false }) : null,
+            el('span', { text: b.name }),
+          );
+        }),
+      );
+    };
+    const search = el('input', { type: 'search', placeholder: t('palette.search'), 'aria-label': t('palette.search'), autofocus: true, oninput: () => render(search.value) });
+    render('');
+    return this.panel('palette.title', el('p', { class: 'hint', text: t('palette.hint') }), search, count, grid, button('ui.close', () => {
+      this.clear();
+      this.actions.resume();
+    }, { variant: 'quiet' }));
+  }
+
+  private settings(): HTMLElement {
+    const a = this.actions;
+    const s = a.settings();
+    const numeric = (key: NumericSetting, labelKey: string, format: (v: number) => string = String, hint?: string): HTMLElement => {
+      const sl = slider(s[key], SETTING_RANGES[key], (v) => a.updateSettings({ [key]: v }), format);
+      return field(labelKey, sl.root, hint, sl.input);
+    };
+    const flag = (key: keyof Settings, labelKey: string, hint?: string): HTMLElement => field(labelKey, toggle(s[key] as boolean, (v) => a.updateSettings({ [key]: v })), hint);
+    const percent = (v: number): string => `${Math.round(v * 100)}%`;
+
+    const tabs: { key: string; content: () => HTMLElement }[] = [
+      {
+        key: 'settings.tab.video',
+        content: () =>
+          el(
+            'div',
+            {},
+            numeric('renderDistance', 'settings.render_distance', (v) => t('settings.chunks', { count: v }), 'settings.render_distance_hint'),
+            numeric('fov', 'settings.fov', (v) => `${v}°`),
+            numeric('gamma', 'settings.gamma', (v) => v.toFixed(2)),
+            numeric('pixelRatio', 'settings.resolution', percent, 'settings.resolution_hint'),
+            numeric('anisotropy', 'settings.anisotropy', (v) => `${v}x`),
+          ),
+      },
+      {
+        key: 'settings.tab.controls',
+        content: () => {
+          const list = el('div', { class: 'bindings' });
+          const warning = el('p', { class: 'error-text', role: 'status' });
+          const render = (): void => {
+            const bindings = a.settings().bindings;
+            const conflicts = findConflicts(bindings);
+            warning.textContent = conflicts.length > 0 ? t('settings.binding_conflict', { keys: conflicts.map((c) => `${formatCode(c.code)} (${c.actions.map((x) => t(`action.${x}`)).join(', ')})`).join('; ') }) : '';
+            list.replaceChildren(
+              ...ACTIONS.map((action: Action) => {
+                const current = bindings[action];
+                const rebind = button('settings.rebind', () => {
+                  rebind.textContent = t('settings.press_key');
+                  void a.captureBinding().then((code) => {
+                    if (code) a.updateSettings({ bindings: { ...a.settings().bindings, [action]: [code] } });
+                    render();
+                  });
+                });
+                rebind.setAttribute('aria-label', t('settings.rebind_label', { action: t(`action.${action}`) }));
+                return el('div', { class: 'binding' }, el('span', { text: t(`action.${action}`) }), el('kbd', { text: current.length > 0 ? current.map(formatCode).join(' / ') : t('settings.unbound') }), rebind);
+              }),
+            );
+          };
+          render();
+          return el(
+            'div',
+            {},
+            numeric('sensitivity', 'settings.sensitivity', percent),
+            flag('invertY', 'settings.invert_y'),
+            flag('toggleCrouch', 'settings.toggle_crouch', 'settings.toggle_hint'),
+            flag('toggleSprint', 'settings.toggle_sprint'),
+            el('h2', { text: t('settings.bindings') }),
+            warning,
+            list,
+            button('settings.reset_controls', () => {
+              void confirmDialog(this.host, 'settings.reset_title', 'settings.reset_body', 'settings.reset_confirm').then((ok) => {
+                if (!ok) return;
+                a.updateSettings({ bindings: structuredClone(DEFAULT_BINDINGS) });
+                render();
+              });
+            }, { variant: 'danger' }),
+          );
+        },
+      },
+      {
+        key: 'settings.tab.interface',
+        content: () =>
+          el(
+            'div',
+            {},
+            field('settings.player_name', el('input', { type: 'text', maxLength: 24, value: s.playerName, onchange: (e: Event) => a.updateSettings({ playerName: (e.target as HTMLInputElement).value }) }), 'settings.player_name_hint'),
+            numeric('uiScale', 'settings.ui_scale', percent),
+            flag('showCoordinates', 'settings.show_coordinates'),
+            flag('hudCrosshair', 'settings.show_crosshair'),
+            flag('hudHotbar', 'settings.show_hotbar'),
+          ),
+      },
+      {
+        key: 'settings.tab.accessibility',
+        content: () =>
+          el(
+            'div',
+            {},
+            numeric('textScale', 'settings.text_scale', percent),
+            flag('highContrast', 'settings.high_contrast', 'settings.high_contrast_hint'),
+            flag('reducedMotion', 'settings.reduced_motion', 'settings.reduced_motion_hint'),
+          ),
+      },
+    ];
+
+    const body = el('div', { class: 'tab-body', role: 'tabpanel' });
+    const tabButtons: HTMLButtonElement[] = [];
+    const select = (index: number): void => {
+      tabButtons.forEach((b, i) => {
+        b.setAttribute('aria-selected', String(i === index));
+        b.tabIndex = i === index ? 0 : -1;
+      });
+      body.replaceChildren(tabs[index]!.content());
+    };
+    const tablist = el('div', { class: 'tabs', role: 'tablist' });
+    tabs.forEach((tab, i) => {
+      const b = el('button', { type: 'button', class: 'tab', role: 'tab', text: t(tab.key), onclick: () => select(i), onkeydown: (e: Event) => {
+        const k = (e as KeyboardEvent).key;
+        if (k !== 'ArrowRight' && k !== 'ArrowLeft') return;
+        const next = (i + (k === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+        select(next);
+        tabButtons[next]!.focus();
+      } });
+      tabButtons.push(b);
+      tablist.append(b);
+    });
+    select(0);
+    return this.panel('settings.title', tablist, body, button('ui.done', () => this.back(), { variant: 'primary' }));
+  }
+}

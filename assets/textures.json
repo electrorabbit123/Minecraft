@@ -1,0 +1,62 @@
+{
+  "dev_missing": { "gen": "checker", "colors": ["#ff00dc", "#141414"], "dev": true },
+
+  "stone": { "gen": "mottle", "colors": ["#6d6f73", "#797b7f", "#85878b", "#8f9195"], "seed": 11, "scale": 4 },
+  "slate": { "gen": "strata", "colors": ["#3a3c46", "#42444f", "#4b4d59", "#555764"], "seed": 12 },
+  "worldstone": { "gen": "mottle", "colors": ["#0f0f14", "#17171e", "#22222c", "#2e2e3a"], "seed": 13, "scale": 2, "density": 0.6 },
+  "cobble": { "gen": "cobble", "colors": ["#4b4d52", "#6f7176", "#7d7f84", "#8b8d92", "#989a9f"], "seed": 14 },
+  "stone_bricks": { "gen": "bricks", "colors": ["#55575b", "#74767a", "#808286", "#8c8e92", "#989a9e"], "seed": 15 },
+
+  "dirt": { "gen": "mottle", "colors": ["#5d4127", "#6b4c2f", "#795737", "#876240"], "seed": 21, "scale": 4, "density": 0.5 },
+  "grass_top": { "gen": "grass_top", "colors": ["#a4a4a4", "#b6b6b6", "#c8c8c8", "#dadada", "#e8e8e8"], "seed": 22 },
+  "grass_side": { "gen": "grass_side", "base": "dirt", "colors": ["#a8a8a8", "#bcbcbc", "#d0d0d0", "#e4e4e4"], "seed": 23 },
+  "moss": { "gen": "mottle", "colors": ["#3f6f4a", "#4a8056", "#559162", "#62a36f"], "seed": 24, "scale": 4, "density": 0.55 },
+  "mud": { "gen": "mottle", "colors": ["#3b3027", "#44382e", "#4e4135", "#584a3c"], "seed": 25, "scale": 8, "density": 0.3 },
+  "clay": { "gen": "mottle", "colors": ["#8f96a3", "#9aa1ae", "#a5acb9", "#b0b7c4"], "seed": 26, "scale": 8, "density": 0.2 },
+  "sand": { "gen": "mottle", "colors": ["#cdbd8b", "#d6c796", "#dfd1a1", "#e7daad"], "seed": 27, "scale": 4, "density": 0.6 },
+  "gravel": { "gen": "cobble", "colors": ["#63605d", "#807c78", "#8e8a86", "#9c9894", "#787470"], "seed": 28 },
+  "sandstone_top": { "gen": "mottle", "colors": ["#cdb884", "#d6c28f", "#dfcc9a"], "seed": 29, "scale": 8, "density": 0.2 },
+  "sandstone_side": { "gen": "strata", "colors": ["#bfa874", "#cbb582", "#d6c28f", "#e0cd9c"], "seed": 30 },
+  "ochre_clay": { "gen": "strata", "colors": ["#a8672f", "#b47238", "#bf7d42"], "seed": 31 },
+  "rust_clay": { "gen": "strata", "colors": ["#8a3f2b", "#964832", "#a2523a"], "seed": 32 },
+  "cream_clay": { "gen": "strata", "colors": ["#cdb393", "#d6bd9e", "#dfc8aa"], "seed": 33 },
+  "snow": { "gen": "mottle", "colors": ["#e3ebf2", "#ebf2f8", "#f3f8fc", "#fbfdff"], "seed": 34, "scale": 8, "density": 0.25 },
+  "ice": { "gen": "ice", "colors": ["#8fbbe6", "#a3c9ee", "#b8d7f5", "#e6f3ff"], "seed": 35, "alpha": 0.82 },
+
+  "water": { "gen": "fluid", "colors": ["#b9c4cf", "#c8d2dc", "#d7e0e8", "#e9eff4"], "seed": 41, "alpha": 0.68 },
+  "magma": { "gen": "fluid", "colors": ["#c2360c", "#e25a10", "#f58a1c", "#ffc84a"], "seed": 42, "alpha": 1.0 },
+
+  "alder_log_side": { "gen": "bark", "colors": ["#3d2c1d", "#4a3624", "#57402b", "#644b33"], "seed": 51 },
+  "alder_log_end": { "gen": "rings", "colors": ["#4a3624", "#a8834f", "#b8935c", "#c8a36a"], "seed": 52 },
+  "alder_planks": { "gen": "planks", "colors": ["#6e5230", "#96733f", "#a8834c", "#b8935a", "#c6a268"], "seed": 53 },
+  "fir_log_side": { "gen": "bark", "colors": ["#2a1f18", "#35271e", "#402f25", "#4b382c"], "seed": 54 },
+  "fir_log_end": { "gen": "rings", "colors": ["#35271e", "#7a5a3a", "#886645", "#967250"], "seed": 55 },
+  "fir_planks": { "gen": "planks", "colors": ["#4a3422", "#6b4c31", "#7a583a", "#886443", "#96704c"], "seed": 56 },
+  "palebark_log_side": { "gen": "bark_banded", "colors": ["#3a3a36", "#cfcabb", "#dad6c8", "#e5e2d6"], "seed": 57 },
+  "palebark_log_end": { "gen": "rings", "colors": ["#d2cdbf", "#cbb58a", "#d6c198", "#e0cca6"], "seed": 58 },
+  "palebark_planks": { "gen": "planks", "colors": ["#a08c62", "#c9b888", "#d4c495", "#decfa2", "#e7d9b0"], "seed": 59 },
+
+  "leaves_broad": { "gen": "leaves", "colors": ["#8a8a8a", "#a2a2a2", "#bababa", "#d2d2d2"], "seed": 61, "density": 0.74 },
+  "leaves_needle": { "gen": "needles", "colors": ["#1f4a35", "#28593f", "#32684a", "#3c7755"], "seed": 62, "density": 0.68 },
+  "leaves_pale": { "gen": "leaves", "colors": ["#7fa84a", "#93ba58", "#a7cb68", "#bbdb7a"], "seed": 63, "density": 0.66 },
+
+  "glass": { "gen": "glass", "colors": ["#c4dfe8", "#e2f1f6", "#ffffff"], "seed": 71 },
+  "torch": { "gen": "torch", "colors": ["#5a3f22", "#7a5a34", "#d9651a", "#ffb02e", "#fff2a8"], "seed": 72 },
+  "glowmoss": { "gen": "mottle", "colors": ["#1f6b63", "#2a8f80", "#3bb89f", "#7ff0d0"], "seed": 73, "scale": 4, "density": 0.6 },
+
+  "coal_ore": { "gen": "ore", "base": "stone", "colors": ["#1a1a1c", "#26262a", "#35353a"], "seed": 81, "density": 7 },
+  "copper_ore": { "gen": "ore", "base": "stone", "colors": ["#a85a2c", "#c97240", "#e89a5c"], "seed": 82, "density": 6 },
+  "iron_ore": { "gen": "ore", "base": "stone", "colors": ["#b08d70", "#c9a888", "#e4c8ac"], "seed": 83, "density": 6 },
+  "gold_ore": { "gen": "ore", "base": "stone", "colors": ["#c9a21a", "#e8c530", "#fff07a"], "seed": 84, "density": 5 },
+  "azurite_ore": { "gen": "ore", "base": "slate", "colors": ["#1f4fc0", "#3a72e8", "#8fb8ff"], "seed": 85, "density": 5 },
+  "glimmer_ore": { "gen": "ore", "base": "slate", "colors": ["#2fbfa8", "#6fe8d0", "#d8fff4"], "seed": 86, "density": 4 },
+
+  "grass_tuft": { "gen": "tuft", "colors": ["#9a9a9a", "#b2b2b2", "#cacaca", "#e2e2e2"], "seed": 91, "density": 10 },
+  "fern": { "gen": "fern", "colors": ["#8c8c8c", "#a6a6a6", "#c0c0c0", "#dadada"], "seed": 92 },
+  "sunbloom": { "gen": "flower", "colors": ["#3d7a34", "#58a046", "#e8a818", "#ffd23a", "#8a4a10"], "seed": 93, "scale": 0 },
+  "dawnpetal": { "gen": "flower", "colors": ["#3d7a34", "#58a046", "#d84a6a", "#f58aa0", "#ffe9a0"], "seed": 94, "scale": 0 },
+  "frostbell": { "gen": "flower", "colors": ["#3f7460", "#5a9a80", "#5f8fe0", "#a8c8ff", "#ffffff"], "seed": 95, "scale": 1 },
+  "dry_shrub": { "gen": "shrub", "colors": ["#6a4e2c", "#86663c", "#a07e4e"], "seed": 96 },
+  "dusk_cap": { "gen": "mushroom", "colors": ["#b9ad98", "#ddd3c0", "#6e3f2c", "#93583c", "#e9dcc4"], "seed": 97 },
+  "glowcap": { "gen": "mushroom", "colors": ["#8fd8cc", "#c8fff2", "#1f8f8a", "#3fd0c0", "#eafffb"], "seed": 98 }
+}

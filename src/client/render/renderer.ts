@@ -1,0 +1,479 @@
+/**
+ * WebGL2 renderer.
+ *
+ * Passes, in order: sky (no depth) -> opaque terrain -> cutout terrain (alpha test) ->
+ * selection outline -> translucent terrain (blended, back to front, no depth writes).
+ *
+ * - One vertex buffer per section per layer; all share a single index buffer and one array
+ *   texture, so a frame is a few state changes plus one draw call per visible section layer.
+ * - Sections are frustum- and distance-culled on the CPU.
+ * - Floating origin: the camera is always at (0,0,0) in view space and each section is drawn at
+ *   (sectionOrigin - cameraPosition), computed in double precision, so precision does not
+ *   degrade far from the world origin.
+ *
+ * The renderer only presents state; it never changes the simulation.
+ */
+import { chunkKey } from '../../core/coords.ts';
+import { GameError } from '../../core/errors.ts';
+import { getLogger } from '../../core/log.ts';
+import { VERTEX_BYTES, type LayerMesh, type MeshOutput } from '../mesh/mesher.ts';
+import { boxInFrustum, cameraBasis, frustumPlanes, multiply, perspective, viewRotation } from './mat4.ts';
+import { CHUNK_FS, CHUNK_VS, LINE_FS, LINE_VS, SKY_FS, SKY_VS } from './shaders.ts';
+import type { SkyState } from './sky.ts';
+import { TILE } from './textureGen.ts';
+
+const log = getLogger('render');
+const MAX_QUADS_PER_LAYER = 48_000;
+
+export interface FrameState {
+  /** Camera position in world space (double precision). */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  fovDegrees: number;
+  /** In chunks. */
+  renderDistance: number;
+  /** Seconds, for animation only. */
+  time: number;
+  sky: SkyState;
+  /** Overrides fog when the camera is inside a fluid. */
+  submerged: { color: [number, number, number]; density: number } | null;
+  gamma: number;
+  reducedMotion: boolean;
+  /** World-space selection boxes [minX,minY,minZ,maxX,maxY,maxZ,...] or null. */
+  selection: number[] | null;
+}
+
+export interface RenderStats {
+  drawCalls: number;
+  triangles: number;
+  sectionsVisible: number;
+  sectionsTotal: number;
+  /** Bytes of vertex data currently on the GPU. */
+  vertexBytes: number;
+}
+
+interface LayerBuffers {
+  vao: WebGLVertexArrayObject;
+  vbo: WebGLBuffer;
+  quads: number;
+  bytes: number;
+}
+
+interface SectionMesh {
+  cx: number;
+  sy: number;
+  cz: number;
+  layers: (LayerBuffers | null)[];
+  distance: number;
+}
+
+const compile = (gl: WebGL2RenderingContext, type: number, source: string, name: string): WebGLShader => {
+  const shader = gl.createShader(type)!;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(shader) ?? '';
+    throw new GameError(`Shader "${name}" failed to compile:\n${info}`, {
+      subsystem: 'render',
+      code: 'render.shader_compile',
+      severity: 'fatal',
+      recovery: 'Update your graphics driver or browser. If this persists, report the message above.',
+    });
+  }
+  return shader;
+};
+
+class Program {
+  readonly program: WebGLProgram;
+  private readonly gl: WebGL2RenderingContext;
+  private readonly locations = new Map<string, WebGLUniformLocation | null>();
+
+  constructor(gl: WebGL2RenderingContext, name: string, vs: string, fs: string) {
+    this.gl = gl;
+    const program = gl.createProgram()!;
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vs, `${name}.vert`));
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fs, `${name}.frag`));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new GameError(`Shader program "${name}" failed to link:\n${gl.getProgramInfoLog(program) ?? ''}`, {
+        subsystem: 'render',
+        code: 'render.shader_link',
+        severity: 'fatal',
+      });
+    }
+    this.program = program;
+  }
+
+  loc(name: string): WebGLUniformLocation | null {
+    let l = this.locations.get(name);
+    if (l === undefined) {
+      l = this.gl.getUniformLocation(this.program, name);
+      this.locations.set(name, l);
+    }
+    return l;
+  }
+}
+
+export class Renderer {
+  readonly gl: WebGL2RenderingContext;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly chunkProgram: Program;
+  private readonly skyProgram: Program;
+  private readonly lineProgram: Program;
+  private readonly texture: WebGLTexture;
+  private readonly indexBuffer: WebGLBuffer;
+  private readonly skyVao: WebGLVertexArrayObject;
+  private readonly lineVao: WebGLVertexArrayObject;
+  private readonly lineVbo: WebGLBuffer;
+  private readonly sections = new Map<number, SectionMesh>();
+  private readonly minY: number;
+  private vertexBytes = 0;
+  private contextLost = false;
+  /** Scratch list reused every frame to avoid garbage. */
+  private readonly visible: SectionMesh[] = [];
+  stats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
+
+  constructor(canvas: HTMLCanvasElement, tiles: readonly Uint8ClampedArray[], minY: number, anisotropy = 1) {
+    this.canvas = canvas;
+    this.minY = minY;
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+    if (!gl) {
+      throw new GameError('WebGL2 is not available', {
+        subsystem: 'render',
+        code: 'render.no_webgl2',
+        severity: 'fatal',
+        recovery: 'Enable hardware acceleration or use a current version of Chrome, Edge, Firefox or Safari.',
+      });
+    }
+    this.gl = gl;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      log.error('WebGL context lost');
+    });
+
+    this.chunkProgram = new Program(gl, 'chunk', CHUNK_VS, CHUNK_FS);
+    this.skyProgram = new Program(gl, 'sky', SKY_VS, SKY_FS);
+    this.lineProgram = new Program(gl, 'line', LINE_VS, LINE_FS);
+
+    // Array texture: one layer per tile, so greedy quads can repeat a tile without atlas bleeding.
+    this.texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 5, gl.RGBA8, TILE, TILE, Math.max(1, tiles.length));
+    tiles.forEach((tile, layer) => {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, TILE, TILE, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(tile.buffer, tile.byteOffset, tile.byteLength));
+    });
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 4);
+    this.setAnisotropy(anisotropy);
+
+    // Shared quad index pattern.
+    const indices = new Uint32Array(MAX_QUADS_PER_LAYER * 6);
+    for (let q = 0; q < MAX_QUADS_PER_LAYER; q++) {
+      const v = q * 4;
+      indices.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
+    }
+    this.indexBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+    this.skyVao = gl.createVertexArray()!;
+    this.lineVao = gl.createVertexArray()!;
+    this.lineVbo = gl.createBuffer()!;
+    gl.bindVertexArray(this.lineVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+    gl.bindVertexArray(null);
+  }
+
+  setAnisotropy(level: number): void {
+    const gl = this.gl;
+    const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (!ext) return;
+    const max = gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    gl.texParameterf(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.max(1, Math.min(max, level)));
+  }
+
+  /** Matches the drawing buffer to the canvas' displayed size. Returns true if it changed. */
+  resize(pixelRatio: number): boolean {
+    const w = Math.max(1, Math.floor(this.canvas.clientWidth * pixelRatio));
+    const h = Math.max(1, Math.floor(this.canvas.clientHeight * pixelRatio));
+    if (this.canvas.width === w && this.canvas.height === h) return false;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    return true;
+  }
+
+  private static sectionKey(cx: number, sy: number, cz: number): number {
+    return chunkKey(cx, cz) * 64 + sy;
+  }
+
+  private uploadLayer(mesh: LayerMesh, previous: LayerBuffers | null): LayerBuffers | null {
+    const gl = this.gl;
+    if (mesh.quads === 0) {
+      if (previous) this.freeLayer(previous);
+      return null;
+    }
+    let quads = mesh.quads;
+    if (quads > MAX_QUADS_PER_LAYER) {
+      log.warn('Section mesh exceeds the per-layer quad limit; excess geometry dropped', { quads });
+      quads = MAX_QUADS_PER_LAYER;
+    }
+    const layer = previous ?? { vao: gl.createVertexArray()!, vbo: gl.createBuffer()!, quads: 0, bytes: 0 };
+    gl.bindVertexArray(layer.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.vbo);
+    const bytes = quads * 4 * VERTEX_BYTES;
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(mesh.data, 0, bytes), gl.STATIC_DRAW);
+    if (!previous) {
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, VERTEX_BYTES, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 1, gl.UNSIGNED_SHORT, false, VERTEX_BYTES, 6);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, false, VERTEX_BYTES, 8);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, VERTEX_BYTES, 12);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, VERTEX_BYTES, 16);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    }
+    gl.bindVertexArray(null);
+    this.vertexBytes += bytes - layer.bytes;
+    layer.quads = quads;
+    layer.bytes = bytes;
+    return layer;
+  }
+
+  private freeLayer(layer: LayerBuffers): void {
+    this.gl.deleteVertexArray(layer.vao);
+    this.gl.deleteBuffer(layer.vbo);
+    this.vertexBytes -= layer.bytes;
+  }
+
+  /** Replaces the geometry of one section. Empty output removes it. */
+  setSectionMesh(cx: number, sy: number, cz: number, out: MeshOutput): void {
+    if (this.contextLost) return;
+    const key = Renderer.sectionKey(cx, sy, cz);
+    const existing = this.sections.get(key);
+    const layers = [
+      this.uploadLayer(out.opaque, existing?.layers[0] ?? null),
+      this.uploadLayer(out.cutout, existing?.layers[1] ?? null),
+      this.uploadLayer(out.translucent, existing?.layers[2] ?? null),
+    ];
+    if (!layers[0] && !layers[1] && !layers[2]) {
+      this.sections.delete(key);
+      return;
+    }
+    if (existing) existing.layers = layers;
+    else this.sections.set(key, { cx, sy, cz, layers, distance: 0 });
+  }
+
+  removeChunk(cx: number, cz: number, sectionCount: number): void {
+    for (let sy = 0; sy < sectionCount; sy++) {
+      const key = Renderer.sectionKey(cx, sy, cz);
+      const mesh = this.sections.get(key);
+      if (!mesh) continue;
+      for (const layer of mesh.layers) if (layer) this.freeLayer(layer);
+      this.sections.delete(key);
+    }
+  }
+
+  clear(): void {
+    for (const mesh of this.sections.values()) for (const layer of mesh.layers) if (layer) this.freeLayer(layer);
+    this.sections.clear();
+  }
+
+  render(frame: FrameState): RenderStats {
+    const gl = this.gl;
+    const stats = this.stats;
+    stats.drawCalls = 0;
+    stats.triangles = 0;
+    stats.sectionsVisible = 0;
+    stats.sectionsTotal = this.sections.size;
+    stats.vertexBytes = this.vertexBytes;
+    if (this.contextLost) return stats;
+
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+    gl.viewport(0, 0, width, height);
+    const aspect = width / height;
+    const fov = (frame.fovDegrees * Math.PI) / 180;
+    const far = frame.renderDistance * 16 * 1.25 + 96;
+    const basis = cameraBasis(frame.yaw, frame.pitch);
+    const viewProj = multiply(perspective(fov, aspect, 0.06, far), viewRotation(basis));
+    const sky = frame.sky;
+    const fogColor = frame.submerged ? frame.submerged.color : sky.fog;
+    const fogEnd = frame.submerged ? frame.submerged.density : frame.renderDistance * 16 - 4;
+    const fogStart = frame.submerged ? 0.5 : fogEnd * 0.62;
+
+    /* ---- sky ---- */
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.depthMask(false);
+    if (frame.submerged) {
+      const g = 1 / frame.gamma;
+      gl.clearColor(fogColor[0] ** g, fogColor[1] ** g, fogColor[2] ** g, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } else {
+      const p = this.skyProgram;
+      gl.useProgram(p.program);
+      gl.uniform3fv(p.loc('uForward'), basis.forward);
+      gl.uniform3fv(p.loc('uRight'), basis.right);
+      gl.uniform3fv(p.loc('uUp'), basis.up);
+      const t = Math.tan(fov / 2);
+      gl.uniform2f(p.loc('uTan'), t * aspect, t);
+      gl.uniform3fv(p.loc('uZenith'), sky.zenith);
+      gl.uniform3fv(p.loc('uHorizon'), sky.horizon);
+      gl.uniform3fv(p.loc('uSunDir'), sky.sunDir);
+      gl.uniform3fv(p.loc('uMoonDir'), sky.moonDir);
+      gl.uniform1f(p.loc('uMoonPhase'), sky.moonPhase);
+      gl.uniform1f(p.loc('uStars'), sky.stars);
+      gl.uniform1f(p.loc('uSunGlow'), sky.sunGlow);
+      gl.uniform1f(p.loc('uGamma'), frame.gamma);
+      gl.uniform1f(p.loc('uTime'), frame.reducedMotion ? 0 : frame.time);
+      gl.bindVertexArray(this.skyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      stats.drawCalls++;
+    }
+
+    /* ---- visibility ---- */
+    const planes = frustumPlanes(viewProj);
+    const visible = this.visible;
+    visible.length = 0;
+    const maxDist = frame.renderDistance * 16 + 16;
+    for (const mesh of this.sections.values()) {
+      const ox = mesh.cx * 16 - frame.x;
+      const oy = this.minY + mesh.sy * 16 - frame.y;
+      const oz = mesh.cz * 16 - frame.z;
+      const hx = ox + 8;
+      const hz = oz + 8;
+      if (hx * hx + hz * hz > maxDist * maxDist) continue;
+      if (!boxInFrustum(planes, ox, oy, oz, ox + 16, oy + 16, oz + 16)) continue;
+      mesh.distance = hx * hx + (oy + 8) * (oy + 8) + hz * hz;
+      visible.push(mesh);
+    }
+    visible.sort((a, b) => a.distance - b.distance);
+    stats.sectionsVisible = visible.length;
+
+    /* ---- terrain ---- */
+    const p = this.chunkProgram;
+    gl.useProgram(p.program);
+    gl.uniformMatrix4fv(p.loc('uViewProj'), false, viewProj);
+    gl.uniform1f(p.loc('uTime'), frame.time);
+    gl.uniform1f(p.loc('uMotion'), frame.reducedMotion ? 0 : 1);
+    gl.uniform3fv(p.loc('uSunDir'), sky.sunDir[1] > 0 ? sky.sunDir : sky.moonDir);
+    gl.uniform1f(p.loc('uSkyLight'), sky.skyLight);
+    gl.uniform3fv(p.loc('uAmbient'), sky.ambient);
+    gl.uniform3fv(p.loc('uFogColor'), fogColor);
+    gl.uniform2f(p.loc('uFog'), fogStart, fogEnd);
+    gl.uniform1f(p.loc('uGamma'), frame.gamma);
+    gl.uniform1f(p.loc('uAnimate'), 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    gl.uniform1i(p.loc('uTex'), 0);
+    const uOffset = p.loc('uOffset');
+    const uWorldMod = p.loc('uWorldMod');
+
+    const drawLayer = (index: number, backToFront: boolean): void => {
+      const n = visible.length;
+      for (let i = 0; i < n; i++) {
+        const mesh = visible[backToFront ? n - 1 - i : i]!;
+        const layer = mesh.layers[index];
+        if (!layer) continue;
+        gl.uniform3f(uOffset, mesh.cx * 16 - frame.x, this.minY + mesh.sy * 16 - frame.y, mesh.cz * 16 - frame.z);
+        gl.uniform3f(uWorldMod, (((mesh.cx * 16) % 64) + 64) % 64, (mesh.sy * 16) % 64, (((mesh.cz * 16) % 64) + 64) % 64);
+        gl.bindVertexArray(layer.vao);
+        gl.drawElements(gl.TRIANGLES, layer.quads * 6, gl.UNSIGNED_INT, 0);
+        stats.drawCalls++;
+        stats.triangles += layer.quads * 2;
+      }
+    };
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.uniform1f(p.loc('uAlphaTest'), 0);
+    drawLayer(0, false);
+    gl.uniform1f(p.loc('uAlphaTest'), 0.4);
+    drawLayer(1, false);
+
+    /* ---- selection outline ---- */
+    if (frame.selection && frame.selection.length >= 6) this.drawSelection(frame, viewProj);
+
+    /* ---- translucent ---- */
+    gl.useProgram(p.program);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.uniform1f(p.loc('uAlphaTest'), 0.02);
+    gl.uniform1f(p.loc('uAnimate'), frame.reducedMotion ? 0 : 1);
+    drawLayer(2, true);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+    return stats;
+  }
+
+  private drawSelection(frame: FrameState, viewProj: Float32Array): void {
+    const gl = this.gl;
+    const boxes = frame.selection!;
+    const ox = Math.floor(frame.x);
+    const oy = Math.floor(frame.y);
+    const oz = Math.floor(frame.z);
+    const verts: number[] = [];
+    const e = 0.002;
+    for (let i = 0; i + 5 < boxes.length; i += 6) {
+      const x0 = boxes[i]! - ox - e, y0 = boxes[i + 1]! - oy - e, z0 = boxes[i + 2]! - oz - e;
+      const x1 = boxes[i + 3]! - ox + e, y1 = boxes[i + 4]! - oy + e, z1 = boxes[i + 5]! - oz + e;
+      const c = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
+      for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) verts.push(...c[a!]!, ...c[b!]!);
+    }
+    const p = this.lineProgram;
+    gl.useProgram(p.program);
+    gl.uniformMatrix4fv(p.loc('uViewProj'), false, viewProj);
+    gl.uniform3f(p.loc('uOffset'), ox - frame.x, oy - frame.y, oz - frame.z);
+    gl.uniform4f(p.loc('uColor'), 0.04, 0.04, 0.05, 0.85);
+    gl.bindVertexArray(this.lineVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.LINES, 0, verts.length / 3);
+    gl.disable(gl.BLEND);
+    this.stats.drawCalls++;
+  }
+
+  /** Reads back the centre of the framebuffer (testing and diagnostics). */
+  readPixel(xFraction: number, yFraction: number): [number, number, number, number] {
+    const gl = this.gl;
+    const out = new Uint8Array(4);
+    gl.readPixels(Math.floor(this.canvas.width * xFraction), Math.floor(this.canvas.height * yFraction), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return [out[0]!, out[1]!, out[2]!, out[3]!];
+  }
+
+  dispose(): void {
+    this.clear();
+    const gl = this.gl;
+    gl.deleteTexture(this.texture);
+    gl.deleteBuffer(this.indexBuffer);
+    gl.deleteBuffer(this.lineVbo);
+    gl.deleteVertexArray(this.skyVao);
+    gl.deleteVertexArray(this.lineVao);
+    gl.deleteProgram(this.chunkProgram.program);
+    gl.deleteProgram(this.skyProgram.program);
+    gl.deleteProgram(this.lineProgram.program);
+  }
+}

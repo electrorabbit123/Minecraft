@@ -1,0 +1,87 @@
+{
+  "generationVersion": 1,
+  "seaLevel": 40,
+  "noises": {
+    "continentalness": { "scale": 1500, "octaves": 5, "gain": 0.5 },
+    "erosion": { "scale": 900, "octaves": 3, "gain": 0.5 },
+    "weirdness": { "scale": 520, "octaves": 3, "gain": 0.5 },
+    "temperature": { "scale": 1300, "octaves": 3, "gain": 0.45 },
+    "humidity": { "scale": 1000, "octaves": 3, "gain": 0.45 },
+    "river": { "scale": 620, "octaves": 2, "gain": 0.5 },
+    "detail": { "scale": 46, "octaves": 3, "gain": 0.5 },
+    "unusual": { "scale": 2200, "octaves": 2, "gain": 0.5 },
+    "roughness3d": { "scale": 70, "octaves": 2, "gain": 0.5, "yScale": 0.75 },
+    "caveCheese": { "scale": 74, "octaves": 2, "gain": 0.5, "yScale": 0.55 },
+    "caveTunnelA": { "scale": 96, "octaves": 1, "yScale": 0.6 },
+    "caveTunnelB": { "scale": 96, "octaves": 1, "yScale": 0.6 },
+    "caveEntrance": { "scale": 150, "octaves": 2, "gain": 0.5 },
+    "caveBiome": { "scale": 260, "octaves": 2, "gain": 0.5 },
+    "slate": { "scale": 40, "octaves": 1 }
+  },
+  "curves": {
+    "continentHeight": [[-1.0, -46], [-0.6, -34], [-0.3, -14], [-0.19, -4], [-0.11, 2], [0.0, 5], [0.25, 11], [0.55, 22], [1.0, 36]],
+    "erosionFlatten": [[-1.0, 1.6], [-0.4, 1.25], [0.0, 1.0], [0.5, 0.7], [1.0, 0.45]],
+    "ridgeAmplitude": [[-1.0, 86], [-0.6, 58], [-0.3, 26], [0.0, 10], [0.5, 4], [1.0, 2]],
+    "roughness": [[-1.0, 20], [-0.5, 12], [0.0, 5], [0.5, 2.5], [1.0, 1.5]]
+  },
+  "terrain": {
+    "detailAmplitude": 3.0,
+    "landStart": -0.11,
+    "riverWidth": 0.035,
+    "riverDepth": 5,
+    "unusualThreshold": 0.52,
+    "unusualRoughness": 34
+  },
+  "caves": {
+    "cheeseThreshold": 0.54,
+    "cheeseDeepBonus": 0.12,
+    "tunnelRadius": 0.11,
+    "surfaceProtection": 9,
+    "entranceThreshold": 0.38,
+    "entranceMinHeightAboveSea": 12,
+    "minY": -60
+  },
+  "aquifer": {
+    "cellSize": 40,
+    "wetChance": 0.34,
+    "minLevel": -50,
+    "maxLevel": 24,
+    "barrierWidth": 3.5,
+    "magmaLevel": -54
+  },
+  "layers": {
+    "slateLevel": -6,
+    "slateBlend": 5,
+    "worldstoneLayers": 3
+  },
+  "blocks": {
+    "stone": "lw:stone",
+    "deepStone": "lw:slate",
+    "floor": "lw:worldstone",
+    "water": "lw:water",
+    "ice": "lw:ice",
+    "magma": "lw:magma",
+    "beach": "lw:sand",
+    "snow": "lw:snow_block",
+    "treeSoil": "lw:dirt"
+  },
+  "vegetation": {
+    "treeCellSize": 4,
+    "treeMargin": 4
+  },
+  "trees": {
+    "alder": { "log": "lw:alder_log", "leaves": "lw:alder_leaves", "shape": "round", "trunk": [4, 6], "radius": 2 },
+    "palebark": { "log": "lw:palebark_log", "leaves": "lw:palebark_leaves", "shape": "tall", "trunk": [5, 8], "radius": 2 },
+    "fir": { "log": "lw:fir_log", "leaves": "lw:fir_leaves", "shape": "cone", "trunk": [6, 10], "radius": 3 }
+  },
+  "ores": [
+    { "id": "coal", "block": "lw:coal_ore", "hostTags": ["ore_host", "ore_host_deep"], "minY": -10, "maxY": 150, "peakY": 60, "veinsPerChunk": 14, "veinSize": 12, "spread": "blob", "maxExposure": 1.0 },
+    { "id": "copper", "block": "lw:copper_ore", "hostTags": ["ore_host", "ore_host_deep"], "minY": -24, "maxY": 80, "peakY": 30, "veinsPerChunk": 9, "veinSize": 9, "spread": "blob", "maxExposure": 1.0 },
+    { "id": "iron", "block": "lw:iron_ore", "hostTags": ["ore_host", "ore_host_deep"], "minY": -56, "maxY": 60, "peakY": 6, "veinsPerChunk": 9, "veinSize": 8, "spread": "blob", "maxExposure": 1.0 },
+    { "id": "iron_high", "block": "lw:iron_ore", "hostTags": ["ore_host"], "minY": 90, "maxY": 180, "peakY": 150, "veinsPerChunk": 6, "veinSize": 8, "spread": "blob", "maxExposure": 1.0 },
+    { "id": "gold", "block": "lw:gold_ore", "hostTags": ["ore_host", "ore_host_deep"], "minY": -62, "maxY": 12, "peakY": -30, "veinsPerChunk": 3, "veinSize": 7, "spread": "blob", "maxExposure": 0.5 },
+    { "id": "gold_mesa", "block": "lw:gold_ore", "hostTags": ["ore_host"], "minY": 30, "maxY": 110, "peakY": 60, "veinsPerChunk": 8, "veinSize": 7, "spread": "blob", "maxExposure": 1.0, "biomes": ["lw:ochre_mesa"] },
+    { "id": "azurite", "block": "lw:azurite_ore", "hostTags": ["ore_host", "ore_host_deep"], "minY": -62, "maxY": 0, "peakY": -40, "veinsPerChunk": 3, "veinSize": 5, "spread": "scatter", "maxExposure": 0.5 },
+    { "id": "glimmer", "block": "lw:glimmer_ore", "hostTags": ["ore_host_deep"], "minY": -62, "maxY": -24, "peakY": -56, "veinsPerChunk": 2, "veinSize": 4, "spread": "scatter", "maxExposure": 0.3, "rarity": 0.6 }
+  ]
+}

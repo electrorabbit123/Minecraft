@@ -1,0 +1,1009 @@
+/**
+ * The authoritative game server.
+ *
+ * Thread ownership: one GameServer instance lives on one thread (a Web Worker for single-player,
+ * the Node main thread for tests and the dedicated server). It is the only code allowed to mutate
+ * the authoritative World. Clients send intents; the server validates them against game rules and
+ * broadcasts the resulting state. Nothing a client sends is trusted.
+ *
+ * The host drives `tick()` at the fixed rate from data/physics.json (20 per second).
+ */
+import { blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, isBlockPosValid, lookVector, type Direction } from '../core/coords.ts';
+import { GameError, describeError } from '../core/errors.ts';
+import { getLogger } from '../core/log.ts';
+import { AABB } from '../core/math.ts';
+import { parseSeed } from '../core/rng.ts';
+import { canSurvive, resolvePlacement } from '../blocks/placement.ts';
+import { createGenerator, type DimensionDef, type GameContent } from '../content/content.ts';
+import { GENERATION_VERSION } from '../gen/overworld.ts';
+import {
+  MAX_VIEW_DISTANCE,
+  MIN_VIEW_DISTANCE,
+  MoveFlag,
+  PROTOCOL_VERSION,
+  validateClientMessage,
+  type ClientMessage,
+  type LightSection,
+  type NoticeMsg,
+  type ServerMessage,
+} from '../net/protocol.ts';
+import type { Endpoint } from '../net/transport.ts';
+import { isSpaceFree } from '../physics/collision.ts';
+import type { GameMode } from '../physics/player.ts';
+import { ChunkStatus, type Chunk } from '../world/chunk.ts';
+import { encodeChunk } from '../world/chunkCodec.ts';
+import { LightEngine } from '../world/light.ts';
+import { World } from '../world/world.ts';
+import type { ChunkSource } from './chunkSource.ts';
+import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets } from './chunkStreamer.ts';
+import { CommandRegistry, PermissionLevel, type CommandContext } from './commands.ts';
+import type { KeyValueStore } from './save/store.ts';
+import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type WorldMeta } from './save/worldStorage.ts';
+
+const log = getLogger('server');
+
+const OVERWORLD = 'lw:overworld';
+const MAX_MESSAGES_PER_TICK = 96;
+const MAX_VIOLATIONS = 200;
+const CHUNK_SENDS_PER_TICK = 8;
+const NEIGHBOUR_UPDATE_BUDGET = 4096;
+
+export interface ServerConfig {
+  /** Ticks between automatic saves. */
+  autosaveIntervalTicks: number;
+  budgets: StreamerBudgets;
+  /** Largest view distance a client may request. */
+  maxViewDistance: number;
+  /** Block edits a player may make per second (sustained); bursts up to twice this. */
+  editsPerSecond: number;
+  /** Local single-player host: every player is an operator. */
+  allOperators: boolean;
+}
+
+export const DEFAULT_SERVER_CONFIG: ServerConfig = {
+  autosaveIntervalTicks: 600,
+  budgets: DEFAULT_BUDGETS,
+  maxViewDistance: MAX_VIEW_DISTANCE,
+  editsPerSecond: 40,
+  allOperators: true,
+};
+
+type PlayerPhase = 'handshake' | 'loading' | 'spawning' | 'playing' | 'closed';
+
+export class ServerPlayer {
+  id = '';
+  name = '';
+  phase: PlayerPhase = 'handshake';
+  readonly endpoint: Endpoint<ServerMessage, never>;
+  x = 0;
+  y = 0;
+  z = 0;
+  yaw = 0;
+  pitch = 0;
+  mode: GameMode = 'build';
+  flying = false;
+  crouching = false;
+  viewDistance = 8;
+  /** True until a saved position has been validated or a fresh spawn point chosen. */
+  isNew = true;
+  /** Chunks this client currently holds. */
+  readonly sent = new Set<number>();
+  /** Chunk keys the client should hold, nearest first; rebuilt when the player changes chunk. */
+  needed: { key: number; cx: number; cz: number }[] = [];
+  neededFor = '';
+  editTokens = 0;
+  messagesThisTick = 0;
+  /** Count of rejected or malformed messages; recorded for administrators. */
+  violations = 0;
+  lastMoveTick = 0;
+  dirty = false;
+
+  constructor(endpoint: Endpoint<ServerMessage, never>) {
+    this.endpoint = endpoint;
+  }
+
+  get cx(): number {
+    return blockToChunk(Math.floor(this.x));
+  }
+
+  get cz(): number {
+    return blockToChunk(Math.floor(this.z));
+  }
+}
+
+export interface CreateWorldOptions {
+  name: string;
+  seed: string;
+  mode: GameMode;
+}
+
+export class GameServer {
+  readonly content: GameContent;
+  readonly storage: WorldStorage;
+  readonly meta: WorldMeta;
+  readonly config: ServerConfig;
+  readonly dimension: DimensionDef;
+  readonly world: World;
+  readonly light: LightEngine;
+  readonly streamer: ChunkStreamer;
+  readonly commands = new CommandRegistry<ServerPlayer>();
+  readonly players: ServerPlayer[] = [];
+  /** True when the world was found with its session flag still set (previous run did not shut down cleanly). */
+  readonly recoveredFromCrash: boolean;
+
+  tickCount = 0;
+  private readonly blockUpdates: number[] = [];
+  private readonly neighbourQueue: number[] = [];
+  private currentEditor: ServerPlayer | null = null;
+  private saving = false;
+  private saveChain: Promise<unknown> = Promise.resolve();
+  private shuttingDown = false;
+  private tickMsAvg = 0;
+  private tickMsMax = 0;
+  /** Suspicious-event log for administrators (bounded). */
+  readonly auditLog: { tick: number; player: string; event: string; detail: string }[] = [];
+
+  private constructor(content: GameContent, storage: WorldStorage, meta: WorldMeta, source: ChunkSource, config: ServerConfig, recovered: boolean) {
+    this.content = content;
+    this.storage = storage;
+    this.meta = meta;
+    this.config = config;
+    this.recoveredFromCrash = recovered;
+    this.dimension = content.dimensions.get(OVERWORLD)!;
+    this.world = new World(content.blocks, this.dimension);
+    this.light = new LightEngine(this.world);
+    this.streamer = new ChunkStreamer(this.world, content, this.light, storage, source, OVERWORLD, config.budgets);
+    this.streamer.onChunkUnload = (chunk) => this.handleChunkUnload(chunk);
+    this.streamer.onChunkCorrupt = (cx, cz, code) => {
+      this.broadcast({ t: 'notice', level: 'error', key: 'notice.chunk_corrupt', params: { cx, cz, code } });
+    };
+    this.streamer.onSaveError = (_e, count) => {
+      this.broadcast({ t: 'notice', level: 'error', key: 'notice.save_failed', params: { count } });
+    };
+    this.world.onBlockChange((x, y, z, oldState, newState) => this.handleBlockChange(x, y, z, oldState, newState));
+    this.registerCommands();
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* World creation and opening                                                                */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /** Creates and stores metadata for a new world, including a stable spawn point on dry land. */
+  static async createWorld(store: KeyValueStore, content: GameContent, options: CreateWorldOptions): Promise<WorldMeta> {
+    const name = options.name.trim().slice(0, 64) || 'New World';
+    const seedText = options.seed.trim() === '' ? String(Math.floor(Math.random() * 2 ** 48)) : options.seed.trim().slice(0, 64);
+    const now = Date.now();
+    const meta: WorldMeta = {
+      formatVersion: SAVE_FORMAT_VERSION,
+      id: makeWorldId(name, (now ^ Math.floor(Math.random() * 0xffffffff)) >>> 0),
+      name,
+      seed: seedText,
+      generationVersion: GENERATION_VERSION,
+      contentFingerprint: content.fingerprint,
+      createdAt: now,
+      lastPlayedAt: now,
+      playTimeTicks: 0,
+      worldTime: 0,
+      dayTime: 1000,
+      timeFrozen: false,
+      defaultMode: options.mode,
+      spawn: GameServer.findWorldSpawn(content, seedText),
+      sessionOpen: false,
+    };
+    await new WorldStorage(store, meta.id).saveMeta(meta);
+    return meta;
+  }
+
+  /**
+   * Picks the world spawn: the nearest column to the origin that is dry land. Uses the generator's
+   * analytic queries, so no chunks need to exist yet and the result depends only on the seed.
+   */
+  static findWorldSpawn(content: GameContent, seedText: string): { x: number; y: number; z: number } {
+    const gen = createGenerator(content, OVERWORLD, parseSeed(seedText));
+    const sea = content.overworld.seaLevel;
+    const avoid = new Set(['ocean', 'shore', 'river']);
+    let fallback: { x: number; y: number; z: number } | null = null;
+    for (let ring = 0; ring <= 96; ring++) {
+      for (let i = -ring; i <= ring; i++) {
+        for (const [dx, dz] of ring === 0 ? [[0, 0]] : [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
+          const x = dx! * 24 + 8;
+          const z = dz! * 24 + 8;
+          const column = gen.debugColumn(x, z);
+          if (column.targetHeight < sea + 2) continue;
+          const y = gen.surfaceYAt(x, z);
+          if (y < sea + 1) continue;
+          const spot = { x: x + 0.5, y: y + 1, z: z + 0.5 };
+          fallback ??= spot;
+          const category = content.biomes.defs.require(column.biome).category;
+          if (!avoid.has(category) && column.roughness < 9) return spot;
+        }
+      }
+    }
+    // An all-ocean neighbourhood: any land found, otherwise the sea surface at the origin.
+    return fallback ?? { x: 8.5, y: sea + 1, z: 8.5 };
+  }
+
+  /** Opens an existing world. Fails with a clear error if it is missing, locked, damaged or too new. */
+  static async open(
+    store: KeyValueStore,
+    worldId: string,
+    content: GameContent,
+    makeSource: (seedText: string, dimension: string) => ChunkSource,
+    config: Partial<ServerConfig> = {},
+  ): Promise<GameServer> {
+    const storage = new WorldStorage(store, worldId);
+    await storage.acquire();
+    try {
+      const meta = await storage.loadMeta();
+      if (!meta) {
+        throw new GameError(`World "${worldId}" does not exist`, { subsystem: 'save', code: 'save.world_missing', recovery: 'Pick another world or create a new one.' });
+      }
+      if (meta.generationVersion > GENERATION_VERSION) {
+        throw new GameError(`World "${meta.name}" was generated by a newer version of the game`, {
+          subsystem: 'save',
+          code: 'save.generation_too_new',
+          context: { world: meta.generationVersion, supported: GENERATION_VERSION },
+          recovery: 'Update the game to open this world. Nothing was changed.',
+        });
+      }
+      const recovered = meta.sessionOpen;
+      if (recovered) log.warn('World was not shut down cleanly last time; loading the last saved state', { world: meta.id });
+      meta.sessionOpen = true;
+      meta.lastPlayedAt = Date.now();
+      await storage.saveMeta(meta);
+      const server = new GameServer(content, storage, meta, makeSource(meta.seed, OVERWORLD), { ...DEFAULT_SERVER_CONFIG, ...config }, recovered);
+      log.info('World opened', { world: meta.id, seed: '[hidden]', generationVersion: meta.generationVersion, worldTime: meta.worldTime });
+      return server;
+    } catch (e) {
+      await storage.releaseLock();
+      throw e;
+    }
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Connections                                                                               */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /** Accepts any endpoint; inbound data is treated as unknown and validated before use. */
+  connect(endpoint: Endpoint<ServerMessage, never>): ServerPlayer {
+    const player = new ServerPlayer(endpoint);
+    player.editTokens = this.config.editsPerSecond;
+    this.players.push(player);
+    endpoint.onClose = () => this.disconnect(player);
+    endpoint.onMessage = (raw: unknown) => this.receive(player, raw);
+    return player;
+  }
+
+  private disconnect(player: ServerPlayer): void {
+    if (player.phase === 'closed') return;
+    const wasPlaying = player.phase === 'playing' || player.phase === 'spawning';
+    player.phase = 'closed';
+    const i = this.players.indexOf(player);
+    if (i >= 0) this.players.splice(i, 1);
+    if (wasPlaying && !player.isNew) void this.savePlayer(player).catch((e) => log.error('Saving player on disconnect failed', { player: player.id, error: describeError(e) }));
+    if (player.id) log.info('Player left', { player: player.id });
+  }
+
+  private audit(player: ServerPlayer, event: string, detail: string): void {
+    player.violations++;
+    this.auditLog.push({ tick: this.tickCount, player: player.id || '(handshake)', event, detail });
+    if (this.auditLog.length > 500) this.auditLog.splice(0, this.auditLog.length - 500);
+    if (player.violations > MAX_VIOLATIONS) {
+      log.warn('Disconnecting client after repeated invalid messages', { player: player.id, violations: player.violations });
+      player.endpoint.close();
+    }
+  }
+
+  private receive(player: ServerPlayer, raw: unknown): void {
+    if (player.phase === 'closed' || this.shuttingDown) return;
+    if (++player.messagesThisTick > MAX_MESSAGES_PER_TICK) {
+      if (player.messagesThisTick === MAX_MESSAGES_PER_TICK + 1) this.audit(player, 'rate_limit', 'too many messages in one tick');
+      return;
+    }
+    const msg = validateClientMessage(raw);
+    if (!msg) {
+      this.audit(player, 'malformed_message', typeof raw === 'object' && raw !== null ? String((raw as { t?: unknown }).t).slice(0, 24) : typeof raw);
+      return;
+    }
+    try {
+      this.handle(player, msg);
+    } catch (e) {
+      // A handler bug must not take the server down or be triggerable into a crash loop by a client.
+      log.error('Message handler failed', { type: msg.t, player: player.id, error: describeError(e) });
+    }
+  }
+
+  private handle(player: ServerPlayer, msg: ClientMessage): void {
+    if (player.phase === 'handshake') {
+      if (msg.t === 'hello') this.handleHello(player, msg);
+      else this.audit(player, 'out_of_order', `${msg.t} before hello`);
+      return;
+    }
+    switch (msg.t) {
+      case 'hello':
+        this.audit(player, 'out_of_order', 'duplicate hello');
+        break;
+      case 'move':
+        if (player.phase === 'playing') this.handleMove(player, msg);
+        break;
+      case 'break':
+        if (player.phase === 'playing') this.handleBreak(player, msg.x, msg.y, msg.z);
+        break;
+      case 'place':
+        if (player.phase === 'playing') this.handlePlace(player, msg);
+        break;
+      case 'viewDistance':
+        player.viewDistance = Math.max(MIN_VIEW_DISTANCE, Math.min(this.config.maxViewDistance, msg.value));
+        player.neededFor = '';
+        break;
+      case 'command':
+        this.handleCommand(player, msg.text);
+        break;
+      case 'ping':
+        player.endpoint.send({ t: 'pong', time: msg.time });
+        break;
+    }
+  }
+
+  private handleHello(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'hello' }>): void {
+    const reject = (code: 'protocol_mismatch' | 'content_mismatch' | 'bad_hello' | 'server_full', detail: string): void => {
+      player.endpoint.send({ t: 'reject', code, detail });
+      player.endpoint.close();
+    };
+    if (msg.protocol !== PROTOCOL_VERSION) return reject('protocol_mismatch', `server ${PROTOCOL_VERSION}, client ${msg.protocol}`);
+    if (msg.content !== this.content.fingerprint) return reject('content_mismatch', 'content packs differ');
+    const id = msg.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 24);
+    if (id.length === 0) return reject('bad_hello', 'name has no usable characters');
+    if (this.players.some((p) => p !== player && p.id === id)) return reject('server_full', 'that player is already connected');
+
+    player.id = id;
+    player.name = msg.name;
+    player.viewDistance = Math.max(MIN_VIEW_DISTANCE, Math.min(this.config.maxViewDistance, msg.viewDistance));
+    player.mode = this.meta.defaultMode;
+    player.phase = 'loading';
+    const spawn = this.meta.spawn ?? { x: 8.5, y: this.dimension.seaLevel + 1, z: 8.5 };
+    player.x = spawn.x;
+    player.y = spawn.y;
+    player.z = spawn.z;
+
+    void this.storage
+      .loadPlayer(id)
+      .then(
+        (record) => record,
+        (e: unknown) => {
+          // Damaged player data is reported and the player starts at the world spawn; the bad record stays on disk.
+          log.error('Player data could not be read; using the world spawn', { player: id, error: describeError(e) });
+          player.endpoint.send({ t: 'notice', level: 'error', key: 'notice.player_data_damaged' });
+          return null;
+        },
+      )
+      .then((record) => {
+        if (player.phase !== 'loading') return;
+        if (record) {
+          player.x = record.x;
+          player.y = record.y;
+          player.z = record.z;
+          player.yaw = record.yaw;
+          player.pitch = record.pitch;
+          player.mode = record.mode;
+          player.flying = record.flying;
+          player.isNew = false;
+        }
+        player.phase = 'spawning';
+        player.endpoint.send({
+          t: 'welcome',
+          protocol: PROTOCOL_VERSION,
+          playerId: player.id,
+          worldName: this.meta.name,
+          dimension: this.dimension.id,
+          mode: player.mode,
+          viewDistance: player.viewDistance,
+          ticksPerSecond: this.content.physics.ticksPerSecond,
+          dayLength: this.dimension.dayLength,
+          recoveredFromCrash: this.recoveredFromCrash,
+        });
+        this.sendTime(player);
+        log.info('Player joined', { player: player.id, returning: !player.isNew });
+      });
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Spawning                                                                                  */
+  /* ---------------------------------------------------------------------------------------- */
+
+  private playerBox(x: number, y: number, z: number, shrink = 0): AABB {
+    const p = this.content.physics.player;
+    const box = AABB.fromFeet(x, y, z, p.width - shrink * 2, p.height - shrink);
+    return box;
+  }
+
+  /**
+   * Finds a collision-free standing position at or near (x,z), preferring `preferY`.
+   * The search is deterministic: outward in rings, and upward within a column.
+   */
+  findSafePosition(x: number, preferY: number, z: number): { x: number; y: number; z: number } | null {
+    const blocks = this.content.blocks;
+    const world = this.world;
+    for (let ring = 0; ring <= 8; ring++) {
+      for (let dz = -ring; dz <= ring; dz++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+          const bx = Math.floor(x) + dx;
+          const bz = Math.floor(z) + dz;
+          if (!world.isLoaded(bx, bz)) continue;
+          const top = world.getHeight(bx, bz);
+          const startY = Math.max(world.dim.minY + 1, Math.min(Math.floor(preferY), top + 1));
+          for (let y = startY; y <= Math.min(world.maxY - 2, top + 2); y++) {
+            const below = world.getState(bx, y - 1, bz);
+            if (blocks.solid[below] !== 1) continue;
+            if (blocks.fluid[world.getState(bx, y, bz)] === 1) continue;
+            if (isSpaceFree(world, blocks, this.playerBox(bx + 0.5, y, bz + 0.5))) return { x: bx + 0.5, y, z: bz + 0.5 };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  private trySpawn(player: ServerPlayer): void {
+    const chunk = this.world.getChunk(player.cx, player.cz);
+    if (!chunk || chunk.status !== ChunkStatus.Ready) return;
+    const blocks = this.content.blocks;
+    let pos: { x: number; y: number; z: number } | null = null;
+    if (!player.isNew && (player.mode === 'spectate' || isSpaceFree(this.world, blocks, this.playerBox(player.x, player.y, player.z, 0.01)))) {
+      pos = { x: player.x, y: player.y, z: player.z };
+    } else {
+      pos = this.findSafePosition(player.x, player.y, player.z);
+      // Nothing to stand on nearby (open ocean, void): start hovering above the column instead of inside terrain.
+      if (!pos) {
+        pos = { x: player.x, y: Math.max(this.world.getHeight(Math.floor(player.x), Math.floor(player.z)) + 2, this.dimension.seaLevel + 2), z: player.z };
+        player.flying = true;
+      }
+    }
+    player.x = pos.x;
+    player.y = pos.y;
+    player.z = pos.z;
+    player.isNew = false;
+    player.phase = 'playing';
+    player.lastMoveTick = this.tickCount;
+    player.dirty = true;
+    if (player.mode === 'spectate') player.flying = true;
+    player.endpoint.send({ t: 'position', x: pos.x, y: pos.y, z: pos.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, reason: 'spawn' });
+    player.endpoint.send({ t: 'mode', mode: player.mode });
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Movement                                                                                  */
+  /* ---------------------------------------------------------------------------------------- */
+
+  private correct(player: ServerPlayer, reason: 'teleport' | 'correction' = 'correction'): void {
+    player.endpoint.send({ t: 'position', x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, reason });
+  }
+
+  private handleMove(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
+    const m = this.content.physics.movement;
+    const ticks = Math.max(1, Math.min(20, this.tickCount - player.lastMoveTick));
+    const dx = msg.x - player.x;
+    const dy = msg.y - player.y;
+    const dz = msg.z - player.z;
+    // Fastest legitimate motion: sprint-flying horizontally, terminal velocity vertically.
+    const maxH = (m.flySpeed * m.flySprintMultiplier + 0.3) * ticks + 1.5;
+    const maxV = (m.terminalVelocity + 0.3) * ticks + 1.5;
+    if (Math.hypot(dx, dz) > maxH || Math.abs(dy) > maxV) {
+      this.audit(player, 'moved_too_fast', `${Math.hypot(dx, dz).toFixed(2)} blocks in ${ticks} ticks`);
+      return this.correct(player);
+    }
+    if (msg.y < this.dimension.minY - 64 || msg.y > this.world.maxY + 256 || !this.world.isLoaded(Math.floor(msg.x), Math.floor(msg.z))) {
+      return this.correct(player);
+    }
+    if (player.mode !== 'spectate') {
+      // A player may not end a move inside solid blocks (unless already stuck, e.g. after a block was placed on them).
+      const blocks = this.content.blocks;
+      if (!isSpaceFree(this.world, blocks, this.playerBox(msg.x, msg.y, msg.z, 0.05)) && isSpaceFree(this.world, blocks, this.playerBox(player.x, player.y, player.z, 0.05))) {
+        this.audit(player, 'moved_into_block', `${msg.x.toFixed(1)},${msg.y.toFixed(1)},${msg.z.toFixed(1)}`);
+        return this.correct(player);
+      }
+    }
+    player.x = msg.x;
+    player.y = msg.y;
+    player.z = msg.z;
+    player.yaw = msg.yaw;
+    player.pitch = msg.pitch;
+    player.flying = (msg.flags & MoveFlag.Flying) !== 0;
+    player.crouching = (msg.flags & MoveFlag.Crouch) !== 0;
+    player.lastMoveTick = this.tickCount;
+    player.dirty = true;
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Block interaction                                                                         */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /** Sends the true state of the given cells back to one player, undoing a mispredicted edit. */
+  private resync(player: ServerPlayer, cells: readonly (readonly [number, number, number])[]): void {
+    const updates = new Int32Array(cells.length * 4);
+    cells.forEach(([x, y, z], i) => {
+      updates[i * 4] = x;
+      updates[i * 4 + 1] = y;
+      updates[i * 4 + 2] = z;
+      updates[i * 4 + 3] = this.world.getState(x, y, z);
+    });
+    player.endpoint.send({ t: 'blocks', updates });
+  }
+
+  /** Common checks for any block edit: mode, rate, position validity, chunk state and reach. */
+  private canEdit(player: ServerPlayer, x: number, y: number, z: number): boolean {
+    if (player.mode !== 'build') return false;
+    if (player.editTokens < 1) {
+      this.audit(player, 'edit_rate', 'block edits faster than allowed');
+      return false;
+    }
+    if (!isBlockPosValid(x, y, z) || !this.world.inYRange(y)) return false;
+    const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
+    if (!chunk || chunk.status !== ChunkStatus.Ready) return false;
+    const p = this.content.physics.player;
+    const eyeY = player.y + (player.crouching ? p.crouchEyeHeight : p.eyeHeight);
+    // Distance from the eye to the nearest point of the block, with a small allowance for movement since the last update.
+    const nx = Math.max(x, Math.min(player.x, x + 1));
+    const ny = Math.max(y, Math.min(eyeY, y + 1));
+    const nz = Math.max(z, Math.min(player.z, z + 1));
+    if (Math.hypot(nx - player.x, ny - eyeY, nz - player.z) > p.creativeReach + 1.5) {
+      this.audit(player, 'reach', `edit at ${x},${y},${z} from ${player.x.toFixed(1)},${player.y.toFixed(1)},${player.z.toFixed(1)}`);
+      return false;
+    }
+    return true;
+  }
+
+  private handleBreak(player: ServerPlayer, x: number, y: number, z: number): void {
+    if (!this.canEdit(player, x, y, z)) return this.resync(player, [[x, y, z]]);
+    const blocks = this.content.blocks;
+    const state = this.world.getState(x, y, z);
+    if (state === blocks.airState) return;
+    player.editTokens--;
+    this.setBlock(x, y, z, blocks.airState, player);
+  }
+
+  private handlePlace(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'place' }>): void {
+    const blocks = this.content.blocks;
+    const fail = (): void => {
+      const f = msg.face;
+      this.resync(player, [
+        [msg.x, msg.y, msg.z],
+        [msg.x + (f === 5 ? 1 : f === 4 ? -1 : 0), msg.y + (f === 1 ? 1 : f === 0 ? -1 : 0), msg.z + (f === 3 ? 1 : f === 2 ? -1 : 0)],
+      ]);
+    };
+    if (!this.canEdit(player, msg.x, msg.y, msg.z)) return fail();
+    const def = blocks.defs.get(msg.block);
+    if (!def || def.modelType === 'none' || def.tags.has('dev')) return fail();
+    // The targeted block must be one a ray could hit; "clicking" air or fluid is not a real interaction.
+    if (blocks.selectionBoxes(this.world.getState(msg.x, msg.y, msg.z)).length === 0) {
+      this.audit(player, 'bad_target', `place against untargetable block at ${msg.x},${msg.y},${msg.z}`);
+      return fail();
+    }
+    const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def });
+    if (!result || !this.world.inYRange(result.y)) return fail();
+    const targetChunk = this.world.getChunk(blockToChunk(result.x), blockToChunk(result.z));
+    if (!targetChunk || targetChunk.status !== ChunkStatus.Ready) return fail();
+    // A solid block may not be placed inside any player.
+    if (blocks.solid[result.state] === 1) {
+      const boxes = blocks.collisionBoxes(result.state);
+      for (const other of this.players) {
+        if (other.phase !== 'playing' || other.mode === 'spectate') continue;
+        const body = this.playerBox(other.x, other.y, other.z);
+        for (let i = 0; i < boxes.length; i += 6) {
+          if (body.intersectsBox(result.x + boxes[i]!, result.y + boxes[i + 1]!, result.z + boxes[i + 2]!, result.x + boxes[i + 3]!, result.y + boxes[i + 4]!, result.z + boxes[i + 5]!)) return fail();
+        }
+      }
+    }
+    player.editTokens--;
+    this.setBlock(result.x, result.y, result.z, result.state, player);
+  }
+
+  /**
+   * The single entry point for authoritative block mutation. Lighting, replication, neighbour
+   * updates and dirty tracking all hang off the world's change notification.
+   */
+  setBlock(x: number, y: number, z: number, state: number, editor: ServerPlayer | null = null): boolean {
+    this.currentEditor = editor;
+    try {
+      return this.world.setState(x, y, z, state);
+    } finally {
+      this.currentEditor = null;
+    }
+  }
+
+  private handleBlockChange(x: number, y: number, z: number, oldState: number, newState: number): void {
+    this.light.onBlockChanged(x, y, z, oldState, newState);
+    this.blockUpdates.push(x, y, z, newState);
+    const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
+    if (chunk && this.currentEditor) chunk.playerModified = true;
+    // Blocks that depend on this one are re-checked later in the tick, never recursively.
+    this.neighbourQueue.push(x, y + 1, z);
+  }
+
+  private processNeighbourUpdates(): void {
+    const blocks = this.content.blocks;
+    let budget = NEIGHBOUR_UPDATE_BUDGET;
+    while (this.neighbourQueue.length > 0 && budget-- > 0) {
+      const z = this.neighbourQueue.pop()!;
+      const y = this.neighbourQueue.pop()!;
+      const x = this.neighbourQueue.pop()!;
+      const state = this.world.getState(x, y, z);
+      if (state === blocks.airState) continue;
+      if (!canSurvive(blocks, this.world, x, y, z, state)) this.setBlock(x, y, z, blocks.airState);
+    }
+    if (this.neighbourQueue.length > 0) log.warn('Neighbour update budget exhausted; remaining work deferred', { remaining: this.neighbourQueue.length / 3 });
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Tick                                                                                      */
+  /* ---------------------------------------------------------------------------------------- */
+
+  tick(): void {
+    if (this.shuttingDown) return;
+    const start = performance.now();
+    this.tickCount++;
+    this.meta.worldTime++;
+    this.meta.playTimeTicks++;
+    if (!this.meta.timeFrozen) this.meta.dayTime++;
+
+    const targets: StreamTarget[] = [];
+    for (const player of this.players) {
+      player.messagesThisTick = 0;
+      player.editTokens = Math.min(this.config.editsPerSecond * 2, player.editTokens + this.config.editsPerSecond / this.content.physics.ticksPerSecond);
+      if (player.phase !== 'spawning' && player.phase !== 'playing') continue;
+      const look = lookVector(player.yaw, 0);
+      targets.push({ cx: player.cx, cz: player.cz, viewDistance: player.viewDistance, lookX: look.x, lookZ: look.z });
+    }
+    this.streamer.setTargets(targets);
+    this.streamer.tick(this.tickCount);
+
+    for (const player of this.players) {
+      if (player.phase === 'spawning') this.trySpawn(player);
+      if (player.phase === 'spawning' || player.phase === 'playing') this.sendChunks(player);
+    }
+
+    this.processNeighbourUpdates();
+    this.flushBlockUpdates();
+    this.flushLight();
+
+    if (this.tickCount % 20 === 0) for (const player of this.players) if (player.phase === 'playing' || player.phase === 'spawning') this.sendTime(player);
+    if (this.tickCount % this.config.autosaveIntervalTicks === 0) void this.save(false);
+
+    const elapsed = performance.now() - start;
+    this.tickMsAvg += (elapsed - this.tickMsAvg) * 0.1;
+    if (elapsed > this.tickMsMax) this.tickMsMax = elapsed;
+    if (this.tickCount % 20 === 0) {
+      let ready = 0;
+      for (const c of this.world.allChunks()) if (c.status === ChunkStatus.Ready) ready++;
+      this.broadcast({
+        t: 'stats',
+        tickMs: this.tickMsAvg,
+        maxTickMs: this.tickMsMax,
+        loadedChunks: this.world.chunkCount,
+        readyChunks: ready,
+        pendingLoads: this.streamer.pendingLoads,
+        pendingSaves: this.streamer.pendingSaves,
+        lightMs: this.streamer.lastLightMs,
+      });
+      this.tickMsMax = 0;
+    }
+  }
+
+  private sendTime(player: ServerPlayer): void {
+    player.endpoint.send({ t: 'time', worldTime: this.meta.worldTime, dayTime: this.meta.dayTime, frozen: this.meta.timeFrozen });
+  }
+
+  private broadcast(msg: ServerMessage): void {
+    for (const player of this.players) if (player.phase === 'playing' || player.phase === 'spawning') player.endpoint.send(msg);
+  }
+
+  private sendChunks(player: ServerPlayer): void {
+    const stamp = `${player.cx},${player.cz},${player.viewDistance}`;
+    if (stamp !== player.neededFor) {
+      player.neededFor = stamp;
+      const r = player.viewDistance + 1;
+      const needed: { key: number; cx: number; cz: number; d: number }[] = [];
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const d = Math.hypot(dx, dz);
+          if (d > r + 0.5) continue;
+          needed.push({ key: chunkKey(player.cx + dx, player.cz + dz), cx: player.cx + dx, cz: player.cz + dz, d });
+        }
+      }
+      needed.sort((a, b) => a.d - b.d);
+      player.needed = needed;
+      // Drop chunks that fell out of range (with one ring of hysteresis).
+      const keep = r + 1.5;
+      for (const key of [...player.sent]) {
+        const cx = chunkKeyX(key);
+        const cz = chunkKeyZ(key);
+        if (Math.hypot(cx - player.cx, cz - player.cz) <= keep) continue;
+        player.sent.delete(key);
+        player.endpoint.send({ t: 'unload', cx, cz });
+      }
+    }
+    if (player.sent.size >= player.needed.length) return;
+    let budget = CHUNK_SENDS_PER_TICK;
+    for (const n of player.needed) {
+      if (player.sent.has(n.key)) continue;
+      const chunk = this.world.getChunk(n.cx, n.cz);
+      if (!chunk || chunk.status !== ChunkStatus.Ready) continue;
+      const data = encodeChunk(chunk, this.content.blocks, this.content.biomes, 'net');
+      player.endpoint.send({ t: 'chunk', cx: n.cx, cz: n.cz, data }, [data.buffer as ArrayBuffer]);
+      player.sent.add(n.key);
+      if (--budget <= 0) break;
+    }
+  }
+
+  private handleChunkUnload(chunk: Chunk): void {
+    const key = chunkKey(chunk.cx, chunk.cz);
+    for (const player of this.players) {
+      if (player.sent.delete(key)) player.endpoint.send({ t: 'unload', cx: chunk.cx, cz: chunk.cz });
+    }
+  }
+
+  private flushBlockUpdates(): void {
+    const all = this.blockUpdates;
+    if (all.length === 0) return;
+    for (const player of this.players) {
+      if (player.phase !== 'playing') continue;
+      const mine: number[] = [];
+      for (let i = 0; i < all.length; i += 4) {
+        if (player.sent.has(chunkKey(blockToChunk(all[i]!), blockToChunk(all[i + 2]!)))) mine.push(all[i]!, all[i + 1]!, all[i + 2]!, all[i + 3]!);
+      }
+      if (mine.length > 0) player.endpoint.send({ t: 'blocks', updates: Int32Array.from(mine) });
+    }
+    all.length = 0;
+  }
+
+  private flushLight(): void {
+    for (const chunk of this.world.allChunks()) {
+      if (chunk.dirtySections === 0 || chunk.status !== ChunkStatus.Ready) continue;
+      const key = chunkKey(chunk.cx, chunk.cz);
+      const mask = chunk.dirtySections;
+      chunk.dirtySections = 0;
+      let sections: LightSection[] | null = null;
+      for (const player of this.players) {
+        if (!player.sent.has(key)) continue;
+        if (!sections) {
+          sections = [];
+          for (let sy = 0; sy < chunk.sectionCount; sy++) {
+            if ((mask & (1 << sy)) === 0) continue;
+            const s = chunk.sections[sy]!;
+            s.compactLight();
+            sections.push({ sy, data: s.light ? s.light.slice() : null, uniform: s.uniformLight });
+          }
+        }
+        player.endpoint.send({ t: 'light', cx: chunk.cx, cz: chunk.cz, sections });
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Commands                                                                                  */
+  /* ---------------------------------------------------------------------------------------- */
+
+  permissionOf(_player: ServerPlayer): number {
+    return this.config.allOperators ? PermissionLevel.Developer : PermissionLevel.Player;
+  }
+
+  private handleCommand(player: ServerPlayer, text: string): void {
+    const ctx: CommandContext<ServerPlayer> = {
+      caller: player,
+      origin: { x: player.x, y: player.y, z: player.z },
+      reply: (r) => player.endpoint.send({ t: 'notice', ...r } as NoticeMsg),
+    };
+    const ok = this.commands.execute(text, this.permissionOf(player), ctx);
+    if (ok) this.auditLog.push({ tick: this.tickCount, player: player.id, event: 'command', detail: text.slice(0, 80) });
+  }
+
+  private registerCommands(): void {
+    const dayLength = this.dimension.dayLength;
+    const named: Record<string, number> = { dawn: 0, day: 1000, noon: 6000, dusk: 12000, night: 14000, midnight: 18000 };
+    const setDayTime = (value: number): void => {
+      // Keep the day count; only move within the current day so moon phase and day counter stay monotonic.
+      const day = Math.floor(this.meta.dayTime / dayLength);
+      let next = day * dayLength + (((value % dayLength) + dayLength) % dayLength);
+      if (next < this.meta.dayTime) next += dayLength;
+      this.meta.dayTime = next;
+      this.broadcast({ t: 'time', worldTime: this.meta.worldTime, dayTime: this.meta.dayTime, frozen: this.meta.timeFrozen });
+    };
+    this.commands.register({
+      name: 'time',
+      permission: PermissionLevel.Operator,
+      help: 'command.time.help',
+      forms: [
+        {
+          args: [{ name: 'op', type: 'enum', values: ['set'] }, { name: 'name', type: 'enum', values: Object.keys(named) }],
+          run: (ctx, a) => {
+            setDayTime(named[a.name as string]!);
+            ctx.reply({ level: 'info', key: 'command.time.set', params: { time: this.meta.dayTime % dayLength } });
+          },
+        },
+        {
+          args: [{ name: 'op', type: 'enum', values: ['set'] }, { name: 'value', type: 'int', min: 0, max: 10_000_000 }],
+          run: (ctx, a) => {
+            setDayTime(a.value as number);
+            ctx.reply({ level: 'info', key: 'command.time.set', params: { time: this.meta.dayTime % dayLength } });
+          },
+        },
+        {
+          args: [{ name: 'op', type: 'enum', values: ['add'] }, { name: 'value', type: 'int', min: 0, max: 10_000_000 }],
+          run: (ctx, a) => {
+            this.meta.dayTime += a.value as number;
+            this.broadcast({ t: 'time', worldTime: this.meta.worldTime, dayTime: this.meta.dayTime, frozen: this.meta.timeFrozen });
+            ctx.reply({ level: 'info', key: 'command.time.set', params: { time: this.meta.dayTime % dayLength } });
+          },
+        },
+        {
+          args: [{ name: 'op', type: 'enum', values: ['freeze', 'unfreeze'] }],
+          run: (ctx, a) => {
+            this.meta.timeFrozen = a.op === 'freeze';
+            this.broadcast({ t: 'time', worldTime: this.meta.worldTime, dayTime: this.meta.dayTime, frozen: this.meta.timeFrozen });
+            ctx.reply({ level: 'info', key: this.meta.timeFrozen ? 'command.time.frozen' : 'command.time.unfrozen' });
+          },
+        },
+        {
+          args: [{ name: 'op', type: 'enum', values: ['query'] }],
+          run: (ctx) => {
+            ctx.reply({
+              level: 'info',
+              key: 'command.time.query',
+              params: { time: this.meta.dayTime % dayLength, day: Math.floor(this.meta.dayTime / dayLength), total: this.meta.worldTime },
+            });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'tp',
+      permission: PermissionLevel.Operator,
+      help: 'command.tp.help',
+      forms: [
+        {
+          args: [{ name: 'x', type: 'coord', axis: 'x' }, { name: 'y', type: 'coord', axis: 'y' }, { name: 'z', type: 'coord', axis: 'z' }],
+          run: (ctx, a) => {
+            const p = ctx.caller;
+            p.x = a.x as number;
+            p.y = Math.max(this.dimension.minY, Math.min(this.world.maxY + 64, a.y as number));
+            p.z = a.z as number;
+            p.lastMoveTick = this.tickCount;
+            p.dirty = true;
+            // The destination may not be loaded yet; fly so the player does not fall through missing terrain.
+            if (!this.world.isLoaded(Math.floor(p.x), Math.floor(p.z))) p.flying = true;
+            this.correct(p, 'teleport');
+            ctx.reply({ level: 'info', key: 'command.tp.done', params: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'mode',
+      permission: PermissionLevel.Operator,
+      help: 'command.mode.help',
+      forms: [
+        {
+          args: [{ name: 'mode', type: 'enum', values: ['build', 'spectate'] }],
+          run: (ctx, a) => {
+            ctx.caller.mode = a.mode as GameMode;
+            ctx.caller.dirty = true;
+            ctx.caller.endpoint.send({ t: 'mode', mode: ctx.caller.mode });
+            ctx.reply({ level: 'info', key: 'command.mode.set', params: { mode: ctx.caller.mode } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'save',
+      permission: PermissionLevel.Operator,
+      help: 'command.save.help',
+      forms: [
+        {
+          args: [],
+          run: (ctx) => {
+            void this.save(true).then((r) => ctx.reply(r.failed === 0 ? { level: 'info', key: 'command.save.done', params: { chunks: r.saved } } : { level: 'error', key: 'notice.save_failed', params: { count: r.failed } }));
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'seed',
+      permission: PermissionLevel.Operator,
+      help: 'command.seed.help',
+      forms: [{ args: [], run: (ctx) => ctx.reply({ level: 'info', key: 'command.seed.show', params: { seed: this.meta.seed } }) }],
+    });
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Saving and shutdown                                                                       */
+  /* ---------------------------------------------------------------------------------------- */
+
+  private playerRecord(player: ServerPlayer): PlayerRecord {
+    return {
+      formatVersion: SAVE_FORMAT_VERSION,
+      id: player.id,
+      name: player.name,
+      dimension: this.dimension.id,
+      x: player.x,
+      y: player.y,
+      z: player.z,
+      yaw: player.yaw,
+      pitch: player.pitch,
+      mode: player.mode,
+      flying: player.flying,
+    };
+  }
+
+  private async savePlayer(player: ServerPlayer): Promise<void> {
+    player.dirty = false;
+    try {
+      await this.storage.savePlayer(this.playerRecord(player));
+    } catch (e) {
+      player.dirty = true;
+      throw e;
+    }
+  }
+
+  /**
+   * Saves dirty state. `all` flushes every dirty chunk (manual save, shutdown) and always runs,
+   * queued behind any save already in progress so its result reflects the state at the time of
+   * the request. Without `all` it writes one bounded batch and is skipped if a save is running.
+   */
+  save(all: boolean): Promise<{ saved: number; failed: number }> {
+    if (this.saving && !all) return Promise.resolve({ saved: 0, failed: 0 });
+    const run = this.saveChain.then(() => this.saveNow(all));
+    this.saveChain = run.catch(() => {});
+    return run;
+  }
+
+  private async saveNow(all: boolean): Promise<{ saved: number; failed: number }> {
+    this.saving = true;
+    let result = { saved: 0, failed: 0 };
+    try {
+      result = await this.streamer.saveDirty(all);
+      for (const player of this.players) {
+        if ((player.phase === 'playing' && player.dirty) || (all && player.phase === 'playing')) {
+          await this.savePlayer(player).catch((e) => {
+            result.failed++;
+            log.error('Saving player failed', { player: player.id, error: describeError(e) });
+          });
+        }
+      }
+      await this.storage.saveMeta(this.meta).catch((e) => {
+        result.failed++;
+        log.error('Saving world metadata failed', { error: describeError(e) });
+      });
+    } finally {
+      this.saving = false;
+    }
+    return result;
+  }
+
+  /**
+   * Graceful shutdown: stop generating, flush every authoritative change, mark the session closed
+   * and release the world lock. The returned result says whether everything reached storage.
+   */
+  async shutdown(): Promise<{ ok: boolean; saved: number; failed: number }> {
+    if (this.shuttingDown) return { ok: true, saved: 0, failed: 0 };
+    this.shuttingDown = true;
+    this.streamer.stop();
+    // Queues behind any save already running.
+    const result = await this.save(true);
+    await this.storage.idle();
+    if (result.failed === 0) {
+      this.meta.sessionOpen = false;
+      this.meta.lastPlayedAt = Date.now();
+      try {
+        await this.storage.saveMeta(this.meta);
+      } catch (e) {
+        result.failed++;
+        log.error('Could not mark the world as cleanly closed', { error: describeError(e) });
+      }
+    }
+    for (const player of [...this.players]) player.endpoint.close();
+    await this.storage.releaseLock();
+    log.info('World closed', { world: this.meta.id, saved: result.saved, failed: result.failed });
+    return { ok: result.failed === 0, ...result };
+  }
+}

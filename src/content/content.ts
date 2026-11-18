@@ -1,0 +1,97 @@
+/**
+ * Loads the built-in content pack into registries.
+ *
+ * Content is plain JSON under /data. Everything is validated here, before a world is opened;
+ * a broken definition stops startup with a message naming the file entry at fault.
+ * Both the server and the client build their registries from the same pack, in the same order,
+ * and confirm that with a fingerprint during the handshake.
+ */
+import blocksJson from '../../data/blocks.json' with { type: 'json' };
+import biomesJson from '../../data/biomes.json' with { type: 'json' };
+import dimensionsJson from '../../data/dimensions.json' with { type: 'json' };
+import overworldJson from '../../data/worldgen/overworld.json' with { type: 'json' };
+import physicsJson from '../../data/physics.json' with { type: 'json' };
+import { GameError } from '../core/errors.ts';
+import type { WorldSeed } from '../core/rng.ts';
+import { BlockRegistry, type RawBlockDef } from '../blocks/registry.ts';
+import { BiomeRegistry, type RawBiome } from '../gen/biomes.ts';
+import { OverworldGenerator, type OverworldConfig } from '../gen/overworld.ts';
+import type { PhysicsConfig } from '../physics/config.ts';
+import type { DimensionInfo } from '../world/world.ts';
+
+export interface DimensionDef extends DimensionInfo {
+  readonly generator: string;
+  readonly gravityScale: number;
+  /** Ticks in one full day/night cycle. */
+  readonly dayLength: number;
+  readonly hasWeather: boolean;
+}
+
+export interface GameContent {
+  readonly blocks: BlockRegistry;
+  readonly biomes: BiomeRegistry;
+  readonly dimensions: ReadonlyMap<string, DimensionDef>;
+  readonly overworld: OverworldConfig;
+  readonly physics: PhysicsConfig;
+  /** Combined fingerprint of everything that must match between client and server. */
+  readonly fingerprint: string;
+}
+
+export interface ContentPack {
+  blocks: RawBlockDef[];
+  biomes: RawBiome[];
+  dimensions: DimensionDef[];
+  overworld: OverworldConfig;
+  physics: PhysicsConfig;
+}
+
+export const BASE_PACK: ContentPack = {
+  blocks: blocksJson as RawBlockDef[],
+  biomes: biomesJson as unknown as RawBiome[],
+  dimensions: dimensionsJson as DimensionDef[],
+  overworld: overworldJson as unknown as OverworldConfig,
+  physics: physicsJson as PhysicsConfig,
+};
+
+export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
+  const blocks = BlockRegistry.fromData(pack.blocks);
+  const biomes = BiomeRegistry.fromData(pack.biomes, blocks);
+  const dimensions = new Map<string, DimensionDef>();
+  for (const d of pack.dimensions) {
+    if (d.minY % 16 !== 0 || d.sectionCount < 1 || d.sectionCount > 32) {
+      throw new GameError(`Dimension "${d.id}" has an invalid height (minY must be a multiple of 16, 1..32 sections)`, {
+        subsystem: 'content',
+        code: 'content.bad_dimension',
+        severity: 'fatal',
+        recovery: 'Fix data/dimensions.json.',
+      });
+    }
+    dimensions.set(d.id, d);
+  }
+  if (!dimensions.has('lw:overworld')) {
+    throw new GameError('The content pack does not define "lw:overworld"', { subsystem: 'content', code: 'content.no_overworld', severity: 'fatal' });
+  }
+  const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}`;
+  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, fingerprint };
+};
+
+export interface ChunkGenerator {
+  generateChunk(cx: number, cz: number): import('../world/chunk.ts').Chunk;
+  clearCaches(): void;
+}
+
+/** Creates the terrain generator for a dimension. New generator types register here. */
+export const createGenerator = (content: GameContent, dimensionId: string, seed: WorldSeed): OverworldGenerator => {
+  const dim = content.dimensions.get(dimensionId);
+  if (!dim) {
+    throw new GameError(`Unknown dimension "${dimensionId}"`, { subsystem: 'generation', code: 'gen.unknown_dimension', severity: 'fatal' });
+  }
+  if (dim.generator !== 'overworld') {
+    throw new GameError(`Dimension "${dimensionId}" uses unknown generator "${dim.generator}"`, {
+      subsystem: 'generation',
+      code: 'gen.unknown_generator',
+      severity: 'fatal',
+    });
+  }
+  return new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, dim);
+};

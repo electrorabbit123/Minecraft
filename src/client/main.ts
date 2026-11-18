@@ -1,0 +1,360 @@
+/**
+ * Application entry point: boots content and assets, owns the UI shell and the current game
+ * session, and moves between title, loading, playing and paused states.
+ */
+import texturesJson from '../../assets/textures.json' with { type: 'json' };
+import { GameError, describeError } from '../core/errors.ts';
+import { consoleSink, getLogger, logHub } from '../core/log.ts';
+import { loadContent, type GameContent } from '../content/content.ts';
+import type { GameMode } from '../physics/player.ts';
+import { IdbStore } from '../server/save/idbStore.ts';
+import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
+import { ClientGame, DEFAULT_HOTBAR, type WorkerUrls } from './game.ts';
+import { setLanguage, t } from './i18n.ts';
+import { Input, type Action } from './input.ts';
+import { bakeTextures, validateTextureSet, type TextureSet } from './render/textureGen.ts';
+import { loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
+import { BlockIcons, Hud, blockNameKey } from './ui/hud.ts';
+import { Screens, type AppActions, type ScreenName } from './ui/screens.ts';
+
+declare const __DEV__: boolean;
+declare const __VERSION__: string;
+
+const log = getLogger('app');
+const HOTBAR_KEY = 'loamwright.buildbar';
+
+const storage = (): Storage | undefined => {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+class App {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly uiRoot: HTMLElement;
+  private readonly content: GameContent;
+  private readonly tiles: Uint8ClampedArray[];
+  private readonly input: Input;
+  private readonly screens: Screens;
+  private readonly hud: Hud;
+  private readonly icons: BlockIcons;
+  private settings: Settings;
+  private game: ClientGame | null = null;
+  private store: Promise<IdbStore> | null = null;
+  private capture: ((code: string | null) => void) | null = null;
+  private hudHidden = false;
+  private quitting = false;
+
+  constructor() {
+    this.canvas = document.getElementById('view') as HTMLCanvasElement;
+    this.uiRoot = document.getElementById('ui')!;
+    this.settings = loadSettings(storage());
+    setLanguage(this.settings.language);
+    document.documentElement.lang = this.settings.language;
+
+    // Content and assets are validated before anything can be played.
+    this.content = loadContent();
+    const textures = texturesJson as TextureSet;
+    const problems = validateTextureSet(textures);
+    const baked = bakeTextures(textures, this.content.blocks.textureNames);
+    if (problems.length > 0 || baked.missing.length > 0) {
+      throw new GameError(`Texture assets are invalid: ${[...problems, ...baked.missing.map((m) => `missing texture "${m}"`)].join('; ')}`, {
+        subsystem: 'render',
+        code: 'assets.invalid',
+        severity: 'fatal',
+        recovery: 'Run "npm run validate" and fix assets/textures.json.',
+      });
+    }
+    this.tiles = baked.tiles;
+    this.icons = new BlockIcons(this.content.blocks, this.tiles);
+
+    this.input = new Input(this.settings.bindings);
+    this.input.attach(this.canvas);
+    this.input.onPress = (action) => this.onAction(action);
+    this.hud = new Hud(this.uiRoot, this.icons);
+    this.screens = new Screens(this.uiRoot, this.actions());
+    this.screens.onChange = (active) => this.onScreenChange(active);
+    this.applySettings();
+
+    // Rebinding captures the next key or mouse button before anything else sees it.
+    // This capturing listener is the single owner of Escape while a menu is open, so one key
+    // press can never both open and close a screen.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.capture) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this.finishCapture(e.code === 'Escape' ? null : e.code);
+        } else if (e.key === 'Escape' && this.screens.active) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this.screens.escape();
+        }
+      },
+      true,
+    );
+    window.addEventListener(
+      'mousedown',
+      (e) => {
+        if (!this.capture) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.finishCapture(`Mouse${e.button}`);
+      },
+      true,
+    );
+    this.canvas.addEventListener('click', () => this.lockPointer());
+    document.addEventListener('pointerlockchange', () => {
+      // The browser releases the pointer on Escape without delivering the key: treat that as "pause".
+      if (document.pointerLockElement !== this.canvas && this.game?.isReady && !this.screens.active && !this.quitting && this.pointerWasLocked) this.screens.show('pause');
+      this.pointerWasLocked = document.pointerLockElement === this.canvas;
+      this.refreshPrompt();
+    });
+    window.addEventListener('beforeunload', () => {
+      // Best effort: ask the server to save. A hard close is still detected and recovered on next open.
+      void this.game?.stop();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.game?.isReady && !this.screens.active) this.screens.show('pause');
+    });
+
+    setInterval(() => this.refreshHud(), 100);
+    this.screens.show('title');
+    document.getElementById('boot')?.remove();
+  }
+
+  private pointerWasLocked = false;
+
+  private finishCapture(code: string | null): void {
+    const done = this.capture;
+    this.capture = null;
+    done?.(code);
+  }
+
+  private lockPointer(): void {
+    if (!this.game?.isReady || this.screens.active || document.pointerLockElement === this.canvas) return;
+    try {
+      const result = this.canvas.requestPointerLock() as unknown;
+      if (result instanceof Promise) result.catch(() => {});
+    } catch {
+      /* not available (e.g. automated browser): keyboard still works */
+    }
+  }
+
+  private getStore(): Promise<IdbStore> {
+    return (this.store ??= IdbStore.open());
+  }
+
+  private actions(): AppActions {
+    return {
+      listWorlds: async () => listWorlds(await this.getStore()),
+      playWorld: (id) => void this.play(async () => id),
+      createWorld: (name, seed, mode) => void this.play((game) => game.createWorld(name, seed, mode)),
+      deleteWorld: async (id) => {
+        await deleteWorld(await this.getStore(), id);
+        if (this.settings.lastWorld === id) this.updateSettings({ lastWorld: '' });
+      },
+      renameWorld: async (id, name) => {
+        const ws = new WorldStorage(await this.getStore(), id);
+        await ws.acquire();
+        try {
+          const meta = await ws.loadMeta();
+          if (meta) await ws.saveMeta({ ...meta, name });
+        } finally {
+          await ws.releaseLock();
+        }
+      },
+      resume: () => {
+        this.screens.clear();
+        this.lockPointer();
+      },
+      saveNow: () => this.game?.sendCommand('/save'),
+      quitToTitle: () => void this.quit(),
+      settings: () => this.settings,
+      updateSettings: (patch) => this.updateSettings(patch),
+      captureBinding: () =>
+        new Promise((resolve) => {
+          this.capture = resolve;
+        }),
+      placeableBlocks: () =>
+        this.content.blocks.defs
+          .values()
+          .filter((d) => d.modelType !== 'none' && !d.tags.has('dev'))
+          .map((d) => ({ id: d.id, name: t(blockNameKey(d.id)), tags: [...d.tags] }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      iconUrl: (id) => this.icons.url(id),
+      assignHotbar: (id) => {
+        if (!this.game) return;
+        this.game.setHotbarSlot(this.game.selectedSlot, id);
+      },
+      sendCommand: (text) => this.game?.sendCommand(text),
+      lastWorld: () => this.settings.lastWorld,
+      version: () => __VERSION__,
+    };
+  }
+
+  private updateSettings(patch: Partial<Settings>): void {
+    this.settings = sanitizeSettings({ ...this.settings, ...patch });
+    if (!saveSettings(storage(), this.settings)) log.warn('Settings could not be saved (storage unavailable)');
+    this.applySettings();
+  }
+
+  /** Applies presentation settings. Nothing here can affect simulation or saved world data. */
+  private applySettings(): void {
+    const s = this.settings;
+    const root = document.documentElement;
+    root.style.setProperty('--ui-scale', String(s.uiScale));
+    root.style.setProperty('--text-scale', String(s.textScale));
+    root.classList.toggle('high-contrast', s.highContrast);
+    root.classList.toggle('reduced-motion', s.reducedMotion);
+    this.input.setBindings(s.bindings);
+    this.input.options.toggleCrouch = s.toggleCrouch;
+    this.input.options.toggleSprint = s.toggleSprint;
+    this.hud.setGroups({ crosshair: s.hudCrosshair, hotbar: s.hudHotbar, coordinates: s.showCoordinates });
+    this.game?.applySettings(s);
+  }
+
+  private loadHotbar(): string[] {
+    try {
+      const raw: unknown = JSON.parse(storage()?.getItem(HOTBAR_KEY) ?? 'null');
+      if (Array.isArray(raw) && raw.length === 9 && raw.every((id) => typeof id === 'string' && this.content.blocks.defs.has(id))) return raw as string[];
+    } catch {
+      /* fall through to defaults */
+    }
+    return [...DEFAULT_HOTBAR];
+  }
+
+  private async play(resolveWorld: (game: ClientGame) => Promise<string>): Promise<void> {
+    if (this.game) return;
+    this.quitting = false;
+    this.screens.show('loading');
+    const urls: WorkerUrls = { host: './server.worker.js', gen: './gen.worker.js', mesh: './mesh.worker.js' };
+    let game: ClientGame;
+    try {
+      game = new ClientGame(this.canvas, this.content, this.tiles, this.settings, this.input, urls, {
+        onLoadProgress: (stage, done, total) => {
+          this.screens.setLoading(stage, done, total);
+          if (stage === 'ready' && this.screens.active === 'loading') {
+            this.screens.clear();
+            this.hud.setVisible(true);
+            this.lockPointer();
+          }
+        },
+        onNotice: (level, key, params) => this.hud.notice(level, t(key, params)),
+        onHotbarChange: () => {
+          try {
+            storage()?.setItem(HOTBAR_KEY, JSON.stringify(this.game?.hotbar ?? []));
+          } catch {
+            /* non-essential */
+          }
+        },
+        onModeChange: (mode: GameMode) => this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) })),
+        onFatal: (key, detail) => this.fail(t(key), detail),
+      }, this.loadHotbar());
+    } catch (e) {
+      this.fail(t('error.start_failed'), String(describeError(e).message ?? e));
+      return;
+    }
+    this.game = game;
+    if (__DEV__) (window as unknown as { __lw: unknown }).__lw = { app: this, game };
+    try {
+      const id = await resolveWorld(game);
+      await game.start(id);
+      this.updateSettings({ lastWorld: id });
+    } catch (e) {
+      const details = (e as { details?: Record<string, unknown> }).details ?? describeError(e);
+      log.error('Could not open world', { error: details });
+      this.fail(t('error.open_failed'), [details.message, details.recovery].filter(Boolean).join('\n'));
+    }
+  }
+
+  private fail(title: string, detail: string): void {
+    this.hud.setVisible(false);
+    this.input.enabled = false;
+    document.exitPointerLock?.();
+    this.screens.show('error', { title, detail });
+  }
+
+  private async quit(): Promise<void> {
+    const game = this.game;
+    this.quitting = true;
+    this.hud.setVisible(false);
+    document.exitPointerLock?.();
+    if (game) {
+      this.screens.show('loading');
+      this.screens.setLoading('opening', 0, 1);
+      const result = await game.stop();
+      this.game = null;
+      if (!result.ok) {
+        // Never pretend a save succeeded.
+        this.screens.show('error', { title: t('error.save_incomplete'), detail: t('error.save_incomplete_detail', { count: result.failed }) });
+        return;
+      }
+    }
+    this.screens.show('title');
+  }
+
+  private onScreenChange(active: ScreenName | null): void {
+    const playing = active === null && !!this.game?.isReady;
+    this.input.enabled = playing;
+    if (!playing) {
+      this.input.releaseAll();
+      if (active !== null && document.pointerLockElement === this.canvas) document.exitPointerLock();
+    }
+    this.refreshPrompt();
+  }
+
+  private refreshPrompt(): void {
+    const needsClick = !!this.game?.isReady && !this.screens.active && document.pointerLockElement !== this.canvas;
+    this.hud.setPrompt(needsClick ? t('hud.click_to_play') : null);
+  }
+
+  private onAction(action: Action): void {
+    const game = this.game;
+    if (action === 'debug_overlay') {
+      if (game) this.hud.toggleDebug();
+      return;
+    }
+    if (!game?.isReady) return;
+    if (action === 'toggle_hud' && !this.screens.active) {
+      this.hudHidden = !this.hudHidden;
+      this.hud.setVisible(!this.hudHidden);
+      return;
+    }
+    if (this.screens.active) return;
+    if (action === 'pause') this.screens.show('pause');
+    else if (action === 'inventory') this.screens.show('palette');
+    else if (action === 'command') this.screens.show('command');
+  }
+
+  private refreshHud(): void {
+    const game = this.game;
+    if (!game?.isReady) return;
+    const info = game.debugInfo();
+    this.hud.updateHotbar(game.hotbar, game.selectedSlot);
+    this.hud.updateCoords(info.x, info.y, info.z, info.facing);
+    this.hud.updateDebug(info);
+    if (this.screens.active === null && !this.input.enabled) this.onScreenChange(null);
+  }
+}
+
+const boot = (): void => {
+  logHub.level = __DEV__ ? 'debug' : 'info';
+  logHub.addSink(consoleSink);
+  try {
+    new App();
+  } catch (e) {
+    // Startup failures are shown in plain text; there is no UI framework to rely on yet.
+    const d = describeError(e);
+    console.error(e);
+    const box = document.getElementById('boot');
+    if (box) {
+      box.textContent = `${t('error.boot_failed')}\n\n${String(d.message ?? e)}${d.recovery ? `\n\n${String(d.recovery)}` : ''}`;
+      box.classList.add('boot-error');
+    }
+  }
+};
+boot();

@@ -1,0 +1,175 @@
+/** GLSL sources. Kept as plain strings so shader compile errors point at readable code. */
+
+export const CHUNK_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in float aLayer;
+layout(location=2) in vec2 aUV;
+layout(location=3) in vec4 aLight;
+layout(location=4) in vec4 aTint;
+uniform mat4 uViewProj;
+uniform vec3 uOffset;     // section origin minus camera position (floating origin)
+uniform vec3 uWorldMod;   // section origin modulo 64, for world-stable animation phase
+uniform float uTime;
+uniform float uMotion;    // 0 disables vertex animation (reduced motion)
+out vec3 vUVL;
+out vec3 vLight;
+out vec3 vTint;
+out float vMask;
+out float vDist;
+flat out int vFace;
+void main() {
+  int flags = int(aLight.w * 255.0 + 0.5);
+  vec3 local = aPos / 256.0;
+  vec3 world = local + uWorldMod;
+  vec3 p = local + uOffset;
+  if ((flags & 16) != 0) {
+    float phase = world.x * 0.9 + world.z * 1.3;
+    p.x += sin(uTime * 1.6 + phase) * 0.045 * uMotion;
+    p.z += cos(uTime * 1.25 + phase * 1.4) * 0.045 * uMotion;
+  }
+  if ((flags & 32) != 0) {
+    p.y += (sin(uTime * 1.1 + world.x * 0.8 + world.z * 0.6) * 0.5 + 0.5) * -0.045 * uMotion;
+  }
+  gl_Position = uViewProj * vec4(p, 1.0);
+  vUVL = vec3(aUV / 256.0, aLayer);
+  vLight = aLight.xyz;
+  vTint = aTint.rgb;
+  vMask = (flags & 8) != 0 ? 1.0 : 0.0;
+  vFace = flags & 7;
+  vDist = length(p);
+}`;
+
+export const CHUNK_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+in vec3 vUVL;
+in vec3 vLight;
+in vec3 vTint;
+in float vMask;
+in float vDist;
+flat in int vFace;
+uniform sampler2DArray uTex;
+uniform float uAlphaTest;
+uniform vec3 uSunDir;
+uniform float uSkyLight;
+uniform vec3 uAmbient;
+uniform vec3 uFogColor;
+uniform vec2 uFog;        // start, end distance
+uniform float uGamma;
+uniform float uTime;
+uniform float uAnimate;   // 1 for the translucent pass: gentle texture drift on fluids
+out vec4 outColor;
+const vec3 NORMALS[6] = vec3[6](vec3(0,-1,0), vec3(0,1,0), vec3(0,0,-1), vec3(0,0,1), vec3(-1,0,0), vec3(1,0,0));
+float curve(float l) { return l / (4.0 - 3.0 * l); }
+void main() {
+  vec3 uvl = vUVL;
+  if (uAnimate > 0.5) uvl.xy += vec2(uTime * 0.02, uTime * 0.013);
+  vec4 t = texture(uTex, uvl);
+  vec3 rgb;
+  float a;
+  if (vMask > 0.5) {
+    rgb = mix(t.rgb, t.rgb * vTint, t.a);
+    a = 1.0;
+  } else {
+    rgb = t.rgb * vTint;
+    a = t.a;
+  }
+  if (a < uAlphaTest) discard;
+  vec3 n = NORMALS[vFace];
+  // Fixed per-face shading keeps shapes readable in flat light; the sun term adds direction by day.
+  float faceShade = n.y > 0.5 ? 1.0 : (n.y < -0.5 ? 0.55 : (abs(n.x) > 0.5 ? 0.72 : 0.84));
+  float sunShade = 0.58 + 0.42 * max(dot(n, uSunDir), 0.0);
+  float sky = curve(vLight.x) * uSkyLight;
+  float blk = curve(vLight.y);
+  vec3 skyCol = sky * uAmbient * mix(faceShade, sunShade, 0.55);
+  vec3 blkCol = blk * vec3(1.0, 0.87, 0.70) * faceShade;
+  vec3 light = max(max(skyCol, blkCol), vec3(0.028));
+  float ao = mix(0.42, 1.0, vLight.z);
+  rgb *= light * ao;
+  float f = clamp((vDist - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);
+  rgb = mix(rgb, uFogColor, f * f);
+  rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / uGamma));
+  outColor = vec4(rgb, a);
+}`;
+
+export const SKY_VS = `#version 300 es
+precision highp float;
+out vec2 vNdc;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+  vNdc = p;
+  gl_Position = vec4(p, 1.0, 1.0);
+}`;
+
+export const SKY_FS = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+uniform vec3 uForward;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec2 uTan;        // tan(fov/2) * aspect, tan(fov/2)
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uMoonDir;
+uniform float uMoonPhase;
+uniform float uStars;
+uniform float uSunGlow;
+uniform float uGamma;
+uniform float uTime;
+out vec4 outColor;
+float hash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+void main() {
+  vec3 ray = normalize(uForward + uRight * vNdc.x * uTan.x + uUp * vNdc.y * uTan.y);
+  float h = ray.y;
+  // At and below the horizon the sky is exactly the fog colour, so distant terrain fades into it
+  // with no visible seam.
+  vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.55));
+
+  float sd = dot(ray, uSunDir);
+  col += vec3(1.0, 0.55, 0.25) * uSunGlow * pow(max(sd, 0.0), 6.0) * 0.55;
+  // Sun: a soft-edged disc with a pale halo.
+  float sun = smoothstep(0.99905, 0.99945, sd);
+  float halo = pow(max(sd, 0.0), 220.0) * 0.35;
+  col = mix(col, vec3(1.0, 0.96, 0.84), sun) + vec3(1.0, 0.9, 0.7) * halo * step(-0.08, uSunDir.y);
+
+  // Moon: a disc with a shadow disc sliding across it for the phase.
+  float md = dot(ray, uMoonDir);
+  float moon = smoothstep(0.99935, 0.9996, md);
+  if (moon > 0.0) {
+    vec3 side = normalize(cross(uMoonDir, vec3(0.0, 0.0, 1.0)));
+    float offset = (uMoonPhase / 8.0) * 2.0 - 1.0;
+    float shadow = smoothstep(0.99935, 0.9996, dot(ray, normalize(uMoonDir + side * offset * 0.052)));
+    col = mix(col, vec3(0.86, 0.9, 1.0), moon * (1.0 - shadow * 0.92) * step(-0.08, uMoonDir.y));
+  }
+
+  if (uStars > 0.01 && h > -0.05) {
+    vec3 cell = floor(ray * 190.0);
+    float s = hash(cell);
+    float twinkle = 0.75 + 0.25 * sin(uTime * 1.7 + s * 80.0);
+    col += vec3(0.85, 0.9, 1.0) * step(0.9972, s) * uStars * twinkle * clamp(h * 4.0 + 0.3, 0.0, 1.0);
+  }
+  outColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / uGamma)), 1.0);
+}`;
+
+export const LINE_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uViewProj;
+uniform vec3 uOffset;
+void main() {
+  gl_Position = uViewProj * vec4(aPos + uOffset, 1.0);
+  // Pull lines slightly toward the camera so they sit on top of the block faces.
+  gl_Position.z -= 0.0006 * gl_Position.w;
+}`;
+
+export const LINE_FS = `#version 300 es
+precision highp float;
+uniform vec4 uColor;
+out vec4 outColor;
+void main() { outColor = uColor; }`;

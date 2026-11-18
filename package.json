@@ -1,0 +1,26 @@
+{
+  "name": "loamwright",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Loamwright — an original voxel survival sandbox (TypeScript + WebGL2, authoritative simulation core).",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --test-reporter=dot \"tests/**/*.test.ts\"",
+    "test:verbose": "node --test \"tests/**/*.test.ts\"",
+    "validate": "node tools/validate.ts",
+    "build": "node tools/build.ts",
+    "build:release": "node tools/build.ts --release",
+    "serve": "node tools/serve.ts",
+    "dev": "node tools/build.ts && node tools/serve.ts",
+    "e2e": "node tools/e2e.ts",
+    "genmap": "node tools/genmap.ts",
+    "ci": "npm run typecheck && npm run validate && npm test && npm run build && npm run e2e"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

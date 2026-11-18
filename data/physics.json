@@ -1,0 +1,40 @@
+{
+  "ticksPerSecond": 20,
+  "player": {
+    "width": 0.6,
+    "height": 1.8,
+    "crouchHeight": 1.5,
+    "eyeHeight": 1.62,
+    "crouchEyeHeight": 1.32,
+    "stepHeight": 0.6,
+    "reach": 5.0,
+    "creativeReach": 6.0
+  },
+  "movement": {
+    "gravity": 0.08,
+    "airDrag": 0.98,
+    "jumpImpulse": 0.42,
+    "walkAcceleration": 0.098,
+    "sprintMultiplier": 1.3,
+    "crouchMultiplier": 0.3,
+    "airAcceleration": 0.02,
+    "groundDragBase": 0.91,
+    "terminalVelocity": 3.92,
+    "swimAcceleration": 0.02,
+    "swimDrag": 0.8,
+    "swimUpImpulse": 0.04,
+    "fluidGravity": 0.02,
+    "flySpeed": 0.5,
+    "flySprintMultiplier": 2.0,
+    "flyDrag": 0.6,
+    "flyVerticalSpeed": 0.4
+  },
+  "damage": {
+    "fallDamageThreshold": 3.0,
+    "fallDamagePerBlock": 1.0,
+    "immunityTicks": 10
+  },
+  "collision": {
+    "epsilon": 1e-7
+  }
+}

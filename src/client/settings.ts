@@ -1,0 +1,139 @@
+/**
+ * Profile settings: presentation and input preferences for this player on this device.
+ * They are separate from world settings (stored in the world) and server settings.
+ *
+ * Every value is validated on load, so a damaged or hand-edited settings blob can never put the
+ * game into a broken state; bad fields silently fall back to their defaults.
+ */
+import { clamp } from '../core/math.ts';
+import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './input.ts';
+
+export const SETTINGS_VERSION = 1;
+const STORAGE_KEY = 'loamwright.settings';
+
+export interface Settings {
+  version: number;
+  playerName: string;
+  language: string;
+  // Video
+  renderDistance: number;
+  fov: number;
+  gamma: number;
+  pixelRatio: number;
+  anisotropy: number;
+  // Controls
+  sensitivity: number;
+  invertY: boolean;
+  toggleCrouch: boolean;
+  toggleSprint: boolean;
+  bindings: Bindings;
+  // Interface
+  uiScale: number;
+  showCoordinates: boolean;
+  hudCrosshair: boolean;
+  hudHotbar: boolean;
+  // Accessibility
+  highContrast: boolean;
+  reducedMotion: boolean;
+  textScale: number;
+  /** Last world opened, offered as "Continue". */
+  lastWorld: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: SETTINGS_VERSION,
+  playerName: 'Player',
+  language: 'en',
+  renderDistance: 8,
+  fov: 75,
+  gamma: 1.0,
+  pixelRatio: 1,
+  anisotropy: 1,
+  sensitivity: 1,
+  invertY: false,
+  toggleCrouch: false,
+  toggleSprint: false,
+  bindings: DEFAULT_BINDINGS,
+  uiScale: 1,
+  showCoordinates: true,
+  hudCrosshair: true,
+  hudHotbar: true,
+  highContrast: false,
+  reducedMotion: false,
+  textScale: 1,
+  lastWorld: '',
+};
+
+/** Allowed range of each numeric setting; also drives the sliders in the settings screen. */
+export const SETTING_RANGES = {
+  renderDistance: { min: 2, max: 16, step: 1 },
+  fov: { min: 50, max: 110, step: 1 },
+  gamma: { min: 0.7, max: 1.6, step: 0.05 },
+  pixelRatio: { min: 0.5, max: 2, step: 0.25 },
+  anisotropy: { min: 1, max: 16, step: 1 },
+  sensitivity: { min: 0.2, max: 3, step: 0.05 },
+  uiScale: { min: 0.75, max: 1.5, step: 0.05 },
+  textScale: { min: 0.85, max: 1.6, step: 0.05 },
+} as const;
+export type NumericSetting = keyof typeof SETTING_RANGES;
+
+const num = (v: unknown, key: NumericSetting, fallback: number): number => {
+  const r = SETTING_RANGES[key];
+  return typeof v === 'number' && Number.isFinite(v) ? clamp(v, r.min, r.max) : fallback;
+};
+const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+
+/** Builds valid settings from anything (stored JSON, older versions, garbage). */
+export const sanitizeSettings = (raw: unknown): Settings => {
+  const d = DEFAULT_SETTINGS;
+  if (typeof raw !== 'object' || raw === null) return structuredClone(d);
+  const r = raw as Record<string, unknown>;
+  const name = typeof r.playerName === 'string' ? r.playerName.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) : '';
+  return {
+    version: SETTINGS_VERSION,
+    playerName: name || d.playerName,
+    language: typeof r.language === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(r.language) ? r.language : d.language,
+    renderDistance: Math.round(num(r.renderDistance, 'renderDistance', d.renderDistance)),
+    fov: num(r.fov, 'fov', d.fov),
+    gamma: num(r.gamma, 'gamma', d.gamma),
+    pixelRatio: num(r.pixelRatio, 'pixelRatio', d.pixelRatio),
+    anisotropy: num(r.anisotropy, 'anisotropy', d.anisotropy),
+    sensitivity: num(r.sensitivity, 'sensitivity', d.sensitivity),
+    invertY: bool(r.invertY, d.invertY),
+    toggleCrouch: bool(r.toggleCrouch, d.toggleCrouch),
+    toggleSprint: bool(r.toggleSprint, d.toggleSprint),
+    bindings: sanitizeBindings(r.bindings),
+    uiScale: num(r.uiScale, 'uiScale', d.uiScale),
+    showCoordinates: bool(r.showCoordinates, d.showCoordinates),
+    hudCrosshair: bool(r.hudCrosshair, d.hudCrosshair),
+    hudHotbar: bool(r.hudHotbar, d.hudHotbar),
+    highContrast: bool(r.highContrast, d.highContrast),
+    reducedMotion: bool(r.reducedMotion, d.reducedMotion),
+    textScale: num(r.textScale, 'textScale', d.textScale),
+    lastWorld: typeof r.lastWorld === 'string' && /^[a-z0-9_-]{0,48}$/.test(r.lastWorld) ? r.lastWorld : '',
+  };
+};
+
+export interface SettingsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export const loadSettings = (storage: SettingsStorage | undefined): Settings => {
+  try {
+    const text = storage?.getItem(STORAGE_KEY);
+    return sanitizeSettings(text ? JSON.parse(text) : null);
+  } catch {
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+};
+
+/** Returns false when the settings could not be stored (storage disabled or full). */
+export const saveSettings = (storage: SettingsStorage | undefined, settings: Settings): boolean => {
+  try {
+    storage?.setItem(STORAGE_KEY, JSON.stringify(settings));
+    return storage !== undefined;
+  } catch {
+    return false;
+  }
+};

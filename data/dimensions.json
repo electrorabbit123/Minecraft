@@ -1,0 +1,13 @@
+[
+  {
+    "id": "lw:overworld",
+    "generator": "overworld",
+    "minY": -64,
+    "sectionCount": 16,
+    "hasSkyLight": true,
+    "seaLevel": 40,
+    "gravityScale": 1.0,
+    "dayLength": 24000,
+    "hasWeather": true
+  }
+]
