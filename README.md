@@ -6,9 +6,13 @@ names are original to this project.
 
 ## Run it
 
+Easiest: run `npm install` and `npm run build` once, then double-click `dist/Loamwright.html`.
+That single file contains the whole game and runs straight from disk, with no server.
+Worlds are saved in the browser's storage for that file.
+
+Or serve the multi-file build:
+
 ```
-npm install
-npm run build
 npm run serve        # then open http://127.0.0.1:5173/
 ```
 
