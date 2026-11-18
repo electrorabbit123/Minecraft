@@ -36,6 +36,9 @@ const shots = argv.includes('--shots') ? argv[argv.indexOf('--shots') + 1]! : 't
 mkdirSync(shots, { recursive: true });
 
 const PORT = 5199;
+// --file runs the single-file build straight from disk (file://), with no web server involved.
+const FILE_MODE = argv.includes('--file');
+const PAGE_URL = FILE_MODE ? `file://${new URL('../dist/Loamwright.html', import.meta.url).pathname}` : `http://127.0.0.1:${PORT}/`;
 const failures: string[] = [];
 const check = (ok: boolean, what: string): void => {
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${what}`);
@@ -76,12 +79,12 @@ const look = (yaw: number, pitch: number): Promise<void> => page.evaluate(`(() =
 
 try {
   /* ---- title ---- */
-  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.goto(PAGE_URL);
   await page.waitForSelector('#btn-worlds', { timeout: 30_000 });
   // This machine renders on the CPU. A short view distance keeps frame times realistic so that
   // input timing (double taps, short clicks) behaves as it does on real hardware.
   await page.evaluate(`localStorage.setItem('loamwright.settings', JSON.stringify({ renderDistance: 4 }))`);
-  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.goto(PAGE_URL);
   await page.waitForSelector('#btn-worlds', { timeout: 30_000 });
   await page.screenshot({ path: `${shots}/01-title.png` });
   check(true, 'title screen is shown');

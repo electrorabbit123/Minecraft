@@ -71,6 +71,11 @@ export interface WorkerUrls {
   host: string;
   gen: string;
   mesh: string;
+  /**
+   * 'module' for separately served bundles; 'classic' for code embedded in the single-file build,
+   * because browsers refuse module workers on pages opened from disk.
+   */
+  type: WorkerType;
 }
 
 export class ClientGame {
@@ -137,7 +142,7 @@ export class ClientGame {
     this.light = new LightEngine(this.world);
     this.renderer = new Renderer(canvas, tiles, dim.minY, settings.anisotropy);
     const cores = navigator.hardwareConcurrency || 4;
-    this.scheduler = new MeshScheduler(this.world, this.renderer, urls.mesh, clamp(Math.floor(cores / 2), 1, 4));
+    this.scheduler = new MeshScheduler(this.world, this.renderer, urls.mesh, urls.type, clamp(Math.floor(cores / 2), 1, 4));
     this.tickMs = 1000 / content.physics.ticksPerSecond;
 
     this.world.onBlockChange((x, y, z, oldState, newState) => {
@@ -147,7 +152,7 @@ export class ClientGame {
       this.flushPredictedLight(Math.floor(x / 16), Math.floor(z / 16));
     });
 
-    this.host = new Worker(urls.host, { type: 'module', name: 'server' });
+    this.host = new Worker(urls.host, { type: urls.type, name: 'server' });
     this.host.onerror = (ev) => {
       log.error('Server worker crashed', { message: ev.message });
       callbacks.onFatal('error.server_crashed', ev.message);
@@ -157,7 +162,7 @@ export class ClientGame {
       if (ev.data.ctl === 'log') logHub.emit(ev.data.record);
     });
     const genCount = clamp(cores - 3, 1, 4);
-    for (let i = 0; i < genCount; i++) this.genWorkers.push(new Worker(urls.gen, { type: 'module', name: `gen-${i}` }));
+    for (let i = 0; i < genCount; i++) this.genWorkers.push(new Worker(urls.gen, { type: urls.type, name: `gen-${i}` }));
   }
 
   /** Sends one control request to the host worker and resolves with the matching response. */

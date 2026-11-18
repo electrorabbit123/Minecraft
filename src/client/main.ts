@@ -20,6 +20,21 @@ import { Screens, type AppActions, type ScreenName } from './ui/screens.ts';
 declare const __DEV__: boolean;
 declare const __VERSION__: string;
 
+/**
+ * Where worker code comes from. The single-file build embeds each worker's source in the page
+ * (so it runs from a file on disk with no server); the normal build loads them by URL.
+ */
+let workerUrls: WorkerUrls | null = null;
+const resolveWorkerUrls = (): WorkerUrls => {
+  if (workerUrls) return workerUrls;
+  const embedded = (globalThis as { __LW_WORKERS?: Record<'host' | 'gen' | 'mesh', string> }).__LW_WORKERS;
+  const fromSource = (source: string): string => URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+  workerUrls = embedded
+    ? { host: fromSource(embedded.host), gen: fromSource(embedded.gen), mesh: fromSource(embedded.mesh), type: 'classic' }
+    : { host: './server.worker.js', gen: './gen.worker.js', mesh: './mesh.worker.js', type: 'module' };
+  return workerUrls;
+};
+
 const log = getLogger('app');
 const HOTBAR_KEY = 'loamwright.buildbar';
 
@@ -231,7 +246,7 @@ class App {
     if (this.game) return;
     this.quitting = false;
     this.screens.show('loading');
-    const urls: WorkerUrls = { host: './server.worker.js', gen: './gen.worker.js', mesh: './mesh.worker.js' };
+    const urls = resolveWorkerUrls();
     let game: ClientGame;
     try {
       game = new ClientGame(this.canvas, this.content, this.tiles, this.settings, this.input, urls, {

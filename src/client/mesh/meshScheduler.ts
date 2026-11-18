@@ -60,11 +60,11 @@ export class MeshScheduler {
   avgMeshMs = 0;
   meshedCount = 0;
 
-  constructor(world: World, renderer: Renderer, workerUrl: string, workerCount: number) {
+  constructor(world: World, renderer: Renderer, workerUrl: string, workerType: WorkerType, workerCount: number) {
     this.world = world;
     this.renderer = renderer;
     for (let i = 0; i < workerCount; i++) {
-      const worker = new Worker(workerUrl, { type: 'module', name: `mesh-${i}` });
+      const worker = new Worker(workerUrl, { type: workerType, name: `mesh-${i}` });
       worker.onmessage = (ev: MessageEvent<MeshResult>) => this.onResult(i, ev.data);
       worker.onerror = (ev) => log.error('Mesh worker error', { message: ev.message });
       this.workers.push(worker);

@@ -41,9 +41,37 @@ const result = await build({
 });
 
 await cp(`${root}static`, out, { recursive: true });
+
+/*
+ * Single-file build: dist/Loamwright.html runs by double-clicking it, with no server.
+ * Browsers will not load module scripts or workers from file:// URLs, so everything is inlined:
+ * the page script directly, and each worker as source text turned into a Blob URL at startup.
+ */
+const define = { __DEV__: String(!release), __VERSION__: JSON.stringify(version) };
+const bundleText = async (entry: string, format: 'esm' | 'iife'): Promise<string> => {
+  const r = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format, target: 'es2022', platform: 'browser', minify: true, define, logLevel: 'warning' });
+  return r.outputFiles[0]!.text;
+};
+// Text placed inside <script> must never contain a closing tag.
+const scriptSafe = (js: string): string => js.replace(/<\/(script)/gi, '<\\/$1');
+const workers = {
+  host: await bundleText('src/server/hostWorker.ts', 'iife'),
+  gen: await bundleText('src/server/genWorker.ts', 'iife'),
+  mesh: await bundleText('src/client/mesh/meshWorker.ts', 'iife'),
+};
+const mainJs = await bundleText('src/client/main.ts', 'esm');
+const css = await readFile(`${root}static/style.css`, 'utf8');
+const html = (await readFile(`${root}static/index.html`, 'utf8'))
+  .replace('<link rel="stylesheet" href="./style.css">', () => `<style>\n${css.replace(/<\/style/gi, '<\\/style')}\n</style>`)
+  .replace(
+    '<script type="module" src="./main.js"></script>',
+    () => `<script>window.__LW_WORKERS = ${scriptSafe(JSON.stringify(workers))};</script>\n<script type="module">\n${scriptSafe(mainJs)}\n</script>`,
+  );
+await writeFile(`${out}/Loamwright.html`, html);
 await writeFile(`${out}/build.json`, JSON.stringify({ version, release, builtAt: new Date().toISOString() }, null, 2));
 
 const sizes = Object.entries(result.metafile.outputs)
   .filter(([name]) => name.endsWith('.js'))
   .map(([name, o]) => `${name.replace('dist/', '')} ${(o.bytes / 1024).toFixed(0)} kB`);
+console.log(`single file: dist/Loamwright.html (${(html.length / 1024).toFixed(0)} kB)`);
 console.log(`built ${version} in ${(performance.now() - started).toFixed(0)} ms: ${sizes.join(', ')}`);
