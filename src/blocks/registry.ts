@@ -38,6 +38,8 @@ const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   torch: [],
   pillar: [{ name: 'axis', values: ['y', 'x', 'z'] }],
   slab: [{ name: 'half', values: ['bottom', 'top', 'double'] }],
+  /** A cube with a distinct front face that turns toward the player when placed. */
+  facing: [{ name: 'facing', values: ['north', 'south', 'west', 'east'] }],
   fluid: [{ name: 'level', values: ['0', '1', '2', '3', '4', '5', '6', '7'] }],
 };
 
@@ -67,6 +69,12 @@ export interface RawBlockDef {
   supportBelow?: string[];
   loot?: string;
   fluid?: { tickRate: number; flowDistance: number; dragScale: number };
+  /** When true the block drops nothing unless mined with its tool at its tier. Defaults to true for pickaxe blocks. */
+  requiresTool?: boolean;
+  /** Persistent per-block data (containers, machines). Names a block-entity type. */
+  blockEntity?: string;
+  /** What using (right-clicking) the block does, e.g. "crafting" opens a 3x3 grid. */
+  interaction?: string;
 }
 
 export interface BlockDef {
@@ -78,7 +86,11 @@ export interface BlockDef {
   /** Explosion resistance. */
   readonly resistance: number;
   readonly tool: string;
+  /** Minimum tool tier needed to harvest (0 wood, 1 stone, 2 iron, 3 azurite, 4 glimmer). */
   readonly tier: number;
+  readonly requiresTool: boolean;
+  readonly blockEntity: string;
+  readonly interaction: string;
   readonly sound: string;
   readonly tags: ReadonlySet<string>;
   readonly friction: number;
@@ -197,6 +209,9 @@ export class BlockRegistry {
         resistance: r.resistance ?? r.hardness ?? 1,
         tool: r.tool ?? 'none',
         tier: r.tier ?? 0,
+        requiresTool: r.requiresTool ?? r.tool === 'pickaxe',
+        blockEntity: r.blockEntity ?? '',
+        interaction: r.interaction ?? (r.blockEntity ?? ''),
         sound: r.sound ?? 'stone',
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
@@ -281,6 +296,8 @@ export class BlockRegistry {
       }
       case 'pillar':
         return need(['end', 'side']);
+      case 'facing':
+        return need(['front', 'side', 'top', 'bottom']);
       case 'cross':
       case 'torch':
       case 'fluid':
@@ -327,6 +344,16 @@ export class BlockRegistry {
       case 'cube': {
         const { layers, tints } = this.faceLayers(r, layerOf);
         this.cubeModels[state] = { layers, tints, rot: [0, 0, 0, 0, 0, 0] };
+        kind = ModelKind.Cube;
+        boxes = FULL_BOX;
+        isFull = true;
+        break;
+      }
+      case 'facing': {
+        const t = r.model.textures!;
+        const front = ['north', 'south', 'west', 'east'].indexOf(props.facing!) + 2;
+        const layers = [0, 1, 2, 3, 4, 5].map((d) => layerOf.get(d === 0 ? t.bottom! : d === 1 ? t.top! : d === front ? t.front! : t.side!)!);
+        this.cubeModels[state] = { layers, tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
         kind = ModelKind.Cube;
         boxes = FULL_BOX;
         isFull = true;

@@ -11,6 +11,13 @@ import biomesJson from '../../data/biomes.json' with { type: 'json' };
 import dimensionsJson from '../../data/dimensions.json' with { type: 'json' };
 import overworldJson from '../../data/worldgen/overworld.json' with { type: 'json' };
 import physicsJson from '../../data/physics.json' with { type: 'json' };
+import itemsJson from '../../data/items.json' with { type: 'json' };
+import recipesJson from '../../data/recipes.json' with { type: 'json' };
+import lootJson from '../../data/loot.json' with { type: 'json' };
+import texturesJson from '../../assets/textures.json' with { type: 'json' };
+import { ItemRegistry, type RawItemDef } from '../items/items.ts';
+import { RecipeBook, type RawRecipe } from '../crafting/recipes.ts';
+import { LootTables, type LootTable } from '../loot/loot.ts';
 import { GameError } from '../core/errors.ts';
 import type { WorldSeed } from '../core/rng.ts';
 import { BlockRegistry, type RawBlockDef } from '../blocks/registry.ts';
@@ -33,6 +40,9 @@ export interface GameContent {
   readonly dimensions: ReadonlyMap<string, DimensionDef>;
   readonly overworld: OverworldConfig;
   readonly physics: PhysicsConfig;
+  readonly items: ItemRegistry;
+  readonly recipes: RecipeBook;
+  readonly loot: LootTables;
   /** Combined fingerprint of everything that must match between client and server. */
   readonly fingerprint: string;
 }
@@ -43,6 +53,11 @@ export interface ContentPack {
   dimensions: DimensionDef[];
   overworld: OverworldConfig;
   physics: PhysicsConfig;
+  items: RawItemDef[];
+  recipes: RawRecipe[];
+  loot: Record<string, LootTable>;
+  /** Names of available textures, so item definitions can be checked against them. */
+  textureNames: string[];
 }
 
 export const BASE_PACK: ContentPack = {
@@ -51,6 +66,10 @@ export const BASE_PACK: ContentPack = {
   dimensions: dimensionsJson as DimensionDef[],
   overworld: overworldJson as unknown as OverworldConfig,
   physics: physicsJson as PhysicsConfig,
+  items: itemsJson as unknown as RawItemDef[],
+  recipes: recipesJson as unknown as RawRecipe[],
+  loot: lootJson as unknown as Record<string, LootTable>,
+  textureNames: Object.keys(texturesJson),
 };
 
 export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
@@ -71,8 +90,11 @@ export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
   if (!dimensions.has('lw:overworld')) {
     throw new GameError('The content pack does not define "lw:overworld"', { subsystem: 'content', code: 'content.no_overworld', severity: 'fatal' });
   }
-  const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}`;
-  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, fingerprint };
+  const items = ItemRegistry.fromData(pack.items, blocks, new Set(pack.textureNames));
+  const recipes = RecipeBook.fromData(pack.recipes, items);
+  const loot = LootTables.fromData(pack.loot, items, blocks);
+  const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}/${items.defs.size}/${recipes.all.length}`;
+  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, fingerprint };
 };
 
 export interface ChunkGenerator {

@@ -1,0 +1,87 @@
+/**
+ * The window layouts players can open. Slot order here is the protocol: the client lays out the
+ * same indices. Each builder returns a Window plus the ranges the UI needs.
+ */
+import type { RecipeBook } from '../crafting/recipes.ts';
+import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_MAIN, PLAYER_OFFHAND, Window, type OutputProvider, type SlotRef } from './inventory.ts';
+import type { ItemRegistry, ItemStack } from './items.ts';
+
+export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace';
+
+export interface WindowLayout {
+  kind: WindowKind;
+  /** Named slot ranges [start, end) for the UI. */
+  ranges: Record<string, [number, number]>;
+}
+
+const playerSlots = (inv: Container, withArmor: boolean): SlotRef[] => {
+  const refs: SlotRef[] = [];
+  if (withArmor) for (let a = 0; a < 4; a++) refs.push({ container: inv, index: PLAYER_ARMOR_START + a, role: 'armor', group: 'player', armor: a });
+  for (let i = PLAYER_HOTBAR; i < PLAYER_MAIN; i++) refs.push({ container: inv, index: i, role: 'normal', group: 'player' });
+  for (let i = 0; i < PLAYER_HOTBAR; i++) refs.push({ container: inv, index: i, role: 'normal', group: 'player' });
+  if (withArmor) refs.push({ container: inv, index: PLAYER_OFFHAND, role: 'offhand', group: 'player' });
+  return refs;
+};
+
+/** Crafting output over grid slots [start, start+size*size). */
+const craftingOutput = (book: RecipeBook, start: number, size: number): OutputProvider => ({
+  peek: (get) => {
+    const m = book.matchGrid((i) => get(start + i), size);
+    return m ? m.result : null;
+  },
+  consume: (get, set) => {
+    const m = book.matchGrid((i) => get(start + i), size);
+    if (!m) return null;
+    const consumed: ItemStack[] = [];
+    for (const i of m.slots) {
+      const s = get(start + i)!;
+      consumed.push({ item: s.item, count: 1 });
+      set(start + i, s.count > 1 ? { ...s, count: s.count - 1 } : null);
+    }
+    return { consumed, produced: [] };
+  },
+});
+
+const gridRefs = (grid: Container): SlotRef[] => grid.slots.map((_, i) => ({ container: grid, index: i, role: 'input' as const, group: 'crafting' }));
+
+/** Player inventory: 2x2 grid [0,4), output 4, armor [5,9), storage [9,36), hotbar [36,45), offhand 45. */
+export const playerWindow = (id: number, items: ItemRegistry, book: RecipeBook, inv: Container, grid2: Container): { window: Window; layout: WindowLayout } => {
+  const out = new Container(1);
+  const refs = [...gridRefs(grid2), { container: out, index: 0, role: 'output' as const, group: 'crafting' }, ...playerSlots(inv, true)];
+  const window = new Window(id, items, refs);
+  window.outputs.set(4, craftingOutput(book, 0, 2));
+  return { window, layout: { kind: 'player', ranges: { grid: [0, 4], output: [4, 5], armor: [5, 9], storage: [9, 36], hotbar: [36, 45], offhand: [45, 46] } } };
+};
+
+/** Workbench: 3x3 grid [0,9), output 9, storage [10,37), hotbar [37,46). */
+export const workbenchWindow = (id: number, items: ItemRegistry, book: RecipeBook, inv: Container, grid3: Container): { window: Window; layout: WindowLayout } => {
+  const out = new Container(1);
+  const refs = [...gridRefs(grid3), { container: out, index: 0, role: 'output' as const, group: 'crafting' }, ...playerSlots(inv, false)];
+  const window = new Window(id, items, refs);
+  window.outputs.set(9, craftingOutput(book, 0, 3));
+  return { window, layout: { kind: 'workbench', ranges: { grid: [0, 9], output: [9, 10], storage: [10, 37], hotbar: [37, 46] } } };
+};
+
+/** Chest: chest [0,27), storage [27,54), hotbar [54,63). */
+export const chestWindow = (id: number, items: ItemRegistry, inv: Container, chest: Container): { window: Window; layout: WindowLayout } => {
+  const refs: SlotRef[] = [...chest.slots.map((_, i) => ({ container: chest, index: i, role: 'normal' as const, group: 'container' })), ...playerSlots(inv, false)];
+  return { window: new Window(id, items, refs), layout: { kind: 'chest', ranges: { container: [0, chest.size], storage: [chest.size, chest.size + 27], hotbar: [chest.size + 27, chest.size + 36] } } };
+};
+
+/** Furnace: input 0, fuel 1, output 2 (take-only), storage [3,30), hotbar [30,39). */
+export const furnaceWindow = (id: number, items: ItemRegistry, book: RecipeBook, inv: Container, furnace: Container): { window: Window; layout: WindowLayout } => {
+  const refs: SlotRef[] = [
+    { container: furnace, index: 0, role: 'input', group: 'container' },
+    { container: furnace, index: 1, role: 'fuel', group: 'container' },
+    // The output is real storage that players may only take from.
+    { container: furnace, index: 2, role: 'normal', group: 'container' },
+    ...playerSlots(inv, false),
+  ];
+  const window = new Window(id, items, refs);
+  window.accepts = (slot, stack) => {
+    if (slot === 2) return false;
+    if (slot === 0) return book.processing('smelting', stack) !== null;
+    return true;
+  };
+  return { window, layout: { kind: 'furnace', ranges: { input: [0, 1], fuel: [1, 2], output: [2, 3], storage: [3, 30], hotbar: [30, 39] } } };
+};

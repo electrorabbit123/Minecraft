@@ -37,6 +37,9 @@ errors.push(...validateTextureSet(textures));
 const baked = bakeTextures(textures, content.blocks.textureNames);
 for (const name of baked.missing) errors.push(`texture "${name}" is referenced by a block but has no recipe in assets/textures.json`);
 const used = new Set(content.blocks.textureNames);
+for (const item of content.items.defs.values()) if (item.texture) used.add(item.texture);
+const itemTextures = bakeTextures(textures, content.items.defs.values().filter((i) => i.texture).map((i) => i.texture));
+for (const name of itemTextures.missing) errors.push(`texture "${name}" is referenced by an item but has no recipe in assets/textures.json`);
 for (const r of Object.values(textures)) if (r.base) used.add(r.base);
 for (const name of Object.keys(textures)) if (!used.has(name)) warnings.push(`texture "${name}" is not used by any block`);
 for (const [name, r] of Object.entries(textures)) {
@@ -48,6 +51,8 @@ const messages = JSON.parse(readFileSync(`${root}data/lang/en.json`, 'utf8')) as
 const required = new Set<string>();
 for (const def of content.blocks.defs.values()) required.add(`block.${def.id.replace(':', '.')}`);
 for (const biome of content.biomes.defs.values()) required.add(`biome.${biome.id.replace(':', '.')}`);
+for (const item of content.items.defs.values()) if (!item.block) required.add(`item.${item.id.replace(':', '.')}`);
+for (let tier = 0; tier <= 4; tier++) required.add(`tier.${tier}`);
 for (const action of ACTIONS) required.add(`action.${action}`);
 for (const dir of ['north', 'south', 'east', 'west']) required.add(`direction.${dir}`);
 for (const mode of ['build', 'spectate']) required.add(`mode.${mode}`);
@@ -92,7 +97,7 @@ for (const [key, value] of Object.entries(messages)) {
 
 /* ---- report ---- */
 const blocks = content.blocks.defs.size;
-console.log(`content: ${blocks} blocks (${content.blocks.stateCount} states), ${content.biomes.defs.size} biomes, ${content.blocks.textureNames.length} textures, ${Object.keys(messages).length} messages`);
+console.log(`content: ${blocks} blocks (${content.blocks.stateCount} states), ${content.items.defs.size} items, ${content.recipes.all.length} recipes, ${content.loot.ids().length} loot tables, ${content.biomes.defs.size} biomes, ${content.blocks.textureNames.length} textures, ${Object.keys(messages).length} messages`);
 for (const w of warnings) console.log(`warning: ${w}`);
 for (const e of errors) console.error(`error: ${e}`);
 if (errors.length > 0) {

@@ -1,0 +1,613 @@
+{
+ "blocks/stone": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:stone",
+        "conditions": [
+         {
+          "condition": "silk_touch"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:cobble"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/slate": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:cobble"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/grass_block": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:grass_block",
+        "conditions": [
+         {
+          "condition": "silk_touch"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:dirt"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/moss_block": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:moss_block"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/gravel": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:flint",
+        "conditions": [
+         {
+          "condition": "random_chance",
+          "chance": 0.1
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:gravel"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/clay": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:clay_ball",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 4,
+        "max": 4
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/coal_ore": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:coal",
+      "functions": [
+       {
+        "function": "ore_bonus"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/copper_ore": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:raw_copper",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 4
+       },
+       {
+        "function": "ore_bonus"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/iron_ore": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:raw_iron",
+      "functions": [
+       {
+        "function": "ore_bonus"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/gold_ore": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:raw_gold",
+      "functions": [
+       {
+        "function": "ore_bonus"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/azurite_ore": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:azurite",
+      "functions": [
+       {
+        "function": "ore_bonus"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/glimmer_ore": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:glimmer_shard",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/glass": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:glass",
+      "conditions": [
+       {
+        "condition": "silk_touch"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/ice": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:ice",
+      "conditions": [
+       {
+        "condition": "silk_touch"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_leaves": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:alder_leaves",
+        "conditions": [
+         {
+          "condition": "tool",
+          "type": "shears"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:alder_sapling",
+        "conditions": [
+         {
+          "condition": "random_chance",
+          "chance": 0.05
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stick",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.02
+       }
+      ],
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/fir_leaves": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:fir_leaves",
+        "conditions": [
+         {
+          "condition": "tool",
+          "type": "shears"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:fir_sapling",
+        "conditions": [
+         {
+          "condition": "random_chance",
+          "chance": 0.05
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stick",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.02
+       }
+      ],
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/palebark_leaves": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:palebark_leaves",
+        "conditions": [
+         {
+          "condition": "tool",
+          "type": "shears"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:palebark_sapling",
+        "conditions": [
+         {
+          "condition": "random_chance",
+          "chance": 0.05
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stick",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.02
+       }
+      ],
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/grass_tuft": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:grass_tuft",
+      "conditions": [
+       {
+        "condition": "tool",
+        "type": "shears"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/fern": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:fern",
+      "conditions": [
+       {
+        "condition": "tool",
+        "type": "shears"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/dry_shrub": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stick",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 0,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/snow_block": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:snow_block",
+      "conditions": [
+       {
+        "condition": "tool",
+        "type": "shovel"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/stone_slab": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stone_slab",
+      "functions": [
+       {
+        "function": "set_count_by_property",
+        "property": "half",
+        "counts": {
+         "double": 2
+        },
+        "default": 1
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/cobble_slab": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:cobble_slab",
+      "functions": [
+       {
+        "function": "set_count_by_property",
+        "property": "half",
+        "counts": {
+         "double": 2
+        },
+        "default": 1
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_slab": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_slab",
+      "functions": [
+       {
+        "function": "set_count_by_property",
+        "property": "half",
+        "counts": {
+         "double": 2
+        },
+        "default": 1
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

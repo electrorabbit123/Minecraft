@@ -1,0 +1,573 @@
+[
+ {
+  "id": "lw:stick",
+  "texture": "item_stick",
+  "tags": [
+   "stick",
+   "fuel_small"
+  ],
+  "fuel": 100
+ },
+ {
+  "id": "lw:coal",
+  "texture": "item_coal",
+  "tags": [
+   "coal",
+   "fuel"
+  ],
+  "fuel": 1600
+ },
+ {
+  "id": "lw:charcoal",
+  "texture": "item_charcoal",
+  "tags": [
+   "coal",
+   "fuel"
+  ],
+  "fuel": 1600
+ },
+ {
+  "id": "lw:flint",
+  "texture": "item_flint"
+ },
+ {
+  "id": "lw:clay_ball",
+  "texture": "item_clay_ball"
+ },
+ {
+  "id": "lw:brick",
+  "texture": "item_brick"
+ },
+ {
+  "id": "lw:raw_copper",
+  "texture": "item_raw_copper",
+  "tags": [
+   "raw_metal"
+  ]
+ },
+ {
+  "id": "lw:copper_ingot",
+  "texture": "item_copper_ingot",
+  "tags": [
+   "ingot"
+  ]
+ },
+ {
+  "id": "lw:raw_iron",
+  "texture": "item_raw_iron",
+  "tags": [
+   "raw_metal"
+  ]
+ },
+ {
+  "id": "lw:iron_ingot",
+  "texture": "item_iron_ingot",
+  "tags": [
+   "ingot"
+  ]
+ },
+ {
+  "id": "lw:raw_gold",
+  "texture": "item_raw_gold",
+  "tags": [
+   "raw_metal"
+  ]
+ },
+ {
+  "id": "lw:gold_ingot",
+  "texture": "item_gold_ingot",
+  "tags": [
+   "ingot"
+  ]
+ },
+ {
+  "id": "lw:azurite",
+  "texture": "item_azurite",
+  "tags": [
+   "gem"
+  ]
+ },
+ {
+  "id": "lw:glimmer_shard",
+  "texture": "item_glimmer_shard"
+ },
+ {
+  "id": "lw:glimmer_ingot",
+  "texture": "item_glimmer_ingot",
+  "tags": [
+   "ingot"
+  ]
+ },
+ {
+  "id": "lw:wooden_pickaxe",
+  "texture": "item_wooden_pickaxe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "pickaxe",
+   "tier_wooden"
+  ],
+  "tool": {
+   "type": "pickaxe",
+   "tier": 0,
+   "speed": 2.0,
+   "durability": 59,
+   "damage": 2,
+   "attackSpeed": 1.2
+  },
+  "fuel": 200
+ },
+ {
+  "id": "lw:wooden_axe",
+  "texture": "item_wooden_axe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "axe",
+   "tier_wooden"
+  ],
+  "tool": {
+   "type": "axe",
+   "tier": 0,
+   "speed": 2.0,
+   "durability": 59,
+   "damage": 7,
+   "attackSpeed": 0.9
+  },
+  "fuel": 200
+ },
+ {
+  "id": "lw:wooden_shovel",
+  "texture": "item_wooden_shovel",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "shovel",
+   "tier_wooden"
+  ],
+  "tool": {
+   "type": "shovel",
+   "tier": 0,
+   "speed": 2.0,
+   "durability": 59,
+   "damage": 2.5,
+   "attackSpeed": 1.0
+  },
+  "fuel": 200
+ },
+ {
+  "id": "lw:wooden_hoe",
+  "texture": "item_wooden_hoe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "hoe",
+   "tier_wooden"
+  ],
+  "tool": {
+   "type": "hoe",
+   "tier": 0,
+   "speed": 2.0,
+   "durability": 59,
+   "damage": 1,
+   "attackSpeed": 1.0
+  },
+  "fuel": 200
+ },
+ {
+  "id": "lw:wooden_sword",
+  "texture": "item_wooden_sword",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "sword",
+   "tier_wooden"
+  ],
+  "tool": {
+   "type": "sword",
+   "tier": 0,
+   "speed": 2.0,
+   "durability": 59,
+   "damage": 4,
+   "attackSpeed": 1.6
+  },
+  "fuel": 200
+ },
+ {
+  "id": "lw:stone_pickaxe",
+  "texture": "item_stone_pickaxe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "pickaxe",
+   "tier_stone"
+  ],
+  "tool": {
+   "type": "pickaxe",
+   "tier": 1,
+   "speed": 4.0,
+   "durability": 131,
+   "damage": 3,
+   "attackSpeed": 1.2
+  }
+ },
+ {
+  "id": "lw:stone_axe",
+  "texture": "item_stone_axe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "axe",
+   "tier_stone"
+  ],
+  "tool": {
+   "type": "axe",
+   "tier": 1,
+   "speed": 4.0,
+   "durability": 131,
+   "damage": 8,
+   "attackSpeed": 0.9
+  }
+ },
+ {
+  "id": "lw:stone_shovel",
+  "texture": "item_stone_shovel",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "shovel",
+   "tier_stone"
+  ],
+  "tool": {
+   "type": "shovel",
+   "tier": 1,
+   "speed": 4.0,
+   "durability": 131,
+   "damage": 3.5,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:stone_hoe",
+  "texture": "item_stone_hoe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "hoe",
+   "tier_stone"
+  ],
+  "tool": {
+   "type": "hoe",
+   "tier": 1,
+   "speed": 4.0,
+   "durability": 131,
+   "damage": 1,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:stone_sword",
+  "texture": "item_stone_sword",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "sword",
+   "tier_stone"
+  ],
+  "tool": {
+   "type": "sword",
+   "tier": 1,
+   "speed": 4.0,
+   "durability": 131,
+   "damage": 5,
+   "attackSpeed": 1.6
+  }
+ },
+ {
+  "id": "lw:iron_pickaxe",
+  "texture": "item_iron_pickaxe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "pickaxe",
+   "tier_iron"
+  ],
+  "tool": {
+   "type": "pickaxe",
+   "tier": 2,
+   "speed": 6.0,
+   "durability": 250,
+   "damage": 4,
+   "attackSpeed": 1.2
+  }
+ },
+ {
+  "id": "lw:iron_axe",
+  "texture": "item_iron_axe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "axe",
+   "tier_iron"
+  ],
+  "tool": {
+   "type": "axe",
+   "tier": 2,
+   "speed": 6.0,
+   "durability": 250,
+   "damage": 10,
+   "attackSpeed": 0.9
+  }
+ },
+ {
+  "id": "lw:iron_shovel",
+  "texture": "item_iron_shovel",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "shovel",
+   "tier_iron"
+  ],
+  "tool": {
+   "type": "shovel",
+   "tier": 2,
+   "speed": 6.0,
+   "durability": 250,
+   "damage": 4.5,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:iron_hoe",
+  "texture": "item_iron_hoe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "hoe",
+   "tier_iron"
+  ],
+  "tool": {
+   "type": "hoe",
+   "tier": 2,
+   "speed": 6.0,
+   "durability": 250,
+   "damage": 1,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:iron_sword",
+  "texture": "item_iron_sword",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "sword",
+   "tier_iron"
+  ],
+  "tool": {
+   "type": "sword",
+   "tier": 2,
+   "speed": 6.0,
+   "durability": 250,
+   "damage": 6,
+   "attackSpeed": 1.6
+  }
+ },
+ {
+  "id": "lw:azurite_pickaxe",
+  "texture": "item_azurite_pickaxe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "pickaxe",
+   "tier_azurite"
+  ],
+  "tool": {
+   "type": "pickaxe",
+   "tier": 3,
+   "speed": 8.0,
+   "durability": 1561,
+   "damage": 5,
+   "attackSpeed": 1.2
+  }
+ },
+ {
+  "id": "lw:azurite_axe",
+  "texture": "item_azurite_axe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "axe",
+   "tier_azurite"
+  ],
+  "tool": {
+   "type": "axe",
+   "tier": 3,
+   "speed": 8.0,
+   "durability": 1561,
+   "damage": 11,
+   "attackSpeed": 0.9
+  }
+ },
+ {
+  "id": "lw:azurite_shovel",
+  "texture": "item_azurite_shovel",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "shovel",
+   "tier_azurite"
+  ],
+  "tool": {
+   "type": "shovel",
+   "tier": 3,
+   "speed": 8.0,
+   "durability": 1561,
+   "damage": 5.5,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:azurite_hoe",
+  "texture": "item_azurite_hoe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "hoe",
+   "tier_azurite"
+  ],
+  "tool": {
+   "type": "hoe",
+   "tier": 3,
+   "speed": 8.0,
+   "durability": 1561,
+   "damage": 1,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:azurite_sword",
+  "texture": "item_azurite_sword",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "sword",
+   "tier_azurite"
+  ],
+  "tool": {
+   "type": "sword",
+   "tier": 3,
+   "speed": 8.0,
+   "durability": 1561,
+   "damage": 7,
+   "attackSpeed": 1.6
+  }
+ },
+ {
+  "id": "lw:glimmer_pickaxe",
+  "texture": "item_glimmer_pickaxe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "pickaxe",
+   "tier_glimmer"
+  ],
+  "tool": {
+   "type": "pickaxe",
+   "tier": 4,
+   "speed": 9.0,
+   "durability": 2031,
+   "damage": 6,
+   "attackSpeed": 1.2
+  }
+ },
+ {
+  "id": "lw:glimmer_axe",
+  "texture": "item_glimmer_axe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "axe",
+   "tier_glimmer"
+  ],
+  "tool": {
+   "type": "axe",
+   "tier": 4,
+   "speed": 9.0,
+   "durability": 2031,
+   "damage": 12,
+   "attackSpeed": 0.9
+  }
+ },
+ {
+  "id": "lw:glimmer_shovel",
+  "texture": "item_glimmer_shovel",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "shovel",
+   "tier_glimmer"
+  ],
+  "tool": {
+   "type": "shovel",
+   "tier": 4,
+   "speed": 9.0,
+   "durability": 2031,
+   "damage": 6.5,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:glimmer_hoe",
+  "texture": "item_glimmer_hoe",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "hoe",
+   "tier_glimmer"
+  ],
+  "tool": {
+   "type": "hoe",
+   "tier": 4,
+   "speed": 9.0,
+   "durability": 2031,
+   "damage": 1,
+   "attackSpeed": 1.0
+  }
+ },
+ {
+  "id": "lw:glimmer_sword",
+  "texture": "item_glimmer_sword",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "sword",
+   "tier_glimmer"
+  ],
+  "tool": {
+   "type": "sword",
+   "tier": 4,
+   "speed": 9.0,
+   "durability": 2031,
+   "damage": 8,
+   "attackSpeed": 1.6
+  }
+ },
+ {
+  "id": "lw:shears",
+  "texture": "item_shears",
+  "maxStack": 1,
+  "tags": [
+   "tool",
+   "shears"
+  ],
+  "tool": {
+   "type": "shears",
+   "tier": 2,
+   "speed": 5.0,
+   "durability": 238,
+   "damage": 1,
+   "attackSpeed": 1.0
+  }
+ }
+]

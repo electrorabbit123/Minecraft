@@ -57,5 +57,12 @@
 
   { "id": "lw:stone_slab", "model": { "type": "slab", "textures": { "all": "stone" } }, "hardness": 1.5, "resistance": 6, "tool": "pickaxe", "tags": ["mineable", "slab"] },
   { "id": "lw:cobble_slab", "model": { "type": "slab", "textures": { "all": "cobble" } }, "hardness": 2, "resistance": 6, "tool": "pickaxe", "tags": ["mineable", "slab"] },
-  { "id": "lw:alder_slab", "model": { "type": "slab", "textures": { "all": "alder_planks" } }, "hardness": 2, "resistance": 3, "tool": "axe", "sound": "wood", "tags": ["mineable", "slab", "flammable"] }
+  { "id": "lw:alder_slab", "model": { "type": "slab", "textures": { "all": "alder_planks" } }, "hardness": 2, "resistance": 3, "tool": "axe", "sound": "wood", "tags": ["mineable", "slab", "flammable"] },
+  { "id": "lw:bricks", "model": { "type": "cube", "textures": { "all": "bricks" } }, "hardness": 2, "resistance": 6, "tool": "pickaxe", "tags": ["mineable"] },
+  { "id": "lw:workbench", "model": { "type": "cube", "textures": { "top": "workbench_top", "bottom": "alder_planks", "side": "workbench_side" } }, "hardness": 2.5, "tool": "axe", "sound": "wood", "requiresTool": false, "interaction": "crafting", "tags": ["mineable", "flammable", "station"] },
+  { "id": "lw:chest", "model": { "type": "facing", "textures": { "front": "chest_front", "side": "chest_side", "top": "chest_top", "bottom": "chest_top" } }, "hardness": 2.5, "tool": "axe", "sound": "wood", "requiresTool": false, "blockEntity": "chest", "tags": ["mineable", "container", "flammable"] },
+  { "id": "lw:furnace", "model": { "type": "facing", "textures": { "front": "furnace_front", "side": "furnace_side", "top": "furnace_top", "bottom": "furnace_top" } }, "hardness": 3.5, "tool": "pickaxe", "blockEntity": "furnace", "tags": ["mineable", "container", "station"] },
+  { "id": "lw:alder_sapling", "model": { "type": "cross", "texture": "alder_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "sapling", "flammable"] },
+  { "id": "lw:fir_sapling", "model": { "type": "cross", "texture": "fir_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "sapling", "flammable"] },
+  { "id": "lw:palebark_sapling", "model": { "type": "cross", "texture": "palebark_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "sapling", "flammable"] }
 ]

@@ -27,6 +27,8 @@ export interface TextureRecipe {
   scale?: number;
   density?: number;
   alpha?: number;
+  /** Generator-specific decoration (see the 'framed' generator). */
+  feature?: string;
   /** Marks a development-only texture (e.g. the missing-content marker). */
   dev?: boolean;
 }
@@ -404,6 +406,179 @@ const GENERATORS: Record<string, Generator> = {
     t.set(8, 7, p[3]!);
     t.set(7, 8, p[2]!);
     t.set(8, 8, p[2]!);
+  },
+
+  /**
+   * A base texture inside a 1px frame, with an optional feature drawn on top:
+   *   grid (crafting surface), latch (container clasp), mouth (furnace opening), tools (hanging tools).
+   * colors[0] is the frame; the rest belong to the feature.
+   */
+  framed: (t, p, r, _seed, lookup) => {
+    t.data.set(lookup(r.base ?? 'stone'));
+    for (let i = 0; i < TILE; i++) {
+      for (const [x, y] of [[i, 0], [i, TILE - 1], [0, i], [TILE - 1, i]] as const) t.set(x, y, p[0]!);
+    }
+    for (let i = 1; i < TILE - 1; i++) {
+      t.shade(i, 1, 1.15);
+      t.shade(1, i, 1.1);
+      t.shade(i, TILE - 2, 0.8);
+      t.shade(TILE - 2, i, 0.85);
+    }
+    switch (r.feature) {
+      case 'grid':
+        for (let i = 1; i < TILE - 1; i++) for (const k of [5, 10]) {
+          t.set(i, k, p[1]!);
+          t.set(k, i, p[1]!);
+        }
+        break;
+      case 'latch':
+        for (let y = 6; y <= 9; y++) for (let x = 7; x <= 8; x++) t.set(x, y, y === 6 ? p[1]! : p[2]!);
+        for (let x = 1; x < TILE - 1; x++) t.set(x, 5, p[0]!);
+        break;
+      case 'mouth':
+        for (let y = 8; y <= 12; y++) for (let x = 4; x <= 11; x++) t.set(x, y, p[1]!);
+        for (let x = 5; x <= 10; x++) t.set(x, 12, x % 2 === 0 ? p[2]! : p[1]!);
+        for (let x = 4; x <= 11; x++) t.set(x, 7, p[0]!);
+        break;
+      case 'tools':
+        // A saw blade and a hammer head hanging on the side.
+        for (let x = 3; x <= 7; x++) t.set(x, 5, p[1]!);
+        for (let x = 3; x <= 7; x += 2) t.set(x, 6, p[2]!);
+        for (let y = 4; y <= 10; y++) t.set(11, y, p[0]!);
+        for (let x = 9; x <= 13; x++) t.set(x, 4, p[2]!);
+        break;
+      default:
+        break;
+    }
+  },
+
+  /** Young tree: a thin stem with a few leaf clusters. colors: [stem, ...leaf tones]. */
+  sapling: (t, p, _r, seed) => {
+    for (let y = 8; y < TILE; y++) t.set(7 + (y > 12 ? 0 : (y % 3 === 0 ? 1 : 0)), y, p[0]!);
+    const leaves = p.slice(1);
+    for (let n = 0; n < 26; n++) {
+      const a = pixelHash(seed, n, 0) * Math.PI * 2;
+      const d = pixelHash(seed, n, 1) * 4.5;
+      const x = Math.round(7.5 + Math.cos(a) * d);
+      const y = Math.round(6 + Math.sin(a) * d * 0.8);
+      t.set(x, y, tone(leaves, pixelHash(seed, n, 2)));
+    }
+  },
+
+  /* ------------------------------ item icons (transparent background) ------------------------------ */
+
+  /** A diagonal stick. colors: [dark, mid, light]. */
+  stick: (t, p) => {
+    for (let i = 2; i <= 13; i++) {
+      t.set(i, 15 - i, p[1]!);
+      t.set(i + 1, 15 - i, p[0]!);
+      t.set(i - 1, 15 - i, i % 3 === 0 ? p[2]! : p[1]!);
+    }
+  },
+
+  /** A rounded lump (raw ore, coal, clay). colors dark -> light. */
+  lump: (t, p, _r, seed) => {
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const dx = (x - 7.5) / 5.6, dy = (y - 8.5) / 4.8;
+        const wobble = (valueNoise(seed, x, y, 4) - 0.5) * 0.5;
+        if (dx * dx + dy * dy > 1 + wobble) continue;
+        // Lit from the upper left: brighter toward that side, darker at the lower right rim.
+        const light = 0.55 - dx * 0.25 - dy * 0.3 + (pixelHash(seed, x, y) - 0.5) * 0.35;
+        t.set(x, y, tone(p, light));
+      }
+    }
+  },
+
+  /** A bar with a bevelled top. colors dark -> light. */
+  ingot: (t, p) => {
+    for (let y = 5; y <= 11; y++) {
+      const inset = y <= 6 ? 2 : 0;
+      for (let x = 2 + inset; x <= 13 - inset + (y > 6 ? 0 : 1); x++) {
+        let v = 0.5;
+        if (y <= 6) v = 0.95;
+        else if (y === 11 || x === 13) v = 0.05;
+        else if (x === 2 || y === 7) v = 0.75;
+        t.set(x, y, tone(p, v));
+      }
+    }
+  },
+
+  /** A faceted gem. colors dark -> light. */
+  gem: (t, p) => {
+    for (let y = 3; y <= 13; y++) {
+      const half = y <= 6 ? (y - 3) * 2 + 2 : 13 - y + 1;
+      for (let x = 8 - half; x < 8 + half; x++) {
+        const facet = y <= 6 ? (x < 8 ? 0.95 : 0.7) : x < 8 ? 0.45 : 0.15;
+        t.set(x, y, tone(p, facet));
+      }
+    }
+    t.set(6, 5, p[p.length - 1]!);
+  },
+
+  /** A jagged sliver. colors dark -> light. */
+  shard: (t, p, _r, seed) => {
+    for (let y = 2; y <= 14; y++) {
+      const w = Math.max(1, Math.round(3.5 - Math.abs(y - 8) * 0.35 + pixelHash(seed, 0, y) * 1.5));
+      const cx = 5 + Math.round((y - 2) * 0.45);
+      for (let x = cx - w; x <= cx + w; x++) t.set(x, y, tone(p, x < cx ? 0.85 : x === cx ? 0.6 : 0.25));
+    }
+  },
+
+  /**
+   * A hand tool: diagonal handle plus a head chosen by `feature`.
+   * colors: [head dark, head mid, head light, head highlight, handle dark, handle light].
+   */
+  tool: (t, p, r) => {
+    const head = p.slice(0, 4);
+    const handleDark = p[4]!;
+    const handleLight = p[5]!;
+    const kind = r.feature ?? 'pickaxe';
+    const handleTop = kind === 'sword' ? 4 : kind === 'shears' ? 0 : 6;
+    if (kind !== 'shears') {
+      for (let i = 1; i <= 15 - handleTop - 1; i++) {
+        t.set(i, 15 - i, handleLight);
+        t.set(i + 1, 15 - i, handleDark);
+      }
+    }
+    const px = (x: number, y: number, v: number): void => t.set(x, y, tone(head, v));
+    switch (kind) {
+      case 'pickaxe':
+        for (let i = 0; i < 11; i++) {
+          // An arc from upper left to lower right, crossing the handle top.
+          const x = 3 + i;
+          const y = Math.round(2 + Math.abs(i - 5) * 0.55 + (i > 5 ? (i - 5) * 0.55 : 0));
+          px(x, y, 0.85);
+          px(x, y + 1, i < 2 || i > 8 ? 0.3 : 0.55);
+        }
+        break;
+      case 'axe':
+        for (let y = 2; y <= 8; y++) for (let x = 8; x <= 12 - Math.abs(y - 5) * 0.5; x++) px(x, y, x === 8 ? 0.95 : y > 6 ? 0.3 : 0.6);
+        break;
+      case 'shovel':
+        for (let y = 2; y <= 7; y++) for (let x = 9; x <= 13; x++) if (!(y === 2 && (x === 9 || x === 13))) px(x, y, x === 9 ? 0.9 : y === 7 ? 0.3 : 0.6);
+        break;
+      case 'hoe':
+        for (let x = 7; x <= 12; x++) px(x, 4, 0.8);
+        for (let x = 7; x <= 9; x++) px(x, 5, 0.4);
+        break;
+      case 'sword':
+        for (let i = 0; i < 10; i++) {
+          px(5 + i, 10 - i, 0.95);
+          px(6 + i, 10 - i, 0.55);
+          px(6 + i, 11 - i, 0.25);
+        }
+        // Cross guard.
+        for (let i = -2; i <= 2; i++) t.set(4 + i, 9 + i, handleLight);
+        break;
+      case 'shears':
+        for (let i = 0; i < 7; i++) {
+          px(3 + i, 3 + i, 0.9);
+          px(12 - i, 3 + i, 0.6);
+        }
+        for (const [x, y] of [[9, 10], [10, 11], [11, 12], [6, 10], [5, 11], [4, 12], [10, 12], [5, 12]] as const) t.set(x, y, handleLight);
+        break;
+    }
   },
 
   /** Development marker for content that could not be resolved. Deliberately loud. */

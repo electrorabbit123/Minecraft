@@ -2,7 +2,7 @@
  * Placement and support rules. Pure functions of (registry, world, input) so the server can
  * validate a request and the client can preview the same outcome without duplicating logic.
  */
-import { DIR_AXIS, DIR_X, DIR_Y, DIR_Z, Dir, type Direction } from '../core/coords.ts';
+import { DIR_AXIS, DIR_NAMES, DIR_OPPOSITE, DIR_X, DIR_Y, DIR_Z, Dir, dirFromYaw, type Direction } from '../core/coords.ts';
 import type { BlockDef, BlockReader, BlockRegistry } from './registry.ts';
 
 export interface PlacementInput {
@@ -15,6 +15,8 @@ export interface PlacementInput {
   /** Vertical position of the hit point inside the targeted block, 0 (bottom) to 1 (top). */
   readonly hitY: number;
   readonly def: BlockDef;
+  /** Placer's yaw (radians); facing blocks turn their front toward the placer. */
+  readonly yaw?: number;
 }
 
 export interface PlacementResult {
@@ -73,6 +75,10 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
     if (blocks.replaceable[existing] !== 1) return null;
     if (def.modelType === 'pillar') {
       state = blocks.withProperty(state, 'axis', ['x', 'y', 'z'][DIR_AXIS[face]!]!);
+    } else if (def.modelType === 'facing') {
+      // The front faces back toward the player: opposite of the direction they look.
+      const look = dirFromYaw(input.yaw ?? 0);
+      state = blocks.withProperty(state, 'facing', DIR_NAMES[DIR_OPPOSITE[look]!]!);
     } else if (isSlab) {
       const top = face === Dir.Down || (face !== Dir.Up && input.hitY > 0.5);
       state = blocks.withProperty(state, 'half', top ? 'top' : 'bottom');

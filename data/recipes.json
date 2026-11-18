@@ -1,0 +1,959 @@
+[
+ {
+  "id": "lw:alder_planks",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:alder_log"
+  ],
+  "result": {
+   "item": "lw:alder_planks",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:fir_planks",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:fir_log"
+  ],
+  "result": {
+   "item": "lw:fir_planks",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:palebark_planks",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:palebark_log"
+  ],
+  "result": {
+   "item": "lw:palebark_planks",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:stick",
+  "type": "shaped",
+  "pattern": [
+   "P",
+   "P"
+  ],
+  "key": {
+   "P": "#planks"
+  },
+  "result": {
+   "item": "lw:stick",
+   "count": 4
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:workbench",
+  "type": "shaped",
+  "pattern": [
+   "PP",
+   "PP"
+  ],
+  "key": {
+   "P": "#planks"
+  },
+  "result": {
+   "item": "lw:workbench",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:chest",
+  "type": "shaped",
+  "pattern": [
+   "PPP",
+   "P P",
+   "PPP"
+  ],
+  "key": {
+   "P": "#planks"
+  },
+  "result": {
+   "item": "lw:chest",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:furnace",
+  "type": "shaped",
+  "pattern": [
+   "CCC",
+   "C C",
+   "CCC"
+  ],
+  "key": {
+   "C": "lw:cobble"
+  },
+  "result": {
+   "item": "lw:furnace",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:torch",
+  "type": "shaped",
+  "pattern": [
+   "C",
+   "S"
+  ],
+  "key": {
+   "C": "#coal",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:torch",
+   "count": 4
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:stone_bricks",
+  "type": "shaped",
+  "pattern": [
+   "SS",
+   "SS"
+  ],
+  "key": {
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:stone_bricks",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:bricks",
+  "type": "shaped",
+  "pattern": [
+   "BB",
+   "BB"
+  ],
+  "key": {
+   "B": "lw:brick"
+  },
+  "result": {
+   "item": "lw:bricks",
+   "count": 1
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:sandstone",
+  "type": "shaped",
+  "pattern": [
+   "SS",
+   "SS"
+  ],
+  "key": {
+   "S": "lw:sand"
+  },
+  "result": {
+   "item": "lw:sandstone",
+   "count": 1
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:clay",
+  "type": "shaped",
+  "pattern": [
+   "CC",
+   "CC"
+  ],
+  "key": {
+   "C": "lw:clay_ball"
+  },
+  "result": {
+   "item": "lw:clay",
+   "count": 1
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:stone_slab",
+  "type": "shaped",
+  "pattern": [
+   "SSS"
+  ],
+  "key": {
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:stone_slab",
+   "count": 6
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:cobble_slab",
+  "type": "shaped",
+  "pattern": [
+   "SSS"
+  ],
+  "key": {
+   "S": "lw:cobble"
+  },
+  "result": {
+   "item": "lw:cobble_slab",
+   "count": 6
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:alder_slab",
+  "type": "shaped",
+  "pattern": [
+   "SSS"
+  ],
+  "key": {
+   "S": "lw:alder_planks"
+  },
+  "result": {
+   "item": "lw:alder_slab",
+   "count": 6
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:wooden_pickaxe",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   " S ",
+   " S "
+  ],
+  "key": {
+   "M": "#planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:wooden_pickaxe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:wooden_axe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   "MS",
+   " S"
+  ],
+  "key": {
+   "M": "#planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:wooden_axe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:wooden_shovel",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "S",
+   "S"
+  ],
+  "key": {
+   "M": "#planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:wooden_shovel",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:wooden_hoe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   " S",
+   " S"
+  ],
+  "key": {
+   "M": "#planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:wooden_hoe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:wooden_sword",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "M",
+   "S"
+  ],
+  "key": {
+   "M": "#planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:wooden_sword",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:stone_pickaxe",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   " S ",
+   " S "
+  ],
+  "key": {
+   "M": "lw:cobble",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:stone_pickaxe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:stone_axe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   "MS",
+   " S"
+  ],
+  "key": {
+   "M": "lw:cobble",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:stone_axe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:stone_shovel",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "S",
+   "S"
+  ],
+  "key": {
+   "M": "lw:cobble",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:stone_shovel",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:stone_hoe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   " S",
+   " S"
+  ],
+  "key": {
+   "M": "lw:cobble",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:stone_hoe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:stone_sword",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "M",
+   "S"
+  ],
+  "key": {
+   "M": "lw:cobble",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:stone_sword",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:iron_pickaxe",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   " S ",
+   " S "
+  ],
+  "key": {
+   "M": "lw:iron_ingot",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:iron_pickaxe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:iron_axe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   "MS",
+   " S"
+  ],
+  "key": {
+   "M": "lw:iron_ingot",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:iron_axe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:iron_shovel",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "S",
+   "S"
+  ],
+  "key": {
+   "M": "lw:iron_ingot",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:iron_shovel",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:iron_hoe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   " S",
+   " S"
+  ],
+  "key": {
+   "M": "lw:iron_ingot",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:iron_hoe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:iron_sword",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "M",
+   "S"
+  ],
+  "key": {
+   "M": "lw:iron_ingot",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:iron_sword",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:azurite_pickaxe",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   " S ",
+   " S "
+  ],
+  "key": {
+   "M": "lw:azurite",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:azurite_pickaxe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:azurite_axe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   "MS",
+   " S"
+  ],
+  "key": {
+   "M": "lw:azurite",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:azurite_axe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:azurite_shovel",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "S",
+   "S"
+  ],
+  "key": {
+   "M": "lw:azurite",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:azurite_shovel",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:azurite_hoe",
+  "type": "shaped",
+  "pattern": [
+   "MM",
+   " S",
+   " S"
+  ],
+  "key": {
+   "M": "lw:azurite",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:azurite_hoe",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:azurite_sword",
+  "type": "shaped",
+  "pattern": [
+   "M",
+   "M",
+   "S"
+  ],
+  "key": {
+   "M": "lw:azurite",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:azurite_sword",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:shears",
+  "type": "shaped",
+  "pattern": [
+   " I",
+   "I "
+  ],
+  "key": {
+   "I": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:shears",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:glimmer_ingot",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:glimmer_shard",
+   "lw:glimmer_shard",
+   "lw:glimmer_shard",
+   "lw:glimmer_shard",
+   "lw:gold_ingot",
+   "lw:gold_ingot",
+   "lw:gold_ingot",
+   "lw:gold_ingot"
+  ],
+  "result": {
+   "item": "lw:glimmer_ingot",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:glimmer_pickaxe",
+  "type": "upgrade",
+  "base": "lw:azurite_pickaxe",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_pickaxe"
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:glimmer_axe",
+  "type": "upgrade",
+  "base": "lw:azurite_axe",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_axe"
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:glimmer_shovel",
+  "type": "upgrade",
+  "base": "lw:azurite_shovel",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_shovel"
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:glimmer_hoe",
+  "type": "upgrade",
+  "base": "lw:azurite_hoe",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_hoe"
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:glimmer_sword",
+  "type": "upgrade",
+  "base": "lw:azurite_sword",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_sword"
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:copper_ingot_from_raw",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_copper",
+  "result": {
+   "item": "lw:copper_ingot"
+  },
+  "time": 200,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:copper_ingot_from_raw_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:raw_copper",
+  "result": {
+   "item": "lw:copper_ingot"
+  },
+  "time": 100,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:copper_ingot_from_ore",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:copper_ore",
+  "result": {
+   "item": "lw:copper_ingot"
+  },
+  "time": 200,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:copper_ingot_from_ore_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:copper_ore",
+  "result": {
+   "item": "lw:copper_ingot"
+  },
+  "time": 100,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:iron_ingot_from_raw",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_iron",
+  "result": {
+   "item": "lw:iron_ingot"
+  },
+  "time": 200,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:iron_ingot_from_raw_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:raw_iron",
+  "result": {
+   "item": "lw:iron_ingot"
+  },
+  "time": 100,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:iron_ingot_from_ore",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:iron_ore",
+  "result": {
+   "item": "lw:iron_ingot"
+  },
+  "time": 200,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:iron_ingot_from_ore_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:iron_ore",
+  "result": {
+   "item": "lw:iron_ingot"
+  },
+  "time": 100,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:gold_ingot_from_raw",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_gold",
+  "result": {
+   "item": "lw:gold_ingot"
+  },
+  "time": 200,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:gold_ingot_from_raw_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:raw_gold",
+  "result": {
+   "item": "lw:gold_ingot"
+  },
+  "time": 100,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:gold_ingot_from_ore",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:gold_ore",
+  "result": {
+   "item": "lw:gold_ingot"
+  },
+  "time": 200,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:gold_ingot_from_ore_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:gold_ore",
+  "result": {
+   "item": "lw:gold_ingot"
+  },
+  "time": 100,
+  "xp": 0.7,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:stone",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:cobble",
+  "result": {
+   "item": "lw:stone"
+  },
+  "time": 200,
+  "xp": 0.1,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:glass",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "#sandy",
+  "result": {
+   "item": "lw:glass"
+  },
+  "time": 200,
+  "xp": 0.1,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:brick",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:clay_ball",
+  "result": {
+   "item": "lw:brick"
+  },
+  "time": 200,
+  "xp": 0.3,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:charcoal",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "#log",
+  "result": {
+   "item": "lw:charcoal"
+  },
+  "time": 200,
+  "xp": 0.15,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:coal_from_ore",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:coal_ore",
+  "result": {
+   "item": "lw:coal"
+  },
+  "time": 200,
+  "xp": 0.1,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:coal_from_ore_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:coal_ore",
+  "result": {
+   "item": "lw:coal"
+  },
+  "time": 100,
+  "xp": 0.1,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:azurite_from_ore",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:azurite_ore",
+  "result": {
+   "item": "lw:azurite"
+  },
+  "time": 200,
+  "xp": 1.0,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:azurite_from_ore_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:azurite_ore",
+  "result": {
+   "item": "lw:azurite"
+  },
+  "time": 100,
+  "xp": 1.0,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:glimmer_shard",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:glimmer_ore",
+  "result": {
+   "item": "lw:glimmer_shard"
+  },
+  "time": 400,
+  "xp": 2.0,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:glimmer_shard_blasting",
+  "type": "processing",
+  "machine": "blasting",
+  "input": "lw:glimmer_ore",
+  "result": {
+   "item": "lw:glimmer_shard"
+  },
+  "time": 200,
+  "xp": 2.0,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:stone_slab_cutting",
+  "type": "cutting",
+  "input": "lw:stone",
+  "result": {
+   "item": "lw:stone_slab",
+   "count": 2
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:stone_bricks_cutting",
+  "type": "cutting",
+  "input": "lw:stone",
+  "result": {
+   "item": "lw:stone_bricks",
+   "count": 1
+  },
+  "category": "building"
+ }
+]
