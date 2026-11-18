@@ -31,7 +31,7 @@ const openGround = (server: GameServer, x: number, z: number): { x: number; y: n
 /** Places `block` on open ground near (x,z) and returns the cell it should occupy. */
 const placeOnGround = (server: GameServer, client: TestClient, x: number, z: number, block: string): { x: number; y: number; z: number } => {
   const g = openGround(server, x, z);
-  client.send({ t: 'place', x: g.x, y: g.y, z: g.z, face: Dir.Up, hitY: 1, block });
+  client.place({ x: g.x, y: g.y, z: g.z, face: Dir.Up, hitY: 1, block });
   return { x: g.x, y: g.y + 1, z: g.z };
 };
 
@@ -100,7 +100,7 @@ test('server: break and place are applied, lit and replicated', async () => {
   const ty = spot.y;
   g.z = spot.z;
   // Anything non-solid on top (a grass tuft) is replaceable, so the torch takes its place.
-  client.send({ t: 'place', x: tx, y: ty, z: g.z, face: Dir.Up, hitY: 1, block: 'lw:torch' });
+  client.place({ x: tx, y: ty, z: g.z, face: Dir.Up, hitY: 1, block: 'lw:torch' });
   await h.run(3);
   assert.equal(h.server.world.getState(tx, ty + 1, g.z), blocks.stateOf('lw:torch'));
   assert.equal(client.world.getState(tx, ty + 1, g.z), blocks.stateOf('lw:torch'), 'client received the block update');
@@ -140,7 +140,7 @@ test('server: invalid and hostile requests are refused and the client is resynch
 
   // Placing a solid block inside the player is refused (the feet cell may hold a plant; it must not change).
   const atFeet = server.world.getState(g.x, g.y + 1, g.z);
-  client.send({ t: 'place', x: g.x, y: g.y, z: g.z, face: Dir.Up, hitY: 1, block: 'lw:stone' });
+  client.place({ x: g.x, y: g.y, z: g.z, face: Dir.Up, hitY: 1, block: 'lw:stone' });
   await h.run(2);
   assert.equal(server.world.getState(g.x, g.y + 1, g.z), atFeet);
   assert.notEqual(atFeet, blocks.stateOf('lw:stone'));
@@ -149,13 +149,13 @@ test('server: invalid and hostile requests are refused and the client is resynch
   const open = openGround(server, g.x, g.z);
   const above = server.world.getState(open.x, open.y + 1, open.z);
   for (const block of ['lw:not_a_block', 'lw:unknown', 'lw:air']) {
-    client.send({ t: 'place', x: open.x, y: open.y, z: open.z, face: Dir.Up, hitY: 1, block });
+    client.place({ x: open.x, y: open.y, z: open.z, face: Dir.Up, hitY: 1, block });
   }
   await h.run(2);
   assert.equal(server.world.getState(open.x, open.y + 1, open.z), above);
 
   // "Clicking" thin air is not a real interaction and is refused.
-  client.send({ t: 'place', x: open.x, y: open.y + 3, z: open.z, face: Dir.Up, hitY: 1, block: 'lw:stone' });
+  client.place({ x: open.x, y: open.y + 3, z: open.z, face: Dir.Up, hitY: 1, block: 'lw:stone' });
   await h.run(2);
   assert.equal(server.world.getState(open.x, open.y + 3, open.z), blocks.airState);
   assert.equal(server.world.getState(open.x, open.y + 4, open.z), blocks.airState);
@@ -210,6 +210,9 @@ test('server: edit rate limit and message flood protection', async () => {
   // of twice the per-second rate is processed, the rest are refused and audited.
   const spot = openGround(h.server, g.x, g.z);
   h.server.setBlock(spot.x, spot.y + 1, spot.z, blocks.airState);
+  client.send({ t: 'creativeSet', slot: 0, item: 'lw:stone' });
+  client.send({ t: 'select', slot: 0 });
+  await h.run(1);
   for (let i = 0; i < 61; i++) {
     if (i % 2 === 0) client.send({ t: 'place', x: spot.x, y: spot.y, z: spot.z, face: Dir.Up, hitY: 1, block: 'lw:stone' });
     else client.send({ t: 'break', x: spot.x, y: spot.y + 1, z: spot.z });
@@ -355,7 +358,7 @@ test('persistence: an abnormal shutdown is detected and the last saved state loa
   client.send({ t: 'command', text: '/save' });
   await h.until(() => client.notices.some((n) => n.key === 'command.save.done'), 'manual save to finish');
   // After the save: one more edit that never reaches storage, then the process "dies".
-  client.send({ t: 'place', x: first.x, y: first.y, z: first.z, face: Dir.Up, hitY: 1, block: 'lw:cobble' });
+  client.place({ x: first.x, y: first.y, z: first.z, face: Dir.Up, hitY: 1, block: 'lw:cobble' });
   await h.run(3);
   assert.equal(h.server.world.getState(first.x, first.y + 1, first.z), blocks.stateOf('lw:cobble'));
   await h.server.storage.releaseLock(); // simulate process death: no shutdown, lock vanishes with the process

@@ -1,0 +1,217 @@
+/**
+ * Block entities: persistent per-block state beyond the block state (chest contents, furnace
+ * progress). Created when their block is placed, removed (spilling contents) when it is broken.
+ *
+ * Ticking is scheduled, not universal: only machines with work are in the active set, and a
+ * machine leaves the set as soon as it reports it can sleep. Changing a machine's slots wakes it.
+ *
+ * Serialization: each type writes `{ type, version, data }` and validates on the way back in.
+ * Unknown types or records that no longer match their block are skipped with a warning.
+ */
+import { blockToChunk } from '../core/coords.ts';
+import { getLogger } from '../core/log.ts';
+import type { BlockRegistry } from '../blocks/registry.ts';
+import type { RecipeBook } from '../crafting/recipes.ts';
+import { Container } from '../items/inventory.ts';
+import type { ItemRegistry, ItemStack } from '../items/items.ts';
+import { MACHINES, createMachineContainer, newMachineState, stepMachine, type MachineState } from '../machines/processing.ts';
+import { localIndex, localIndexX, localIndexY, localIndexZ, type BlockEntityRecord, type Chunk } from '../world/chunk.ts';
+import type { World } from '../world/world.ts';
+
+const log = getLogger('block-entities');
+export const BLOCK_ENTITY_VERSION = 1;
+export const CHEST_SIZE = 27;
+
+export interface ChestEntity {
+  type: 'chest';
+  x: number;
+  y: number;
+  z: number;
+  container: Container;
+}
+
+export interface MachineEntity {
+  type: 'furnace';
+  x: number;
+  y: number;
+  z: number;
+  container: Container;
+  state: MachineState;
+  lit: boolean;
+}
+
+export type BlockEntity = ChestEntity | MachineEntity;
+
+const posKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+
+export class BlockEntities {
+  private readonly world: World;
+  private readonly blocks: BlockRegistry;
+  private readonly items: ItemRegistry;
+  private readonly recipes: RecipeBook;
+  private readonly live = new Map<string, BlockEntity>();
+  private readonly active = new Set<string>();
+  /** Called when a block entity's contents or gauges change (to refresh open windows). */
+  onChanged: ((be: BlockEntity) => void) | null = null;
+  /** Called when a block entity is removed (to close windows showing it). */
+  onRemoved: ((be: BlockEntity) => void) | null = null;
+
+  constructor(world: World, blocks: BlockRegistry, items: ItemRegistry, recipes: RecipeBook) {
+    this.world = world;
+    this.blocks = blocks;
+    this.items = items;
+    this.recipes = recipes;
+  }
+
+  get count(): number {
+    return this.live.size;
+  }
+
+  get activeCount(): number {
+    return this.active.size;
+  }
+
+  get(x: number, y: number, z: number): BlockEntity | undefined {
+    return this.live.get(posKey(x, y, z));
+  }
+
+  private create(type: string, x: number, y: number, z: number): BlockEntity | null {
+    let be: BlockEntity;
+    if (type === 'chest') be = { type: 'chest', x, y, z, container: new Container(CHEST_SIZE) };
+    else if (type === 'furnace') be = { type: 'furnace', x, y, z, container: createMachineContainer(), state: newMachineState(), lit: false };
+    else {
+      log.warn('Unknown block entity type', { type, x, y, z });
+      return null;
+    }
+    const key = posKey(x, y, z);
+    be.container.onChange = () => {
+      this.markDirty(be);
+      if (be.type === 'furnace') this.active.add(key);
+      this.onChanged?.(be);
+    };
+    this.live.set(key, be);
+    return be;
+  }
+
+  private markDirty(be: BlockEntity): void {
+    const chunk = this.world.getChunk(blockToChunk(be.x), blockToChunk(be.z));
+    if (chunk) chunk.needsSave = true;
+  }
+
+  /**
+   * Keeps block entities in step with blocks. Returns stacks spilled from a removed container,
+   * for the caller to drop into the world.
+   */
+  onBlockChanged(x: number, y: number, z: number, oldState: number, newState: number): ItemStack[] {
+    const oldType = this.blocks.defOf(oldState).blockEntity;
+    const newType = this.blocks.defOf(newState).blockEntity;
+    if (oldType === newType) return [];
+    const spilled: ItemStack[] = [];
+    if (oldType) {
+      const key = posKey(x, y, z);
+      const be = this.live.get(key);
+      if (be) {
+        spilled.push(...be.container.contents());
+        this.live.delete(key);
+        this.active.delete(key);
+        this.onRemoved?.(be);
+      }
+    }
+    if (newType) this.create(newType, x, y, z);
+    return spilled;
+  }
+
+  /** Advances active machines. Machines that report nothing to do go back to sleep. */
+  tick(): void {
+    for (const key of [...this.active]) {
+      const be = this.live.get(key);
+      if (!be || be.type !== 'furnace') {
+        this.active.delete(key);
+        continue;
+      }
+      if (!this.world.isLoaded(be.x, be.z)) continue;
+      const r = stepMachine(this.items, this.recipes, MACHINES.furnace!, be.container, be.state);
+      if (r.changed) {
+        this.markDirty(be);
+        this.onChanged?.(be);
+      }
+      be.lit = r.lit;
+      if (!r.active) this.active.delete(key);
+    }
+  }
+
+  /* --------------------------------------- persistence --------------------------------------- */
+
+  private serialize(be: BlockEntity): BlockEntityRecord {
+    const slots = be.container.slots.map((s) => s ?? null);
+    if (be.type === 'chest') return { type: 'chest', version: BLOCK_ENTITY_VERSION, data: { slots } };
+    return { type: 'furnace', version: BLOCK_ENTITY_VERSION, data: { slots, state: { ...be.state } } };
+  }
+
+  private inChunk(be: BlockEntity, chunk: Chunk): boolean {
+    return blockToChunk(be.x) === chunk.cx && blockToChunk(be.z) === chunk.cz;
+  }
+
+  has(chunk: Chunk): boolean {
+    for (const be of this.live.values()) if (this.inChunk(be, chunk)) return true;
+    return false;
+  }
+
+  snapshot(chunk: Chunk): void {
+    for (const be of this.live.values()) {
+      if (this.inChunk(be, chunk)) chunk.blockEntities.set(localIndex(be.x & 15, be.y, be.z & 15, chunk.minY), this.serialize(be));
+    }
+  }
+
+  detach(chunk: Chunk): void {
+    this.snapshot(chunk);
+    for (const [key, be] of [...this.live]) {
+      if (!this.inChunk(be, chunk)) continue;
+      this.live.delete(key);
+      this.active.delete(key);
+      this.onRemoved?.(be);
+    }
+  }
+
+  /** Recreates block entities from chunk records, validating each against its block. */
+  restore(chunk: Chunk): void {
+    for (const [index, rec] of chunk.blockEntities) {
+      const x = chunk.cx * 16 + localIndexX(index);
+      const z = chunk.cz * 16 + localIndexZ(index);
+      const y = localIndexY(index, chunk.minY);
+      const expected = this.blocks.defOf(chunk.getState(x & 15, y, z & 15)).blockEntity;
+      if (rec.type !== expected || rec.version > BLOCK_ENTITY_VERSION) {
+        log.warn('Skipping a block entity that does not match its block', { x, y, z, type: rec.type, expected });
+        continue;
+      }
+      const be = this.create(rec.type, x, y, z);
+      if (!be) continue;
+      const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
+      for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
+      if (be.type === 'furnace') {
+        const st = rec.data.state as Partial<MachineState> | undefined;
+        const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+        if (st) be.state = { burnLeft: n(st.burnLeft), burnTotal: n(st.burnTotal), progress: n(st.progress), progressTotal: n(st.progressTotal), storedXp: n(st.storedXp) };
+        // Resume work after a restart.
+        this.active.add(posKey(x, y, z));
+      }
+    }
+    chunk.blockEntities.clear();
+  }
+
+  /** Ensures every block that needs a block entity has one (e.g. after generation placed one). */
+  ensureFor(x: number, y: number, z: number): BlockEntity | null {
+    const existing = this.get(x, y, z);
+    if (existing) return existing;
+    const type = this.blocks.defOf(this.world.getState(x, y, z)).blockEntity;
+    return type ? this.create(type, x, y, z) : null;
+  }
+
+  /** Experience stored in a furnace, paid out (and reset) when its output is taken. */
+  takeXp(be: BlockEntity): number {
+    if (be.type !== 'furnace') return 0;
+    const whole = Math.floor(be.state.storedXp);
+    be.state.storedXp -= whole;
+    return whole;
+  }
+}

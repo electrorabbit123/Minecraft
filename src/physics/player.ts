@@ -24,7 +24,8 @@ export const MoveState = {
 export type MoveStateValue = (typeof MoveState)[keyof typeof MoveState];
 export const MOVE_STATE_NAMES = ['walking', 'sprinting', 'crouching', 'falling', 'swimming', 'climbing', 'flying', 'noclip'] as const;
 
-export type GameMode = 'build' | 'spectate';
+export type GameMode = 'survive' | 'build' | 'spectate';
+export const GAME_MODES: readonly GameMode[] = ['survive', 'build', 'spectate'];
 
 export interface PlayerBody {
   /** Centre of the feet. */

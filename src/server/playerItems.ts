@@ -1,0 +1,283 @@
+/**
+ * Server-side item handling for players: inventories, open windows, throwing, pickup, and
+ * replication of dropped-item entities to the clients that can see them.
+ *
+ * Every inventory change goes through Window.apply (transactional, conservation-checked) or
+ * through addToPlayer (merge-then-fill). Clients never write inventory state; they send ops and
+ * receive the resulting contents.
+ */
+import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
+import type { GameContent } from '../content/content.ts';
+import { Container, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
+import { cloneStack, type ItemStack } from '../items/items.ts';
+import { chestWindow, furnaceWindow, playerWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
+import type { Window } from '../items/inventory.ts';
+import type { EntitySpawnMsg, ServerMessage, WindowOpMsg, WireStack } from '../net/protocol.ts';
+import type { BlockEntities, BlockEntity } from './blockEntities.ts';
+import type { ItemEntities } from './itemEntities.ts';
+
+export const WINDOW_REACH = 8;
+
+interface OpenWindow {
+  window: Window;
+  layout: WindowLayout;
+  be: BlockEntity | null;
+  /** Workbench position, for the distance check. */
+  pos: { x: number; y: number; z: number } | null;
+  dirty: boolean;
+}
+
+/** Item state owned by one connected player. */
+export class PlayerItemState {
+  readonly inventory: Container = createPlayerInventory();
+  /** Personal crafting grids; emptied back into the inventory when their window closes. */
+  readonly grid2 = new Container(4);
+  readonly grid3 = new Container(9);
+  selected = 0;
+  readonly windows = new Map<number, OpenWindow>();
+  nextWindowId = 1;
+  inventoryDirty = true;
+  /** Dropped-item entity ids this client currently knows about. */
+  readonly knownEntities = new Set<number>();
+  /** Experience points collected (levels and spending arrive with progression). */
+  xp = 0;
+
+  constructor() {
+    this.inventory.onChange = () => {
+      this.inventoryDirty = true;
+      for (const w of this.windows.values()) w.dirty = true;
+    };
+  }
+
+  held(): ItemStack | null {
+    return this.inventory.slots[this.selected] ?? null;
+  }
+}
+
+/** What the item system needs to know about a player. */
+export interface ItemPlayer {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly items: PlayerItemState;
+  readonly sent: ReadonlySet<number>;
+  send(msg: ServerMessage): void;
+}
+
+const wire = (s: ItemStack | null): WireStack | null => (s ? cloneStack(s) : null);
+
+export class ItemSystem {
+  private readonly content: GameContent;
+  private readonly entities: ItemEntities;
+  private readonly blockEntities: BlockEntities;
+
+  constructor(content: GameContent, entities: ItemEntities, blockEntities: BlockEntities) {
+    this.content = content;
+    this.entities = entities;
+    this.blockEntities = blockEntities;
+  }
+
+  /** Gives items to a player; anything that does not fit is dropped at their feet. */
+  give(p: ItemPlayer, stack: ItemStack): void {
+    const left = addToPlayer(this.content.items, p.items.inventory, stack);
+    if (left > 0) this.entities.spawn({ ...stack, count: left }, p.x, p.y + 0.5, p.z, 0, 0.1, 0, 0);
+  }
+
+  /** Throws a stack in the direction the player is looking. The thrower cannot catch it for 2 seconds. */
+  throwStack(p: ItemPlayer, stack: ItemStack): void {
+    const look = lookVector(p.yaw, p.pitch);
+    this.entities.spawn(stack, p.x, p.y + 1.3, p.z, look.x * 0.3, look.y * 0.3 + 0.1, look.z * 0.3, 40, p.id);
+  }
+
+  dropHeld(p: ItemPlayer, all: boolean): void {
+    const held = p.items.held();
+    if (!held) return;
+    const n = all ? held.count : 1;
+    p.items.inventory.slots[p.items.selected] = held.count > n ? { ...held, count: held.count - n } : null;
+    p.items.inventory.markChanged();
+    this.throwStack(p, { ...cloneStack(held), count: n });
+  }
+
+  /** Replaces the held stack (after use, wear or consumption). */
+  setHeld(p: ItemPlayer, stack: ItemStack | null): void {
+    p.items.inventory.slots[p.items.selected] = stack && stack.count > 0 ? stack : null;
+    p.items.inventory.markChanged();
+  }
+
+  /* ------------------------------------------ windows ------------------------------------------ */
+
+  private open(p: ItemPlayer, build: (id: number) => { window: Window; layout: WindowLayout }, be: BlockEntity | null, pos: { x: number; y: number; z: number } | null): void {
+    // One window at a time: opening another closes the current one first.
+    for (const id of [...p.items.windows.keys()]) this.close(p, id);
+    const id = p.items.nextWindowId++;
+    const built = build(id);
+    p.items.windows.set(id, { window: built.window, layout: built.layout, be, pos, dirty: true });
+  }
+
+  openInventory(p: ItemPlayer): void {
+    const { items, recipes } = this.content;
+    this.open(p, (id) => playerWindow(id, items, recipes, p.items.inventory, p.items.grid2), null, null);
+  }
+
+  /** Opens the window for a block the player used. Returns false if the block has none. */
+  openBlock(p: ItemPlayer, x: number, y: number, z: number, state: number): boolean {
+    const def = this.content.blocks.defOf(state);
+    const { items, recipes } = this.content;
+    if (def.interaction === 'crafting') {
+      this.open(p, (id) => workbenchWindow(id, items, recipes, p.items.inventory, p.items.grid3), null, { x, y, z });
+      return true;
+    }
+    if (!def.blockEntity) return false;
+    const be = this.blockEntities.ensureFor(x, y, z);
+    if (!be) return false;
+    if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
+    else this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
+    return true;
+  }
+
+  /** Applies one window op from the client. Unknown windows and failed ops change nothing. */
+  applyOp(p: ItemPlayer, msg: WindowOpMsg): boolean {
+    const open = p.items.windows.get(msg.window);
+    if (!open) return false;
+    const op: InventoryOp =
+      msg.op === 'click'
+        ? { op: 'click', slot: msg.slot, button: msg.button as 0 | 1 }
+        : msg.op === 'swap'
+          ? { op: 'swap', slot: msg.slot, hotbar: msg.hotbar }
+          : msg.op === 'drop'
+            ? { op: 'drop', slot: msg.slot, all: msg.all }
+            : msg.op === 'dropCursor'
+              ? { op: 'dropCursor', all: msg.all }
+              : { op: msg.op, slot: msg.slot };
+    const outputBefore = open.be?.type === 'furnace' ? (open.be.container.slots[2]?.count ?? 0) : 0;
+    const result = open.window.apply(op);
+    open.dirty = true;
+    if (!result.ok) return false;
+    for (const s of result.dropped) this.throwStack(p, s);
+    // Taking furnace output pays out the experience it banked.
+    if (open.be?.type === 'furnace' && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);
+    return true;
+  }
+
+  /** Closes a window: crafting grid contents and the held cursor stack go back to the player. */
+  close(p: ItemPlayer, windowId: number): void {
+    const open = p.items.windows.get(windowId);
+    if (!open) return;
+    p.items.windows.delete(windowId);
+    for (const s of open.window.takeLoose('crafting')) this.give(p, s);
+    p.send({ t: 'windowClosed', window: windowId });
+  }
+
+  closeAll(p: ItemPlayer): void {
+    for (const id of [...p.items.windows.keys()]) this.close(p, id);
+  }
+
+  /** Closes windows showing a block entity that no longer exists. */
+  onBlockEntityRemoved(players: readonly ItemPlayer[], be: BlockEntity): void {
+    for (const p of players) for (const [id, w] of [...p.items.windows]) if (w.be === be) this.close(p, id);
+  }
+
+  onBlockEntityChanged(players: readonly ItemPlayer[], be: BlockEntity): void {
+    for (const p of players) for (const w of p.items.windows.values()) if (w.be === be) w.dirty = true;
+  }
+
+  /** Closes windows the player walked away from; sends changed inventories and windows. */
+  flush(players: readonly ItemPlayer[]): void {
+    for (const p of players) {
+      for (const [id, w] of [...p.items.windows]) {
+        if (w.pos && Math.hypot(w.pos.x + 0.5 - p.x, w.pos.y + 0.5 - p.y, w.pos.z + 0.5 - p.z) > WINDOW_REACH) {
+          this.close(p, id);
+          continue;
+        }
+        if (!w.dirty) continue;
+        w.dirty = false;
+        const snap = w.window.snapshot();
+        const st = w.be?.type === 'furnace' ? w.be.state : null;
+        p.send({
+          t: 'window',
+          window: id,
+          kind: w.layout.kind,
+          slots: snap.slots.map(wire),
+          cursor: wire(snap.cursor),
+          ranges: w.layout.ranges,
+          ...(st ? { progress: st.progressTotal > 0 ? st.progress / st.progressTotal : 0, burn: st.burnTotal > 0 ? st.burnLeft / st.burnTotal : 0 } : {}),
+        });
+      }
+      if (p.items.inventoryDirty) {
+        p.items.inventoryDirty = false;
+        p.send({ t: 'inventory', slots: p.items.inventory.slots.map(wire), selected: p.items.selected });
+      }
+    }
+  }
+
+  /* --------------------------------------- replication --------------------------------------- */
+
+  /** Tells each client about item entities in the chunks it holds: spawns, moves and removals. */
+  replicate(players: readonly ItemPlayer[]): void {
+    const spawnedNow = new Set(this.entities.spawned.map((e) => e.id));
+    const removed = this.entities.removed;
+    for (const p of players) {
+      const known = p.items.knownEntities;
+      const gone: number[] = [];
+      let collector: string | undefined;
+      for (const r of removed) {
+        if (known.delete(r.id)) {
+          gone.push(r.id);
+          if (r.collectedBy) collector = r.collectedBy;
+        }
+      }
+      const moves: number[] = [];
+      for (const e of this.entities.all.values()) {
+        const inView = p.sent.has(chunkKey(blockToChunk(Math.floor(e.x)), blockToChunk(Math.floor(e.z))));
+        if (!inView) {
+          if (known.delete(e.id)) gone.push(e.id);
+          continue;
+        }
+        if (!known.has(e.id)) {
+          known.add(e.id);
+          const msg: EntitySpawnMsg = { t: 'entitySpawn', id: e.id, kind: 'item', x: e.x, y: e.y, z: e.z, item: e.stack.item, count: e.stack.count };
+          p.send(msg);
+        } else if (!spawnedNow.has(e.id) && (Math.abs(e.x - e.sentX) > 0.005 || Math.abs(e.y - e.sentY) > 0.005 || Math.abs(e.z - e.sentZ) > 0.005)) {
+          moves.push(e.id, e.x, e.y, e.z);
+        }
+      }
+      if (moves.length > 0) p.send({ t: 'entityMove', data: Float64Array.from(moves) });
+      if (gone.length > 0) p.send({ t: 'entityRemove', ids: gone, ...(collector ? { collectedBy: collector } : {}) });
+    }
+    for (const e of this.entities.all.values()) {
+      e.sentX = e.x;
+      e.sentY = e.y;
+      e.sentZ = e.z;
+    }
+    this.entities.spawned.length = 0;
+    this.entities.removed.length = 0;
+  }
+
+  /** Serializable player inventory for saving. */
+  serialize(p: PlayerItemState): { inventory: (ItemStack | null)[]; selected: number; xp: number } {
+    return { inventory: p.inventory.slots.map((s) => (s ? cloneStack(s) : null)), selected: p.selected, xp: p.xp };
+  }
+
+  /** Restores a saved inventory, validating every stack. Returns how many entries were rejected. */
+  restore(p: PlayerItemState, saved: { inventory?: unknown; selected?: unknown; xp?: unknown }): number {
+    let rejected = 0;
+    const slots = Array.isArray(saved.inventory) ? saved.inventory : [];
+    for (let i = 0; i < p.inventory.size; i++) {
+      const raw = slots[i];
+      if (raw == null) {
+        p.inventory.slots[i] = null;
+        continue;
+      }
+      const s = this.content.items.sanitize(raw);
+      if (!s) rejected++;
+      p.inventory.slots[i] = s;
+    }
+    p.selected = typeof saved.selected === 'number' && Number.isInteger(saved.selected) && saved.selected >= 0 && saved.selected < PLAYER_HOTBAR ? saved.selected : 0;
+    p.xp = typeof saved.xp === 'number' && Number.isFinite(saved.xp) && saved.xp >= 0 ? Math.floor(saved.xp) : 0;
+    p.inventoryDirty = true;
+    return rejected;
+  }
+}

@@ -260,7 +260,7 @@ test('fs store: a whole world survives save, close and reopen on disk', async ()
     const x = Math.floor(p.x) + 3;
     const z = Math.floor(p.z);
     const y = h.server.world.getHeight(x, z);
-    client.send({ t: 'place', x, y, z, face: Dir.Up, hitY: 1, block: 'lw:stone_bricks' });
+    client.place({ x, y, z, face: Dir.Up, hitY: 1, block: 'lw:stone_bricks' });
     await h.run(3);
     const placed = h.server.world.getState(x, y + 1, z) === blocks.stateOf('lw:stone_bricks');
     assert.equal((await h.server.shutdown()).ok, true);

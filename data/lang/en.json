@@ -294,5 +294,10 @@
   "tier.2": "iron",
   "tier.3": "azurite",
   "tier.4": "glimmer",
-  "mode.survive": "Survival"
+  "mode.survive": "Survival",
+  "command.give.help": "Gives you an item.",
+  "command.give.unknown": "There is no item called “{item}”.",
+  "command.give.done": "Gave {count} × {item}.",
+  "command.clear.help": "Empties your inventory.",
+  "command.clear.done": "Removed {count, plural, one {# item} other {# items}}."
 }

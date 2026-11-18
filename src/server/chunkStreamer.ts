@@ -30,6 +30,19 @@ import type { ChunkWrite, WorldStorage } from './save/worldStorage.ts';
 
 const log = getLogger('chunks');
 
+export interface ChunkLiveData {
+  /** Copy live data into chunk.blockEntities / chunk.savedEntities (chunk stays loaded). */
+  snapshot(chunk: Chunk): void;
+  /** Move live data into the chunk records and stop simulating it (chunk is unloading). */
+  detach(chunk: Chunk): void;
+  /** Undo `detach` after a failed save: the chunk stays loaded. */
+  reattach(chunk: Chunk): void;
+  /** Take records loaded from disk back into live systems. */
+  restore(chunk: Chunk): void;
+  /** Whether any live data exists for the chunk (forces a save before unloading). */
+  has(chunk: Chunk): boolean;
+}
+
 export interface StreamTarget {
   /** Chunk the viewer stands in. */
   cx: number;
@@ -97,6 +110,12 @@ export class ChunkStreamer {
   onChunkUnload: ((chunk: Chunk) => void) | null = null;
   /** Called when stored chunk data was damaged and the chunk had to be regenerated. */
   onChunkCorrupt: ((cx: number, cz: number, code: string) => void) | null = null;
+  /**
+   * Live per-chunk data owned by other systems (block entities, dropped items). The streamer asks
+   * it to write that data into the chunk record before saving and to take it back after loading,
+   * so chunk saves always carry the current state and unloading never loses it.
+   */
+  liveData: ChunkLiveData | null = null;
   /** Called when a save batch fails; the chunks stay dirty and are retried. */
   onSaveError: ((error: unknown, chunkCount: number) => void) | null = null;
 
@@ -232,6 +251,7 @@ export class ChunkStreamer {
       if (this.stopped) return;
       this.world.addChunk(chunk);
       if (chunk.status === ChunkStatus.Lit) this.light.stitchLoaded(chunk);
+      if (chunk.blockEntities.size > 0 || chunk.savedEntities.length > 0) this.liveData?.restore(chunk);
     } catch (e) {
       if (!this.stopped) log.error('Chunk load failed', { cx, cz, error: describeError(e) });
     } finally {
@@ -289,16 +309,24 @@ export class ChunkStreamer {
     const batch = candidates.slice(0, this.budgets.unloadsPerTick);
     const toSave: Chunk[] = [];
     for (const chunk of batch) {
+      if (chunk.status >= ChunkStatus.Lit && this.liveData?.has(chunk)) chunk.needsSave = true;
       if (chunk.needsSave && chunk.status >= ChunkStatus.Lit) toSave.push(chunk);
       else this.dropChunk(chunk);
     }
     if (toSave.length > 0) {
       // Player-modified chunks stay in memory until the write is confirmed.
-      for (const c of toSave) this.unloadingKeys.add(chunkKey(c.cx, c.cz));
-      void this.saveChunks(toSave).then((ok) => {
+      for (const c of toSave) {
+        this.unloadingKeys.add(chunkKey(c.cx, c.cz));
+        this.liveData?.detach(c);
+      }
+      void this.saveChunks(toSave, true).then((ok) => {
         for (const c of toSave) {
           this.unloadingKeys.delete(chunkKey(c.cx, c.cz));
           if (ok && !this.wanted.has(chunkKey(c.cx, c.cz))) this.dropChunk(c);
+          else {
+            // Staying loaded (save failed, or wanted again meanwhile): bring its live data back.
+            this.liveData?.reattach(c);
+          }
         }
       });
     }
@@ -320,7 +348,7 @@ export class ChunkStreamer {
    * Writes the given chunks. Bytes are snapshotted synchronously, so later edits during the
    * asynchronous write simply mark the chunk dirty again. Returns false if the write failed.
    */
-  async saveChunks(chunks: readonly Chunk[]): Promise<boolean> {
+  async saveChunks(chunks: readonly Chunk[], detached = false): Promise<boolean> {
     const writes: ChunkWrite[] = [];
     const saved: Chunk[] = [];
     for (const chunk of chunks) {
@@ -328,7 +356,13 @@ export class ChunkStreamer {
       const status = chunk.status;
       // Ready is a runtime-only state; on disk the chunk is recorded as Lit.
       chunk.status = ChunkStatus.Lit;
+      if (!detached) this.liveData?.snapshot(chunk);
       writes.push({ cx: chunk.cx, cz: chunk.cz, data: encodeChunk(chunk, this.content.blocks, this.content.biomes, 'save') });
+      if (!detached) {
+        // The live systems remain the owners while the chunk stays loaded.
+        chunk.blockEntities.clear();
+        chunk.savedEntities = [];
+      }
       chunk.status = status;
       chunk.needsSave = false;
       saved.push(chunk);
@@ -354,7 +388,10 @@ export class ChunkStreamer {
   async saveDirty(all: boolean): Promise<{ saved: number; failed: number }> {
     const dirty: Chunk[] = [];
     for (const chunk of this.world.allChunks()) {
-      if (chunk.needsSave && chunk.status >= ChunkStatus.Lit && !this.unloadingKeys.has(chunkKey(chunk.cx, chunk.cz))) dirty.push(chunk);
+      if (chunk.status < ChunkStatus.Lit || this.unloadingKeys.has(chunkKey(chunk.cx, chunk.cz))) continue;
+      // A full save also covers chunks whose only changes are live data such as dropped items.
+      if (all && !chunk.needsSave && this.liveData?.has(chunk)) chunk.needsSave = true;
+      if (chunk.needsSave) dirty.push(chunk);
     }
     // Player edits first: they are the data that cannot be regenerated.
     dirty.sort((a, b) => Number(b.playerModified) - Number(a.playerModified));

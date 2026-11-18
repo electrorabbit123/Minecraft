@@ -63,6 +63,10 @@ export interface PlayerRecord {
   pitch: number;
   mode: GameMode;
   flying: boolean;
+  /** Inventory slots as saved; validated stack by stack when restored. */
+  inventory?: unknown;
+  selected?: number;
+  xp?: number;
 }
 
 type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
@@ -153,7 +157,7 @@ const migrate = (data: Record<string, unknown>, migrations: Record<number, Migra
 };
 
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
-const validMode = (v: unknown): GameMode => (v === 'spectate' ? 'spectate' : 'build');
+const validMode = (v: unknown): GameMode => (v === 'spectate' || v === 'build' || v === 'survive' ? v : 'survive');
 
 const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
   const m = migrate(raw, META_MIGRATIONS, 'world metadata');
@@ -295,6 +299,9 @@ export class WorldStorage {
       pitch: num(p.pitch, 0),
       mode: validMode(p.mode),
       flying: p.flying === true,
+      inventory: p.inventory,
+      selected: typeof p.selected === 'number' ? p.selected : 0,
+      xp: typeof p.xp === 'number' ? p.xp : 0,
     };
   }
 

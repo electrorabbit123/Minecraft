@@ -73,7 +73,72 @@ export interface PingMsg {
   time: number;
 }
 
-export type ClientMessage = HelloMsg | MoveMsg | BreakBlockMsg | PlaceBlockMsg | ViewDistanceMsg | CommandMsg | PingMsg;
+/** Survival digging: the server times the dig from this message to the matching "break". */
+export interface DigMsg {
+  t: 'dig';
+  x: number;
+  y: number;
+  z: number;
+  /** "start" a dig, or "abort" the current one. */
+  action: 'start' | 'abort';
+}
+/** Select a hotbar slot (0..8). */
+export interface SelectMsg {
+  t: 'select';
+  slot: number;
+}
+/** Use (right click) a block that has an interaction: opens its window. */
+export interface UseBlockMsg {
+  t: 'use';
+  x: number;
+  y: number;
+  z: number;
+}
+export interface OpenInventoryMsg {
+  t: 'openInventory';
+}
+export interface CloseWindowMsg {
+  t: 'closeWindow';
+  window: number;
+}
+/** One inventory transaction on an open window (see items/inventory.ts InventoryOp). */
+export interface WindowOpMsg {
+  t: 'windowOp';
+  window: number;
+  op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor';
+  slot: number;
+  button: number;
+  hotbar: number;
+  all: boolean;
+}
+/** Throw the held item (one, or the whole stack). */
+export interface DropHeldMsg {
+  t: 'dropHeld';
+  all: boolean;
+}
+/** Build mode only: put any block or item into a hotbar slot. */
+export interface CreativeSetMsg {
+  t: 'creativeSet';
+  slot: number;
+  item: string;
+}
+
+export type ClientMessage =
+  | HelloMsg
+  | MoveMsg
+  | BreakBlockMsg
+  | PlaceBlockMsg
+  | ViewDistanceMsg
+  | CommandMsg
+  | PingMsg
+  | DigMsg
+  | SelectMsg
+  | UseBlockMsg
+  | OpenInventoryMsg
+  | CloseWindowMsg
+  | WindowOpMsg
+  | DropHeldMsg
+  | CreativeSetMsg;
 
 /* ------------------------------------ server -> client ------------------------------------ */
 
@@ -171,7 +236,72 @@ export interface PongMsg {
   time: number;
 }
 
+export interface WireStack {
+  item: string;
+  count: number;
+  data?: { damage?: number; name?: string };
+}
+/** Full contents of the player's own inventory (41 slots) and the selected hotbar slot. */
+export interface InventoryMsg {
+  t: 'inventory';
+  slots: (WireStack | null)[];
+  selected: number;
+}
+/** A window was opened or its contents changed. */
+export interface WindowMsg {
+  t: 'window';
+  window: number;
+  kind: 'player' | 'workbench' | 'chest' | 'furnace';
+  slots: (WireStack | null)[];
+  cursor: WireStack | null;
+  ranges: Record<string, [number, number]>;
+  /** Machine gauges (0..1), for furnace windows. */
+  progress?: number;
+  burn?: number;
+}
+export interface WindowClosedMsg {
+  t: 'windowClosed';
+  window: number;
+}
+/** Entities that came into view or changed. Positions are authoritative. */
+export interface EntitySpawnMsg {
+  t: 'entitySpawn';
+  id: number;
+  kind: 'item';
+  x: number;
+  y: number;
+  z: number;
+  item: string;
+  count: number;
+}
+/** Batched position updates: flat [id, x, y, z] records. */
+export interface EntityMoveMsg {
+  t: 'entityMove';
+  data: Float64Array;
+}
+export interface EntityRemoveMsg {
+  t: 'entityRemove';
+  ids: number[];
+  /** Entity id of the player who picked them up, if any (for the pickup animation). */
+  collectedBy?: string;
+}
+/** Another player's dig progress on a block (0..9 stages, -1 to clear). */
+export interface DigProgressMsg {
+  t: 'digProgress';
+  x: number;
+  y: number;
+  z: number;
+  stage: number;
+}
+
 export type ServerMessage =
+  | InventoryMsg
+  | WindowMsg
+  | WindowClosedMsg
+  | EntitySpawnMsg
+  | EntityMoveMsg
+  | EntityRemoveMsg
+  | DigProgressMsg
   | WelcomeMsg
   | RejectMsg
   | PositionMsg
@@ -235,6 +365,33 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'ping':
       if (!isNum(raw.time, 0, Number.MAX_SAFE_INTEGER)) return null;
       return { t: 'ping', time: raw.time };
+    case 'dig':
+      if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
+      if (raw.action !== 'start' && raw.action !== 'abort') return null;
+      return { t: 'dig', x: raw.x, y: raw.y, z: raw.z, action: raw.action };
+    case 'select':
+      if (!isInt(raw.slot, 0, 8)) return null;
+      return { t: 'select', slot: raw.slot };
+    case 'use':
+      if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
+      return { t: 'use', x: raw.x, y: raw.y, z: raw.z };
+    case 'openInventory':
+      return { t: 'openInventory' };
+    case 'closeWindow':
+      if (!isInt(raw.window, 0, 1e9)) return null;
+      return { t: 'closeWindow', window: raw.window };
+    case 'windowOp': {
+      const ops = ['click', 'shift', 'swap', 'drop', 'collect', 'dropCursor'];
+      if (!isInt(raw.window, 0, 1e9) || typeof raw.op !== 'string' || !ops.includes(raw.op)) return null;
+      if (!isInt(raw.slot, -1, 255) || !isInt(raw.button, 0, 1) || !isInt(raw.hotbar, 0, 8) || typeof raw.all !== 'boolean') return null;
+      return { t: 'windowOp', window: raw.window, op: raw.op as WindowOpMsg['op'], slot: raw.slot, button: raw.button, hotbar: raw.hotbar, all: raw.all };
+    }
+    case 'dropHeld':
+      if (typeof raw.all !== 'boolean') return null;
+      return { t: 'dropHeld', all: raw.all };
+    case 'creativeSet':
+      if (!isInt(raw.slot, 0, 8) || !isValidId(raw.item)) return null;
+      return { t: 'creativeSet', slot: raw.slot, item: raw.item };
     default:
       return null;
   }

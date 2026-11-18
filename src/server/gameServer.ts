@@ -14,6 +14,12 @@ import { getLogger } from '../core/log.ts';
 import { AABB } from '../core/math.ts';
 import { parseSeed } from '../core/rng.ts';
 import { canSurvive, resolvePlacement } from '../blocks/placement.ts';
+import { addToPlayer } from '../items/inventory.ts';
+import { applyWear, breakTicks, canHarvest, wearFor } from '../items/mining.ts';
+import { Random, streamSeed } from '../core/rng.ts';
+import { BlockEntities } from './blockEntities.ts';
+import { ItemEntities } from './itemEntities.ts';
+import { ItemSystem, PlayerItemState, type ItemPlayer } from './playerItems.ts';
 import { createGenerator, type DimensionDef, type GameContent } from '../content/content.ts';
 import { GENERATION_VERSION } from '../gen/overworld.ts';
 import {
@@ -70,7 +76,7 @@ export const DEFAULT_SERVER_CONFIG: ServerConfig = {
 
 type PlayerPhase = 'handshake' | 'loading' | 'spawning' | 'playing' | 'closed';
 
-export class ServerPlayer {
+export class ServerPlayer implements ItemPlayer {
   id = '';
   name = '';
   phase: PlayerPhase = 'handshake';
@@ -97,9 +103,17 @@ export class ServerPlayer {
   violations = 0;
   lastMoveTick = 0;
   dirty = false;
+  onGround = true;
+  readonly items = new PlayerItemState();
+  /** Survival dig in progress: target block and the tick it started. */
+  dig: { x: number; y: number; z: number; tick: number } | null = null;
 
   constructor(endpoint: Endpoint<ServerMessage, never>) {
     this.endpoint = endpoint;
+  }
+
+  send(msg: ServerMessage): void {
+    this.endpoint.send(msg);
   }
 
   get cx(): number {
@@ -130,6 +144,11 @@ export class GameServer {
   readonly players: ServerPlayer[] = [];
   /** True when the world was found with its session flag still set (previous run did not shut down cleanly). */
   readonly recoveredFromCrash: boolean;
+  readonly itemEntities: ItemEntities;
+  readonly blockEntities: BlockEntities;
+  readonly itemSystem: ItemSystem;
+  /** Gameplay randomness (drops, scatter). Seeded from the world, separate from generation streams. */
+  readonly random: Random;
 
   tickCount = 0;
   private readonly blockUpdates: number[] = [];
@@ -159,6 +178,36 @@ export class GameServer {
     };
     this.streamer.onSaveError = (_e, count) => {
       this.broadcast({ t: 'notice', level: 'error', key: 'notice.save_failed', params: { count } });
+    };
+    this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
+    this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
+    this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
+    this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
+    this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
+    this.blockEntities.onRemoved = (be) => this.itemSystem.onBlockEntityRemoved(this.players, be);
+    const items = this.itemEntities;
+    const bes = this.blockEntities;
+    this.streamer.liveData = {
+      has: (chunk) => bes.has(chunk) || items.snapshotChunk(chunk.cx, chunk.cz).length > 0,
+      snapshot: (chunk) => {
+        bes.snapshot(chunk);
+        chunk.savedEntities = items.snapshotChunk(chunk.cx, chunk.cz);
+      },
+      detach: (chunk) => {
+        bes.detach(chunk);
+        chunk.savedEntities = items.captureChunk(chunk.cx, chunk.cz);
+      },
+      reattach: (chunk) => {
+        bes.restore(chunk);
+        items.restore(chunk.savedEntities);
+        chunk.savedEntities = [];
+      },
+      restore: (chunk) => {
+        bes.restore(chunk);
+        const r = items.restore(chunk.savedEntities);
+        if (r.skipped > 0) log.warn('Skipped saved entities this build does not understand', { cx: chunk.cx, cz: chunk.cz, skipped: r.skipped });
+        chunk.savedEntities = [];
+      },
     };
     this.world.onBlockChange((x, y, z, oldState, newState) => this.handleBlockChange(x, y, z, oldState, newState));
     this.registerCommands();
@@ -280,6 +329,8 @@ export class GameServer {
     player.phase = 'closed';
     const i = this.players.indexOf(player);
     if (i >= 0) this.players.splice(i, 1);
+    // Crafting grids and the cursor go back into the inventory before it is saved.
+    this.itemSystem.closeAll(player);
     if (wasPlaying && !player.isNew) void this.savePlayer(player).catch((e) => log.error('Saving player on disconnect failed', { player: player.id, error: describeError(e) }));
     if (player.id) log.info('Player left', { player: player.id });
   }
@@ -342,6 +393,43 @@ export class GameServer {
       case 'ping':
         player.endpoint.send({ t: 'pong', time: msg.time });
         break;
+      case 'dig':
+        if (player.phase !== 'playing') break;
+        if (msg.action === 'abort') player.dig = null;
+        else if (player.mode === 'survive') player.dig = { x: msg.x, y: msg.y, z: msg.z, tick: this.tickCount };
+        break;
+      case 'select':
+        player.items.selected = msg.slot;
+        player.dig = null;
+        break;
+      case 'use':
+        if (player.phase === 'playing') this.handleUse(player, msg.x, msg.y, msg.z);
+        break;
+      case 'openInventory':
+        if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
+        break;
+      case 'closeWindow':
+        this.itemSystem.close(player, msg.window);
+        break;
+      case 'windowOp':
+        if (player.phase === 'playing' && !this.itemSystem.applyOp(player, msg)) {
+          // Rejected or no-op: the client gets the true contents back on the next flush.
+        }
+        break;
+      case 'dropHeld':
+        if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.dropHeld(player, msg.all);
+        break;
+      case 'creativeSet': {
+        if (player.mode !== 'build') {
+          this.audit(player, 'creative_set', 'creativeSet outside build mode');
+          break;
+        }
+        const def = this.content.items.get(msg.item);
+        if (!def) break;
+        player.items.inventory.slots[msg.slot] = { item: def.id, count: def.maxStack };
+        player.items.inventory.markChanged();
+        break;
+      }
     }
   }
 
@@ -386,7 +474,9 @@ export class GameServer {
           player.yaw = record.yaw;
           player.pitch = record.pitch;
           player.mode = record.mode;
-          player.flying = record.flying;
+          player.flying = record.flying && record.mode !== 'survive';
+          const rejected = this.itemSystem.restore(player.items, record);
+          if (rejected > 0) log.warn('Some saved inventory stacks were invalid and were removed', { player: id, rejected });
           player.isNew = false;
         }
         player.phase = 'spawning';
@@ -509,7 +599,15 @@ export class GameServer {
     player.z = msg.z;
     player.yaw = msg.yaw;
     player.pitch = msg.pitch;
-    player.flying = (msg.flags & MoveFlag.Flying) !== 0;
+    // Flight is a build/spectate ability; a survival client claiming it is corrected.
+    const flying = (msg.flags & MoveFlag.Flying) !== 0;
+    if (flying && player.mode === 'survive') {
+      this.audit(player, 'illegal_flight', 'flying in survival');
+      player.flying = false;
+      return this.correct(player);
+    }
+    player.flying = flying;
+    player.onGround = msg.onGround;
     player.crouching = (msg.flags & MoveFlag.Crouch) !== 0;
     player.lastMoveTick = this.tickCount;
     player.dirty = true;
@@ -533,7 +631,7 @@ export class GameServer {
 
   /** Common checks for any block edit: mode, rate, position validity, chunk state and reach. */
   private canEdit(player: ServerPlayer, x: number, y: number, z: number): boolean {
-    if (player.mode !== 'build') return false;
+    if (player.mode === 'spectate') return false;
     if (player.editTokens < 1) {
       this.audit(player, 'edit_rate', 'block edits faster than allowed');
       return false;
@@ -547,7 +645,8 @@ export class GameServer {
     const nx = Math.max(x, Math.min(player.x, x + 1));
     const ny = Math.max(y, Math.min(eyeY, y + 1));
     const nz = Math.max(z, Math.min(player.z, z + 1));
-    if (Math.hypot(nx - player.x, ny - eyeY, nz - player.z) > p.creativeReach + 1.5) {
+    const reach = player.mode === 'build' ? p.creativeReach : p.reach;
+    if (Math.hypot(nx - player.x, ny - eyeY, nz - player.z) > reach + 1.5) {
       this.audit(player, 'reach', `edit at ${x},${y},${z} from ${player.x.toFixed(1)},${player.y.toFixed(1)},${player.z.toFixed(1)}`);
       return false;
     }
@@ -556,11 +655,51 @@ export class GameServer {
 
   private handleBreak(player: ServerPlayer, x: number, y: number, z: number): void {
     if (!this.canEdit(player, x, y, z)) return this.resync(player, [[x, y, z]]);
-    const blocks = this.content.blocks;
+    const { blocks, items } = this.content;
     const state = this.world.getState(x, y, z);
-    if (state === blocks.airState) return;
+    if (state === blocks.airState || blocks.fluid[state] === 1) return;
+    const held = player.items.held();
+    if (player.mode === 'survive') {
+      // The dig must have started on this block and lasted as long as the mining rules say,
+      // with a margin for network latency. The client's own timing is never trusted.
+      const needed = breakTicks(blocks, items, state, held, { submerged: this.isSubmerged(player), onGround: player.onGround });
+      if (!Number.isFinite(needed)) return this.resync(player, [[x, y, z]]);
+      const dig = player.dig;
+      const elapsed = dig && dig.x === x && dig.y === y && dig.z === z ? this.tickCount - dig.tick : -1;
+      if (needed > 0 && elapsed < Math.floor(needed * 0.7) - 2) {
+        this.audit(player, 'fast_break', `${blocks.stateToString(state)} after ${elapsed} of ${needed} ticks`);
+        return this.resync(player, [[x, y, z]]);
+      }
+      player.dig = null;
+      player.editTokens--;
+      this.setBlock(x, y, z, blocks.airState, player);
+      const def = blocks.defOf(state);
+      for (const drop of this.content.loot.blockDrops(state, { random: this.random, tool: held }, canHarvest(items, def, held))) {
+        this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
+      }
+      const wear = wearFor(items, held, needed === 0 ? 'mine_instant' : 'mine');
+      if (held && wear > 0) this.itemSystem.setHeld(player, applyWear(items, held, wear));
+      return;
+    }
+    // Build mode: instant, no drops, nothing consumed.
     player.editTokens--;
     this.setBlock(x, y, z, blocks.airState, player);
+  }
+
+  private isSubmerged(player: ServerPlayer): boolean {
+    const eye = player.y + this.content.physics.player.eyeHeight;
+    return this.content.blocks.fluid[this.world.getState(Math.floor(player.x), Math.floor(eye), Math.floor(player.z))] === 1;
+  }
+
+  /** Right click on a block: opens its window if it has one. */
+  private handleUse(player: ServerPlayer, x: number, y: number, z: number): void {
+    if (player.mode === 'spectate' || !isBlockPosValid(x, y, z) || !this.world.isLoaded(x, z)) return;
+    const reach = player.mode === 'build' ? this.content.physics.player.creativeReach : this.content.physics.player.reach;
+    if (Math.hypot(x + 0.5 - player.x, y + 0.5 - (player.y + 1.6), z + 0.5 - player.z) > reach + 2) {
+      this.audit(player, 'reach', `use at ${x},${y},${z}`);
+      return;
+    }
+    this.itemSystem.openBlock(player, x, y, z, this.world.getState(x, y, z));
   }
 
   private handlePlace(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'place' }>): void {
@@ -573,14 +712,21 @@ export class GameServer {
       ]);
     };
     if (!this.canEdit(player, msg.x, msg.y, msg.z)) return fail();
-    const def = blocks.defs.get(msg.block);
+    // What is placed is decided by the held item, never by the client's claim.
+    const held = player.items.held();
+    const heldDef = held ? this.content.items.get(held.item) : undefined;
+    if (!held || !heldDef?.block || heldDef.block !== msg.block) {
+      this.audit(player, 'place_mismatch', `placing ${msg.block} while holding ${held?.item ?? 'nothing'}`);
+      return fail();
+    }
+    const def = blocks.defs.get(heldDef.block);
     if (!def || def.modelType === 'none' || def.tags.has('dev')) return fail();
     // The targeted block must be one a ray could hit; "clicking" air or fluid is not a real interaction.
     if (blocks.selectionBoxes(this.world.getState(msg.x, msg.y, msg.z)).length === 0) {
       this.audit(player, 'bad_target', `place against untargetable block at ${msg.x},${msg.y},${msg.z}`);
       return fail();
     }
-    const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def });
+    const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def, yaw: player.yaw });
     if (!result || !this.world.inYRange(result.y)) return fail();
     const targetChunk = this.world.getChunk(blockToChunk(result.x), blockToChunk(result.z));
     if (!targetChunk || targetChunk.status !== ChunkStatus.Ready) return fail();
@@ -597,6 +743,7 @@ export class GameServer {
     }
     player.editTokens--;
     this.setBlock(result.x, result.y, result.z, result.state, player);
+    if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
   /**
@@ -615,6 +762,8 @@ export class GameServer {
   private handleBlockChange(x: number, y: number, z: number, oldState: number, newState: number): void {
     this.light.onBlockChanged(x, y, z, oldState, newState);
     this.blockUpdates.push(x, y, z, newState);
+    // A removed container spills its contents into the world.
+    for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
     const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
     if (chunk && this.currentEditor) chunk.playerModified = true;
     // Blocks that depend on this one are re-checked later in the tick, never recursively.
@@ -630,7 +779,12 @@ export class GameServer {
       const x = this.neighbourQueue.pop()!;
       const state = this.world.getState(x, y, z);
       if (state === blocks.airState) continue;
-      if (!canSurvive(blocks, this.world, x, y, z, state)) this.setBlock(x, y, z, blocks.airState);
+      if (!canSurvive(blocks, this.world, x, y, z, state)) {
+        // Unsupported blocks pop off and drop as if broken by hand.
+        this.setBlock(x, y, z, blocks.airState);
+        const def = blocks.defOf(state);
+        for (const drop of this.content.loot.blockDrops(state, { random: this.random }, canHarvest(this.content.items, def, null))) this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
+      }
     }
     if (this.neighbourQueue.length > 0) log.warn('Neighbour update budget exhausted; remaining work deferred', { remaining: this.neighbourQueue.length / 3 });
   }
@@ -664,6 +818,19 @@ export class GameServer {
     }
 
     this.processNeighbourUpdates();
+    this.blockEntities.tick();
+    const playing = this.players.filter((p) => p.phase === 'playing');
+    this.itemEntities.tick(
+      playing.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, alive: p.mode !== 'spectate' })),
+      (playerId, stack) => {
+        const p = playing.find((q) => q.id === playerId);
+        if (!p) return 0;
+        const left = addToPlayer(this.content.items, p.items.inventory, stack);
+        return stack.count - left;
+      },
+    );
+    this.itemSystem.flush(playing);
+    this.itemSystem.replicate(playing);
     this.flushBlockUpdates();
     this.flushLight();
 
@@ -884,11 +1051,18 @@ export class GameServer {
       help: 'command.mode.help',
       forms: [
         {
-          args: [{ name: 'mode', type: 'enum', values: ['build', 'spectate'] }],
+          args: [{ name: 'mode', type: 'enum', values: ['survive', 'build', 'spectate'] }],
           run: (ctx, a) => {
             ctx.caller.mode = a.mode as GameMode;
             ctx.caller.dirty = true;
+            ctx.caller.dig = null;
             ctx.caller.endpoint.send({ t: 'mode', mode: ctx.caller.mode });
+            // Survival cannot fly; spectators always do. The position message carries the flag.
+            const flying = ctx.caller.mode === 'spectate' ? true : ctx.caller.mode === 'survive' ? false : ctx.caller.flying;
+            if (flying !== ctx.caller.flying) {
+              ctx.caller.flying = flying;
+              this.correct(ctx.caller, 'teleport');
+            }
             ctx.reply({ level: 'info', key: 'command.mode.set', params: { mode: ctx.caller.mode } });
           },
         },
@@ -903,6 +1077,49 @@ export class GameServer {
           args: [],
           run: (ctx) => {
             void this.save(true).then((r) => ctx.reply(r.failed === 0 ? { level: 'info', key: 'command.save.done', params: { chunks: r.saved } } : { level: 'error', key: 'notice.save_failed', params: { count: r.failed } }));
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'give',
+      permission: PermissionLevel.Operator,
+      help: 'command.give.help',
+      forms: [
+        {
+          args: [{ name: 'item', type: 'word' }, { name: 'count', type: 'int', min: 1, max: 6400, optional: true }],
+          run: (ctx, a) => {
+            const id = String(a.item).includes(':') ? String(a.item) : `lw:${String(a.item)}`;
+            const def = this.content.items.get(id);
+            if (!def) return ctx.reply({ level: 'error', key: 'command.give.unknown', params: { item: id } });
+            let left = (a.count as number | undefined) ?? 1;
+            const total = left;
+            while (left > 0) {
+              const n = Math.min(left, def.maxStack);
+              this.itemSystem.give(ctx.caller, { item: def.id, count: n });
+              left -= n;
+            }
+            ctx.reply({ level: 'info', key: 'command.give.done', params: { count: total, item: def.id } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'clear',
+      permission: PermissionLevel.Operator,
+      help: 'command.clear.help',
+      forms: [
+        {
+          args: [],
+          run: (ctx) => {
+            const inv = ctx.caller.items.inventory;
+            let removed = 0;
+            for (let i = 0; i < inv.size; i++) {
+              removed += inv.slots[i]?.count ?? 0;
+              inv.slots[i] = null;
+            }
+            inv.markChanged();
+            ctx.reply({ level: 'info', key: 'command.clear.done', params: { count: removed } });
           },
         },
       ],
@@ -932,6 +1149,7 @@ export class GameServer {
       pitch: player.pitch,
       mode: player.mode,
       flying: player.flying,
+      ...this.itemSystem.serialize(player.items),
     };
   }
 

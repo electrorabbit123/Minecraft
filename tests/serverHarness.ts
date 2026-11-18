@@ -1,5 +1,5 @@
 /** Drives a real GameServer through the wire protocol, with a minimal client that mirrors the world. */
-import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../src/net/protocol.ts';
+import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type WireStack } from '../src/net/protocol.ts';
 import { LoopbackEndpoint, createLoopbackPair } from '../src/net/transport.ts';
 import { InlineChunkSource } from '../src/server/chunkSource.ts';
 import { GameServer, type ServerConfig } from '../src/server/gameServer.ts';
@@ -20,6 +20,15 @@ export class TestClient {
   notices: Extract<ServerMessage, { t: 'notice' }>[] = [];
   corrections = 0;
   seq = 0;
+  inventory: (WireStack | null)[] = [];
+  selected = 0;
+  readonly windows = new Map<number, Extract<ServerMessage, { t: 'window' }>>();
+  readonly entities = new Map<number, { item: string; count: number; x: number; y: number; z: number }>();
+
+  /** Total count of an item in the mirrored inventory. */
+  count(item: string): number {
+    return this.inventory.reduce((n, s) => n + (s && s.item === item ? s.count : 0), 0);
+  }
 
   constructor() {
     const c = content();
@@ -69,6 +78,32 @@ export class TestClient {
       case 'notice':
         this.notices.push(msg);
         break;
+      case 'inventory':
+        this.inventory = msg.slots;
+        this.selected = msg.selected;
+        break;
+      case 'window':
+        this.windows.set(msg.window, msg);
+        break;
+      case 'windowClosed':
+        this.windows.delete(msg.window);
+        break;
+      case 'entitySpawn':
+        this.entities.set(msg.id, { item: msg.item, count: msg.count, x: msg.x, y: msg.y, z: msg.z });
+        break;
+      case 'entityMove':
+        for (let i = 0; i < msg.data.length; i += 4) {
+          const e = this.entities.get(msg.data[i]!);
+          if (e) {
+            e.x = msg.data[i + 1]!;
+            e.y = msg.data[i + 2]!;
+            e.z = msg.data[i + 3]!;
+          }
+        }
+        break;
+      case 'entityRemove':
+        for (const id of msg.ids) this.entities.delete(id);
+        break;
       default:
         break;
     }
@@ -80,6 +115,13 @@ export class TestClient {
 
   hello(name = 'Tester', viewDistance = 2): void {
     this.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: content().fingerprint, name, viewDistance });
+  }
+
+  /** Holds `block` in hotbar slot 0 (build mode) and places it, as the real client does. */
+  place(msg: { x: number; y: number; z: number; face: number; hitY: number; block: string }): void {
+    this.send({ t: 'creativeSet', slot: 0, item: msg.block });
+    this.send({ t: 'select', slot: 0 });
+    this.send({ t: 'place', ...msg });
   }
 
   move(x: number, y: number, z: number, flags = 0): void {
@@ -132,7 +174,7 @@ export const openHarness = async (store: KeyValueStore, worldId: string, config:
   return { server, run, join, until };
 };
 
-export const newWorld = async (store: KeyValueStore, seed = 'harness', name = 'Test World'): Promise<string> => {
-  const meta = await GameServer.createWorld(store, content(), { name, seed, mode: 'build' });
+export const newWorld = async (store: KeyValueStore, seed = 'harness', name = 'Test World', mode: 'build' | 'survive' = 'build'): Promise<string> => {
+  const meta = await GameServer.createWorld(store, content(), { name, seed, mode });
   return meta.id;
 };
