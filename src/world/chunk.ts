@@ -27,6 +27,29 @@ export const ChunkStatus = {
 } as const;
 export type ChunkStatusValue = (typeof ChunkStatus)[keyof typeof ChunkStatus];
 
+/** Serialized block entity: a stable type id plus versioned data owned by that type. */
+export interface BlockEntityRecord {
+  type: string;
+  version: number;
+  data: Record<string, unknown>;
+}
+
+/** Serialized entity: a stable type id plus versioned component data. */
+export interface EntityRecord {
+  type: string;
+  version: number;
+  x: number;
+  y: number;
+  z: number;
+  data: Record<string, unknown>;
+}
+
+/** Index of a block inside a chunk column, for block-entity maps. */
+export const localIndex = (lx: number, y: number, lz: number, minY: number): number => ((y - minY) << 8) | (lz << 4) | lx;
+export const localIndexX = (i: number): number => i & 15;
+export const localIndexZ = (i: number): number => (i >> 4) & 15;
+export const localIndexY = (i: number, minY: number): number => (i >> 8) + minY;
+
 export class Section {
   blocks: PalettedStorage;
   /** Number of cells that are not air; lets meshing and lighting skip empty sections. */
@@ -98,6 +121,14 @@ export class Chunk {
   dirtySections = 0;
   /** Server tick of the last time a player was near; drives unloading order. */
   lastUsedTick = 0;
+  /**
+   * Persistent data beyond blocks: block entities (chest contents, furnace state) keyed by
+   * `localIndex`, and serialized entities (dropped items) that were in this chunk when it was
+   * saved. Owned by the server; the client never receives it.
+   */
+  blockEntities = new Map<number, BlockEntityRecord>();
+  /** Entity records waiting to be restored by the server after loading, or captured for saving. */
+  savedEntities: EntityRecord[] = [];
 
   constructor(cx: number, cz: number, minY: number, sectionCount: number, airState = 0) {
     this.cx = cx;

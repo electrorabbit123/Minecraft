@@ -22,7 +22,14 @@ import type { BlockRegistry } from '../blocks/registry.ts';
 import { Chunk, ChunkStatus, type ChunkStatusValue } from './chunk.ts';
 import { PalettedStorage } from './palette.ts';
 
-export const CHUNK_CODEC_VERSION = 1;
+/**
+ * Version history:
+ *   1  blocks, biomes, light
+ *   2  + extras section (block entities and entities, JSON) after the sections; save mode only
+ * Version 1 data still decodes (it simply has no extras).
+ */
+export const CHUNK_CODEC_VERSION = 2;
+const MAX_EXTRA_BYTES = 4 * 1024 * 1024;
 const FLAG_STRINGS = 1;
 const FLAG_LIGHT = 2;
 const MAX_SECTIONS = 64;
@@ -74,6 +81,11 @@ export const encodeChunk = (chunk: Chunk, blocks: BlockRegistry, biomes: BiomeId
       else w.u8(0).u8(section.uniformLight);
     }
   }
+  // Extras are server-only data; the network form never carries them.
+  if (strings && (chunk.blockEntities.size > 0 || chunk.savedEntities.length > 0)) {
+    const extra = new TextEncoder().encode(JSON.stringify({ be: [...chunk.blockEntities.entries()], en: chunk.savedEntities }));
+    w.varint(extra.length).bytes(extra);
+  } else w.varint(0);
   return w.finish();
 };
 
@@ -106,7 +118,7 @@ const fail = (message: string, context?: Record<string, unknown>): never => {
 export const decodeChunk = (data: Uint8Array, blocks: BlockRegistry, biomes: BiomeIdMap, options: DecodeOptions = {}): DecodedChunk => {
   const r = new ByteReader(data, 'chunk');
   const version = r.u8();
-  if (version !== CHUNK_CODEC_VERSION) fail(`Unsupported chunk codec version ${version}`, { version });
+  if (version < 1 || version > CHUNK_CODEC_VERSION) fail(`Unsupported chunk codec version ${version}`, { version });
   const cx = r.i32();
   const cz = r.i32();
   if (!isChunkInRange(cx, cz)) fail('Chunk coordinates out of range', { cx, cz });
@@ -168,6 +180,34 @@ export const decodeChunk = (data: Uint8Array, blocks: BlockRegistry, biomes: Bio
       if (kind === 0) section.uniformLight = r.u8();
       else if (kind === 1) section.light = r.bytes(SECTION_VOLUME).slice();
       else fail('Invalid light encoding', { kind });
+    }
+  }
+  if (version >= 2) {
+    const len = r.boundedVarint(MAX_EXTRA_BYTES, 'extras length');
+    if (len > 0) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(r.bytes(len)));
+      } catch {
+        fail('Chunk extras are not valid JSON');
+      }
+      const p = parsed as { be?: unknown; en?: unknown };
+      if (Array.isArray(p.be)) {
+        for (const entry of p.be) {
+          if (!Array.isArray(entry) || typeof entry[0] !== 'number' || !Number.isInteger(entry[0]) || entry[0] < 0 || entry[0] >= sectionCount * 4096) continue;
+          const rec = entry[1] as Record<string, unknown>;
+          if (rec && typeof rec.type === 'string' && typeof rec.data === 'object' && rec.data !== null) {
+            chunk.blockEntities.set(entry[0], { type: rec.type, version: typeof rec.version === 'number' ? rec.version : 1, data: rec.data as Record<string, unknown> });
+          }
+        }
+      }
+      if (Array.isArray(p.en)) {
+        for (const e of p.en as Record<string, unknown>[]) {
+          if (e && typeof e.type === 'string' && [e.x, e.y, e.z].every((v) => typeof v === 'number' && Number.isFinite(v)) && typeof e.data === 'object' && e.data !== null) {
+            chunk.savedEntities.push({ type: e.type, version: typeof e.version === 'number' ? e.version : 1, x: e.x as number, y: e.y as number, z: e.z as number, data: e.data as Record<string, unknown> });
+          }
+        }
+      }
     }
   }
   if (r.remaining !== 0) fail('Trailing bytes after chunk', { remaining: r.remaining });

@@ -16,6 +16,34 @@ const encode = (chunk: Chunk): Uint8Array => {
   return encodeChunk(chunk, c.blocks, c.biomes, 'save', false);
 };
 
+/**
+ * Canonical terrain fingerprint: every cell's stable state name (run-length encoded) plus every
+ * column's biome id. Independent of the chunk file format, so format changes never move it;
+ * only real terrain changes do.
+ */
+const canonical = (chunk: Chunk): Uint8Array => {
+  const c = content();
+  const parts: string[] = [];
+  let last = '';
+  let run = 0;
+  for (let y = chunk.minY; y <= chunk.maxY; y++) {
+    for (let lz = 0; lz < 16; lz++) {
+      for (let lx = 0; lx < 16; lx++) {
+        const s = c.blocks.stateToString(chunk.getState(lx, y, lz));
+        if (s === last) run++;
+        else {
+          if (run) parts.push(`${last}*${run}`);
+          last = s;
+          run = 1;
+        }
+      }
+    }
+  }
+  parts.push(`${last}*${run}`);
+  for (let i = 0; i < 256; i++) parts.push(c.biomes.idOf(chunk.biomes[i]!));
+  return new TextEncoder().encode(parts.join(';'));
+};
+
 test('generation: same seed gives identical chunks, different seeds differ', () => {
   const a = encode(gen('1234').generateChunk(3, -2));
   const b = encode(gen('1234').generateChunk(3, -2));
@@ -38,8 +66,8 @@ test('generation: a chunk does not depend on what was generated before it', () =
 test('generation: output matches the committed fixtures for this generation version', () => {
   const cases: [string, number, number][] = [['loam', 0, 0], ['loam', -7, 12], ['loam', 40, -33], ['8675309', 2, 2], ['8675309', -20, -20]];
   const actual: Record<string, string> = {};
-  for (const [seed, cx, cz] of cases) actual[`${seed}@${cx},${cz}`] = hashBytes(encode(gen(seed).generateChunk(cx, cz)));
-  const record = { generationVersion: GENERATION_VERSION, hashes: actual };
+  for (const [seed, cx, cz] of cases) actual[`${seed}@${cx},${cz}`] = hashBytes(canonical(gen(seed).generateChunk(cx, cz)));
+  const record = { generationVersion: GENERATION_VERSION, format: 'canonical-v1', hashes: actual };
   if (process.env.UPDATE_FIXTURES === '1' || !existsSync(FIXTURE)) {
     writeFileSync(FIXTURE, `${JSON.stringify(record, null, 2)}\n`);
     return;
