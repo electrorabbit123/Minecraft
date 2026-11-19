@@ -94,6 +94,10 @@ export interface UseBlockMsg {
   y: number;
   z: number;
 }
+/** Use (right click) the held item on its own, e.g. putting on held armor. */
+export interface UseItemMsg {
+  t: 'useItem';
+}
 export interface OpenInventoryMsg {
   t: 'openInventory';
 }
@@ -109,6 +113,13 @@ export interface WindowOpMsg {
   slot: number;
   button: number;
   hotbar: number;
+  all: boolean;
+}
+/** Recipe book: fill the open window's grid with a recipe's ingredients (`all` = as many as possible). */
+export interface FillRecipeMsg {
+  t: 'fillRecipe';
+  window: number;
+  recipe: string;
   all: boolean;
 }
 /** Throw the held item (one, or the whole stack). */
@@ -134,6 +145,8 @@ export type ClientMessage =
   | DigMsg
   | SelectMsg
   | UseBlockMsg
+  | UseItemMsg
+  | FillRecipeMsg
   | OpenInventoryMsg
   | CloseWindowMsg
   | WindowOpMsg
@@ -377,6 +390,8 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       return { t: 'use', x: raw.x, y: raw.y, z: raw.z };
     case 'openInventory':
       return { t: 'openInventory' };
+    case 'useItem':
+      return { t: 'useItem' };
     case 'closeWindow':
       if (!isInt(raw.window, 0, 1e9)) return null;
       return { t: 'closeWindow', window: raw.window };
@@ -386,6 +401,9 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (!isInt(raw.slot, -1, 255) || !isInt(raw.button, 0, 1) || !isInt(raw.hotbar, 0, 8) || typeof raw.all !== 'boolean') return null;
       return { t: 'windowOp', window: raw.window, op: raw.op as WindowOpMsg['op'], slot: raw.slot, button: raw.button, hotbar: raw.hotbar, all: raw.all };
     }
+    case 'fillRecipe':
+      if (!isInt(raw.window, 0, 1e9) || !isValidId(raw.recipe) || typeof raw.all !== 'boolean') return null;
+      return { t: 'fillRecipe', window: raw.window, recipe: raw.recipe, all: raw.all };
     case 'dropHeld':
       if (typeof raw.all !== 'boolean') return null;
       return { t: 'dropHeld', all: raw.all };

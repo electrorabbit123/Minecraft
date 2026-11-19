@@ -452,7 +452,17 @@ export class ClientGame {
     const usePressed = input.consumePress('use', now);
     const pickPressed = input.consumePress('pick_block', now);
     const hit = this.target;
-    if (!hit || this.mode === 'spectate') return;
+    if (this.mode === 'spectate') return;
+    // Using a held piece of armor puts it on (swapping with whatever was worn), unless the target
+    // is a block with its own window.
+    if (usePressed && items.get(this.heldStack()?.item ?? '')?.armor) {
+      const targetDef = hit ? blocks.defOf(hit.state) : null;
+      if (!targetDef || !(targetDef.interaction || targetDef.blockEntity) || input.isDown('crouch')) {
+        this.endpoint?.send({ t: 'useItem' });
+        return;
+      }
+    }
+    if (!hit) return;
 
     if (pickPressed) {
       const def = blocks.defOf(hit.state);
@@ -571,6 +581,12 @@ export class ClientGame {
   }
 
   /** Sends one inventory operation for the open window; the server answers with the new contents. */
+  /** Recipe book: asks the server to fill the open window's grid with a recipe. */
+  fillRecipe(recipe: string, all: boolean): void {
+    if (!this.window) return;
+    this.endpoint?.send({ t: 'fillRecipe', window: this.window.window, recipe, all });
+  }
+
   windowOp(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor', slot: number, button = 0, hotbar = 0, all = false): void {
     if (!this.window) return;
     this.endpoint?.send({ t: 'windowOp', window: this.window.window, op, slot, button, hotbar, all });

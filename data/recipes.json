@@ -955,5 +955,243 @@
    "count": 1
   },
   "category": "building"
+ },
+ {
+  "id": "lw:copper_helm",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:copper_ingot"
+  },
+  "result": {
+   "item": "lw:copper_helm",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:copper_cuirass",
+  "type": "shaped",
+  "pattern": [
+   "M M",
+   "MMM",
+   "MMM"
+  ],
+  "key": {
+   "M": "lw:copper_ingot"
+  },
+  "result": {
+   "item": "lw:copper_cuirass",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:copper_greaves",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   "M M",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:copper_ingot"
+  },
+  "result": {
+   "item": "lw:copper_greaves",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:copper_boots",
+  "type": "shaped",
+  "pattern": [
+   "M M",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:copper_ingot"
+  },
+  "result": {
+   "item": "lw:copper_boots",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:iron_helm",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:iron_helm",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:iron_cuirass",
+  "type": "shaped",
+  "pattern": [
+   "M M",
+   "MMM",
+   "MMM"
+  ],
+  "key": {
+   "M": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:iron_cuirass",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:iron_greaves",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   "M M",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:iron_greaves",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:iron_boots",
+  "type": "shaped",
+  "pattern": [
+   "M M",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:iron_boots",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:azurite_helm",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:azurite"
+  },
+  "result": {
+   "item": "lw:azurite_helm",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:azurite_cuirass",
+  "type": "shaped",
+  "pattern": [
+   "M M",
+   "MMM",
+   "MMM"
+  ],
+  "key": {
+   "M": "lw:azurite"
+  },
+  "result": {
+   "item": "lw:azurite_cuirass",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:azurite_greaves",
+  "type": "shaped",
+  "pattern": [
+   "MMM",
+   "M M",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:azurite"
+  },
+  "result": {
+   "item": "lw:azurite_greaves",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:azurite_boots",
+  "type": "shaped",
+  "pattern": [
+   "M M",
+   "M M"
+  ],
+  "key": {
+   "M": "lw:azurite"
+  },
+  "result": {
+   "item": "lw:azurite_boots",
+   "count": 1
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:glimmer_helm",
+  "type": "upgrade",
+  "base": "lw:azurite_helm",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_helm"
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:glimmer_cuirass",
+  "type": "upgrade",
+  "base": "lw:azurite_cuirass",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_cuirass"
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:glimmer_greaves",
+  "type": "upgrade",
+  "base": "lw:azurite_greaves",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_greaves"
+  },
+  "category": "armor"
+ },
+ {
+  "id": "lw:glimmer_boots",
+  "type": "upgrade",
+  "base": "lw:azurite_boots",
+  "addition": "lw:glimmer_ingot",
+  "result": {
+   "item": "lw:glimmer_boots"
+  },
+  "category": "armor"
  }
 ]

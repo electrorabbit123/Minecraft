@@ -36,6 +36,10 @@ import {
 import type { Endpoint } from '../net/transport.ts';
 import { isSpaceFree } from '../physics/collision.ts';
 import type { GameMode } from '../physics/player.ts';
+
+/** Argument names accepted by /gamemode, mapped to the internal mode ids. */
+const GAMEMODE_ARGS: Record<string, GameMode> = { survival: 'survive', creative: 'build', spectator: 'spectate' };
+const MODE_COMMAND_NAMES: Record<GameMode, string> = { survive: 'survival', build: 'creative', spectate: 'spectator' };
 import { ChunkStatus, type Chunk } from '../world/chunk.ts';
 import { encodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
@@ -185,6 +189,11 @@ export class GameServer {
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
+    this.blockEntities.onLitChanged = (be) => {
+      const state = this.world.getState(be.x, be.y, be.z);
+      const lit = this.content.blocks.withProperty(state, 'lit', be.lit ? 'true' : 'false');
+      if (lit !== state) this.setBlock(be.x, be.y, be.z, lit);
+    };
     this.blockEntities.onRemoved = (be) => this.itemSystem.onBlockEntityRemoved(this.players, be);
     const items = this.itemEntities;
     const bes = this.blockEntities;
@@ -406,6 +415,13 @@ export class GameServer {
         break;
       case 'use':
         if (player.phase === 'playing') this.handleUse(player, msg.x, msg.y, msg.z);
+        break;
+      case 'fillRecipe':
+        // A refused fill (e.g. the ingredients were used up a moment ago) is normal play, not abuse.
+        if (player.phase === 'playing') this.itemSystem.fillRecipe(player, msg.window, msg.recipe, msg.all);
+        break;
+      case 'useItem':
+        if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.useHeld(player);
         break;
       case 'openInventory':
         if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
@@ -1055,14 +1071,14 @@ export class GameServer {
       ],
     });
     this.commands.register({
-      name: 'mode',
+      name: 'gamemode',
       permission: PermissionLevel.Operator,
-      help: 'command.mode.help',
+      help: 'command.gamemode.help',
       forms: [
         {
-          args: [{ name: 'mode', type: 'enum', values: ['survive', 'build', 'spectate'] }],
+          args: [{ name: 'mode', type: 'enum', values: Object.keys(GAMEMODE_ARGS) }],
           run: (ctx, a) => {
-            ctx.caller.mode = a.mode as GameMode;
+            ctx.caller.mode = GAMEMODE_ARGS[a.mode as string]!;
             ctx.caller.dirty = true;
             ctx.caller.dig = null;
             ctx.caller.endpoint.send({ t: 'mode', mode: ctx.caller.mode });
@@ -1072,7 +1088,7 @@ export class GameServer {
               ctx.caller.flying = flying;
               this.correct(ctx.caller, 'teleport');
             }
-            ctx.reply({ level: 'info', key: 'command.mode.set', params: { mode: ctx.caller.mode } });
+            ctx.reply({ level: 'info', key: 'command.gamemode.set', params: { mode: MODE_COMMAND_NAMES[ctx.caller.mode] } });
           },
         },
       ],

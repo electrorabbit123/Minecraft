@@ -8,10 +8,11 @@
  */
 import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
 import type { GameContent } from '../content/content.ts';
-import { Container, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
-import { cloneStack, type ItemStack } from '../items/items.ts';
+import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
+import { ARMOR_SLOTS, armorTotals, cloneStack, type ItemStack } from '../items/items.ts';
 import { chestWindow, furnaceWindow, playerWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
 import type { Window } from '../items/inventory.ts';
+import { recipePlan } from '../crafting/recipeFill.ts';
 import type { EntitySpawnMsg, ServerMessage, WindowOpMsg, WireStack } from '../net/protocol.ts';
 import type { BlockEntities, BlockEntity } from './blockEntities.ts';
 import type { ItemEntities } from './itemEntities.ts';
@@ -107,6 +108,29 @@ export class ItemSystem {
     p.items.inventory.markChanged();
   }
 
+  /**
+   * Uses the held item on its own. Armor is put on: it swaps with the piece worn in its slot.
+   * Returns whether anything happened.
+   */
+  useHeld(p: ItemPlayer): boolean {
+    const held = p.items.held();
+    const armor = held ? this.content.items.get(held.item)?.armor : null;
+    if (!held || !armor) return false;
+    const slot = PLAYER_ARMOR_START + ARMOR_SLOTS.indexOf(armor.slot);
+    const inv = p.items.inventory;
+    const worn = inv.slots[slot] ?? null;
+    // Armor never stacks (maxStack 1, enforced by sanitize), so this is a plain swap.
+    inv.slots[slot] = held;
+    inv.slots[p.items.selected] = worn;
+    inv.markChanged();
+    return true;
+  }
+
+  /** Armor points and toughness of what the player is wearing. */
+  armorOf(p: ItemPlayer): { defense: number; toughness: number } {
+    return armorTotals(this.content.items, p.items.inventory.slots.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4));
+  }
+
   /* ------------------------------------------ windows ------------------------------------------ */
 
   private open(p: ItemPlayer, build: (id: number) => { window: Window; layout: WindowLayout }, be: BlockEntity | null, pos: { x: number; y: number; z: number } | null): void {
@@ -160,6 +184,29 @@ export class ItemSystem {
     // Taking furnace output pays out the experience it banked.
     if (open.be?.type === 'furnace' && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);
     return true;
+  }
+
+  /**
+   * Recipe book: fills the window's grid (or furnace input) with a recipe's ingredients from the
+   * player's inventory, returning what was there first. One set, or as many as fit with `all`.
+   * Recipes that cannot be made in this window are refused.
+   */
+  fillRecipe(p: ItemPlayer, windowId: number, recipeId: string, all: boolean): boolean {
+    const open = p.items.windows.get(windowId);
+    const recipe = this.content.recipes.get(recipeId);
+    if (!open || !recipe) return false;
+    const kind = open.layout.kind;
+    if (kind !== 'player' && kind !== 'workbench' && kind !== 'furnace') return false;
+    const plan = recipePlan(recipe, kind);
+    if (!plan) return false;
+    const range = (name: string): number[] => {
+      const r = open.layout.ranges[name];
+      return r ? Array.from({ length: r[1] - r[0] }, (_, i) => r[0] + i) : [];
+    };
+    const targets = kind === 'furnace' ? range('input') : range('grid');
+    const result = open.window.apply({ op: 'fill', targets, sources: [...range('storage'), ...range('hotbar')], plan, all });
+    open.dirty = true;
+    return result.ok;
   }
 
   /** Closes a window: crafting grid contents and the held cursor stack go back to the player. */

@@ -9,15 +9,19 @@
  * Keyboard: arrow keys move between slots, Enter = left click, Space = right click,
  * Shift+Enter = quick move, 1-9 swap with hotbar, Q drop one (Ctrl+Q whole stack).
  */
+import type { RecipeBook } from '../../crafting/recipes.ts';
 import type { ItemRegistry } from '../../items/items.ts';
 import type { WindowMsg, WireStack } from '../../net/protocol.ts';
 import { t } from '../i18n.ts';
 import { el } from './dom.ts';
 import { itemNameKey, renderStack, type BlockIcons } from './hud.ts';
+import { RecipeBookView } from './recipeBook.ts';
 
 export interface InventoryActions {
   op(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor', slot: number, button?: number, hotbar?: number, all?: boolean): void;
   close(): void;
+  /** Recipe book: fill the grid with a recipe (`all` = as many as possible). */
+  fill(recipe: string, all: boolean): void;
 }
 
 /** Visual sections per window kind: [range name, columns, heading key]. */
@@ -41,11 +45,24 @@ export class InventoryView {
   private msg: WindowMsg | null = null;
   private hovered = -1;
   private lastClick = { slot: -1, at: 0 };
+  private readonly book: RecipeBookView;
+  /** Ingredients of a recipe the player is missing, shown faded in the grid; null when none. */
+  private ghost: (string | null)[] | null = null;
 
-  constructor(items: ItemRegistry, icons: BlockIcons, actions: InventoryActions) {
+  constructor(items: ItemRegistry, recipes: RecipeBook, icons: BlockIcons, actions: InventoryActions) {
     this.items = items;
     this.icons = icons;
     this.actions = actions;
+    this.book = new RecipeBookView(items, recipes, icons, {
+      fill: (recipe, all) => this.actions.fill(recipe, all),
+      ghost: (plan) => {
+        this.ghost = plan;
+        this.renderGhost();
+      },
+    });
+    // The book has its own ingredient line; an item tooltip left over from a focused slot would
+    // only cover it.
+    this.book.root.addEventListener('mouseenter', () => this.hover(-1));
     this.cursorEl = el('div', { class: 'cursor-stack', 'aria-hidden': 'true' });
     this.tooltip = el('div', { class: 'item-tooltip', role: 'tooltip', hidden: true });
     this.gauges = el('div', { class: 'gauges', hidden: true });
@@ -62,7 +79,8 @@ export class InventoryView {
   private build(msg: WindowMsg): void {
     this.kind = msg.kind;
     this.slotEls.clear();
-    const panel = el('div', { class: `panel inventory-panel kind-${msg.kind}` }, el('h1', { text: t(`inventory.title.${msg.kind}`) }));
+    this.ghost = null;
+    const panel = el('div', { class: `panel inventory-panel kind-${msg.kind}` }, el('div', { class: 'inv-head' }, el('h1', { text: t(`inventory.title.${msg.kind}`) }), this.book.toggle));
     const top = el('div', { class: 'inv-top' });
     const bottom = el('div', { class: 'inv-bottom' });
     for (const [range, cols, heading] of SECTIONS[msg.kind]) {
@@ -77,7 +95,7 @@ export class InventoryView {
     }
     if (msg.kind === 'furnace') top.append(this.gauges);
     panel.append(top, bottom, el('p', { class: 'hint', text: t('inventory.hint') }));
-    this.root.replaceChildren(panel, this.cursorEl, this.tooltip);
+    this.root.replaceChildren(el('div', { class: 'inv-layout' }, this.book.root, panel), this.cursorEl, this.tooltip);
   }
 
   private makeSlot(index: number, range: string): HTMLButtonElement {
@@ -104,6 +122,8 @@ export class InventoryView {
   }
 
   private onKey(e: KeyboardEvent): void {
+    // Typing in the recipe search box must not trigger slot shortcuts (or close the window on E).
+    if (e.target instanceof HTMLInputElement) return;
     const slot = this.hovered;
     if (/^Digit[1-9]$/.test(e.code) && slot >= 0) {
       this.actions.op('swap', slot, 0, Number(e.code.slice(5)) - 1);
@@ -170,8 +190,13 @@ export class InventoryView {
     if (def?.tool) {
       lines.push(el('span', { text: t('tooltip.mining_tier', { tier: t(`tier.${def.tool.tier}`) }) }));
       lines.push(el('span', { text: t('tooltip.damage', { damage: def.tool.damage }) }));
-      lines.push(el('span', { text: t('tooltip.durability', { left: def.tool.durability - (stack.data?.damage ?? 0), max: def.tool.durability }) }));
     }
+    if (def?.armor) {
+      lines.push(el('span', { text: t(`tooltip.armor_slot.${def.armor.slot}`) }));
+      lines.push(el('span', { text: t('tooltip.armor', { defense: def.armor.defense }) }));
+      if (def.armor.toughness > 0) lines.push(el('span', { text: t('tooltip.toughness', { toughness: def.armor.toughness }) }));
+    }
+    if (def && def.durability > 0) lines.push(el('span', { text: t('tooltip.durability', { left: def.durability - (stack.data?.damage ?? 0), max: def.durability }) }));
     if (def && def.fuel > 0) lines.push(el('span', { text: t('tooltip.fuel', { seconds: Math.round(def.fuel / 20) }) }));
     this.tooltip.replaceChildren(...lines);
     this.tooltip.hidden = false;
@@ -189,6 +214,8 @@ export class InventoryView {
     }
     renderStack(this.cursorEl, msg.cursor, this.icons, this.items);
     this.cursorEl.hidden = !msg.cursor;
+    this.book.update(msg);
+    this.renderGhost();
     if (msg.kind === 'furnace') {
       this.gauges.hidden = false;
       const pct = (v: number | undefined): string => `${Math.round((v ?? 0) * 100)}%`;
@@ -199,6 +226,24 @@ export class InventoryView {
       );
     }
     this.renderTooltip();
+  }
+
+  /** Faded icons of the missing recipe in the empty grid slots; cleared once the grid is filled. */
+  private renderGhost(): void {
+    const msg = this.msg;
+    const r = msg ? msg.ranges[msg.kind === 'furnace' ? 'input' : 'grid'] : undefined;
+    if (!msg || !r) return;
+    const plan = this.ghost;
+    for (let i = r[0]; i < r[1]; i++) {
+      const b = this.slotEls.get(i);
+      if (!b) continue;
+      b.querySelector('.ghost')?.remove();
+      const ing = plan?.[i - r[0]];
+      if (!ing || msg.slots[i]) continue;
+      const item = ing.startsWith('#') ? this.items.withTag(ing.slice(1))[0] : ing;
+      const url = item ? this.icons.url(item) : '';
+      if (url) b.append(el('img', { class: 'ghost', src: url, alt: '', draggable: false }));
+    }
   }
 
   focus(): void {

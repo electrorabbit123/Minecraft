@@ -72,7 +72,7 @@ const walk = (dir: string): void => {
 };
 // Player-visible strings live in the client; error codes elsewhere look similar but are not keys.
 walk(`${root}src/client`);
-const KEY = /['"`]((?:ui|title|worlds|create|mode|pause|credits|loading|error|command|palette|settings|action|input|hud|direction|notice)\.[a-z0-9_.]+)['"`]/g;
+const KEY = /['"`]((?:ui|title|worlds|create|mode|pause|credits|loading|error|command|palette|settings|action|input|hud|direction|notice|inventory|tooltip|recipebook|tag|tier)\.[a-z0-9_.]+)['"`]/g;
 const dynamicPrefixes = new Set<string>();
 for (const file of sourceFiles) {
   const text = readFileSync(file, 'utf8');
@@ -81,7 +81,7 @@ for (const file of sourceFiles) {
     if (m[1]!.endsWith('.')) dynamicPrefixes.add(m[1]!);
     else required.add(m[1]!);
   }
-  for (const m of text.matchAll(/[`'"]((?:[a-z]+\.)+)\$\{/g)) dynamicPrefixes.add(m[1]!);
+  for (const m of text.matchAll(/[`'"]((?:[a-z_]+\.)+)\$\{/g)) dynamicPrefixes.add(m[1]!);
 }
 for (const key of [...required].sort()) if (!(key in messages)) errors.push(`localization key "${key}" is used but missing from data/lang/en.json`);
 for (const key of Object.keys(messages)) {

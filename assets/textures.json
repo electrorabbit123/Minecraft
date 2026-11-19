@@ -1252,5 +1252,194 @@
   ],
   "seed": 300,
   "scale": 9
+ },
+ "furnace_front_lit": {
+  "gen": "framed",
+  "base": "cobble",
+  "colors": [
+   "#3a3b40",
+   "#2a1206",
+   "#ffb23a",
+   "#ff7a14",
+   "#fff1a8"
+  ],
+  "seed": 107,
+  "feature": "mouth_lit"
+ },
+ "item_copper_helm": {
+  "gen": "armor",
+  "colors": [
+   "#7a3c1c",
+   "#a85a2c",
+   "#c97240",
+   "#e89a5c"
+  ],
+  "seed": 300,
+  "feature": "head"
+ },
+ "item_copper_cuirass": {
+  "gen": "armor",
+  "colors": [
+   "#7a3c1c",
+   "#a85a2c",
+   "#c97240",
+   "#e89a5c"
+  ],
+  "seed": 301,
+  "feature": "chest"
+ },
+ "item_copper_greaves": {
+  "gen": "armor",
+  "colors": [
+   "#7a3c1c",
+   "#a85a2c",
+   "#c97240",
+   "#e89a5c"
+  ],
+  "seed": 302,
+  "feature": "legs"
+ },
+ "item_copper_boots": {
+  "gen": "armor",
+  "colors": [
+   "#7a3c1c",
+   "#a85a2c",
+   "#c97240",
+   "#e89a5c"
+  ],
+  "seed": 303,
+  "feature": "feet"
+ },
+ "item_iron_helm": {
+  "gen": "armor",
+  "colors": [
+   "#6f6a66",
+   "#9c9690",
+   "#c9c3bc",
+   "#ece8e2"
+  ],
+  "seed": 300,
+  "feature": "head"
+ },
+ "item_iron_cuirass": {
+  "gen": "armor",
+  "colors": [
+   "#6f6a66",
+   "#9c9690",
+   "#c9c3bc",
+   "#ece8e2"
+  ],
+  "seed": 301,
+  "feature": "chest"
+ },
+ "item_iron_greaves": {
+  "gen": "armor",
+  "colors": [
+   "#6f6a66",
+   "#9c9690",
+   "#c9c3bc",
+   "#ece8e2"
+  ],
+  "seed": 302,
+  "feature": "legs"
+ },
+ "item_iron_boots": {
+  "gen": "armor",
+  "colors": [
+   "#6f6a66",
+   "#9c9690",
+   "#c9c3bc",
+   "#ece8e2"
+  ],
+  "seed": 303,
+  "feature": "feet"
+ },
+ "item_azurite_helm": {
+  "gen": "armor",
+  "colors": [
+   "#12307a",
+   "#1f4fc0",
+   "#3a72e8",
+   "#8fb8ff"
+  ],
+  "seed": 300,
+  "feature": "head"
+ },
+ "item_azurite_cuirass": {
+  "gen": "armor",
+  "colors": [
+   "#12307a",
+   "#1f4fc0",
+   "#3a72e8",
+   "#8fb8ff"
+  ],
+  "seed": 301,
+  "feature": "chest"
+ },
+ "item_azurite_greaves": {
+  "gen": "armor",
+  "colors": [
+   "#12307a",
+   "#1f4fc0",
+   "#3a72e8",
+   "#8fb8ff"
+  ],
+  "seed": 302,
+  "feature": "legs"
+ },
+ "item_azurite_boots": {
+  "gen": "armor",
+  "colors": [
+   "#12307a",
+   "#1f4fc0",
+   "#3a72e8",
+   "#8fb8ff"
+  ],
+  "seed": 303,
+  "feature": "feet"
+ },
+ "item_glimmer_helm": {
+  "gen": "armor",
+  "colors": [
+   "#1d6e66",
+   "#2fbfa8",
+   "#6fe8d0",
+   "#d8fff4"
+  ],
+  "seed": 300,
+  "feature": "head"
+ },
+ "item_glimmer_cuirass": {
+  "gen": "armor",
+  "colors": [
+   "#1d6e66",
+   "#2fbfa8",
+   "#6fe8d0",
+   "#d8fff4"
+  ],
+  "seed": 301,
+  "feature": "chest"
+ },
+ "item_glimmer_greaves": {
+  "gen": "armor",
+  "colors": [
+   "#1d6e66",
+   "#2fbfa8",
+   "#6fe8d0",
+   "#d8fff4"
+  ],
+  "seed": 302,
+  "feature": "legs"
+ },
+ "item_glimmer_boots": {
+  "gen": "armor",
+  "colors": [
+   "#1d6e66",
+   "#2fbfa8",
+   "#6fe8d0",
+   "#d8fff4"
+  ],
+  "seed": 303,
+  "feature": "feet"
  }
 }

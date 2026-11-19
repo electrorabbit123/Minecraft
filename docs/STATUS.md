@@ -35,13 +35,23 @@ Known limitations
 - Stairs, fences, doors and other shaped blocks are M5.
 
 ## M2 Items, inventory, crafting: done except where noted
-- Items: 95 (block items generated from blocks, plus materials and 26 tools in 5 tiers), tags,
+- Items: 111 (block items generated from blocks, plus materials, 26 tools in 5 tiers and 16
+  armor pieces in 4 materials), tags,
   per-stack durability and names, validated sanitising of every stack from saves or the network.
 - Inventory: player inventory (hotbar, storage, armor, off-hand), transactional window ops with
   item-conservation checks (fuzz-tested), click/split/merge/swap/shift/double-click/drop.
 - Crafting: shaped (offset and mirrored), shapeless, tags, processing (smelting/smoking/blasting),
   cutting, upgrade (keeps name and wear); startup validation including duplication-loop detection;
-  ingredient/output index for search; 2x2 inventory grid and 3x3 workbench.
+  ingredient/output index for search; 2x2 inventory grid and 3x3 workbench; upgrades (e.g.
+  azurite to glimmer gear) work on the workbench grid.
+- Recipe book: panel beside the inventory, workbench and furnace with search, categories and a
+  "can make now" filter; clicking fills the grid from the inventory on the server (shift: as many
+  as possible), missing ingredients show as ghosts in the grid.
+- Armor: helm, cuirass, greaves and boots in copper, iron, azurite and glimmer, with defense,
+  toughness and durability; worn by shift-click, dragging into the armor slots, or right-clicking
+  with it in hand; armor bar on the HUD. The damage formula (damageAfterArmor) is in place and
+  tested; damage itself arrives with M3.
+- Furnaces turn to a lit state while burning: fire in the front texture and light level 13.
 - Mining: one rule set for break time, harvest tier, tool effectiveness, wear; timed survival
   digging validated by the server; crack overlay on the client.
 - Loot tables: pools, weights, alternatives, conditions, functions, simulator; every block covered.
@@ -49,17 +59,19 @@ Known limitations
   restored exactly once, replicated to clients that can see them, rendered as spinning cubes or sprites.
 - Containers: chests and furnaces as block entities, spill on break, persistence (chunk format v2
   with migration from v1), furnace ticks only while it has work and resumes after a restart.
-- Modes: survival (default), build, spectate; build mode uses the same inventory with a free
-  block list. Commands /give and /clear.
+- Modes: survival (default), creative, spectator; creative uses the same inventory with a free
+  block list. Commands /give, /clear and /gamemode survival|creative|spectator.
 - Verified by `npm run e2e:survival` (UI-driven: dig, pick up, craft in inventory and workbench,
-  place and open a workbench, keyboard navigation) and `tests/survival.test.ts`.
+  place and open a workbench, keyboard navigation, recipe book, armor, lit furnace) and
+  `tests/survival.test.ts`.
 
 Known limitations
-- Furnaces do not yet show a lit front while burning.
-- No recipe book screen yet (the index and search exist; the UI is M9 together with unlocks).
+- Every recipe is shown in the recipe book from the start; unlocking recipes by discovery comes
+  with progression (M9).
 - Smoker/blast-furnace and cutting-station blocks are defined as machine types and recipes but
   have no blocks yet.
-- Armor items do not exist yet (armor slots work and are tested empty); they arrive with M3.
+- Armor does not reduce damage or wear yet, because nothing deals damage until M3; worn armor is
+  not drawn on a player model (there is no third-person view yet).
 
 ## M3-M12: not started
 See docs/PLAN.md.

@@ -23,12 +23,26 @@ export interface ToolInfo {
   readonly attackSpeed: number;
 }
 
+export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
+export type ArmorSlot = (typeof ARMOR_SLOTS)[number];
+
+export interface ArmorInfo {
+  /** Which body slot it is worn in (0 head .. 3 feet in the player's armor slots). */
+  readonly slot: ArmorSlot;
+  /** Armor points while worn (a full set of the best material totals 20). */
+  readonly defense: number;
+  /** Reduces how much a large hit cuts through armor. */
+  readonly toughness: number;
+  readonly durability: number;
+}
+
 export interface RawItemDef {
   id: string;
   texture?: string;
   maxStack?: number;
   tags?: string[];
   tool?: ToolInfo;
+  armor?: ArmorInfo;
   /** Burn time in ticks when used as furnace fuel. */
   fuel?: number;
 }
@@ -39,6 +53,9 @@ export interface ItemDef {
   readonly maxStack: number;
   readonly tags: ReadonlySet<string>;
   readonly tool: ToolInfo | null;
+  readonly armor: ArmorInfo | null;
+  /** Uses before it breaks (tools and armor); 0 when the item does not wear. */
+  readonly durability: number;
   readonly fuel: number;
   /** Texture for the icon; empty for block items (their icon is drawn from the block). */
   readonly texture: string;
@@ -79,7 +96,7 @@ export class ItemRegistry {
     // One block item per placeable block, carrying the block's tags plus "block".
     for (const b of blocks.defs.values()) {
       if (b.modelType === 'none' || b.modelType === 'fluid' || b.tags.has('dev')) continue;
-      add({ id: b.id, maxStack: 64, tags: new Set(['block', ...b.tags]), tool: null, fuel: b.tags.has('flammable') && b.tags.has('mineable') ? 300 : b.tags.has('sapling') ? 100 : 0, texture: '', block: b.id });
+      add({ id: b.id, maxStack: 64, tags: new Set(['block', ...b.tags]), tool: null, armor: null, durability: 0, fuel: b.tags.has('flammable') && b.tags.has('mineable') ? 300 : b.tags.has('sapling') ? 100 : 0, texture: '', block: b.id });
     }
     for (const r of raw) {
       const where = `item "${r?.id}"`;
@@ -101,8 +118,18 @@ export class ItemRegistry {
         if (!(tl.durability > 0) || !(tl.speed > 0) || !(tl.tier >= 0 && tl.tier <= 4)) report.error(`${where}: tool needs positive durability and speed and a tier of 0..4`);
         if (maxStack !== 1) report.error(`${where}: tools must have maxStack 1`);
       }
+      const tags = new Set(r.tags ?? []);
+      if (r.armor) {
+        const a = r.armor;
+        if (!ARMOR_SLOTS.includes(a.slot)) report.error(`${where}: unknown armor slot "${a.slot}"`);
+        if (!(a.defense >= 0 && a.defense <= 20) || !(a.toughness >= 0 && a.toughness <= 20) || !(Number.isInteger(a.durability) && a.durability > 0)) report.error(`${where}: armor needs defense and toughness of 0..20 and a positive whole durability`);
+        if (maxStack !== 1) report.error(`${where}: armor must have maxStack 1`);
+        if (r.tool) report.error(`${where}: an item cannot be both a tool and armor`);
+        tags.add('armor');
+        tags.add(`armor_${a.slot}`);
+      }
       if (r.fuel !== undefined && !(r.fuel > 0)) report.error(`${where}: fuel must be a positive number of ticks`);
-      add({ id: r.id, maxStack, tags: new Set(r.tags ?? []), tool: r.tool ?? null, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
+      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
     }
     report.throwIfFailed('Item definitions', 'registry');
     reg.defs.freeze();
@@ -147,7 +174,7 @@ export class ItemRegistry {
     const d = r.data as Record<string, unknown> | undefined;
     if (d && typeof d === 'object') {
       const data: StackData = {};
-      if (def.tool && typeof d.damage === 'number' && Number.isInteger(d.damage) && d.damage > 0 && d.damage < def.tool.durability) data.damage = d.damage;
+      if (def.durability > 0 && typeof d.damage === 'number' && Number.isInteger(d.damage) && d.damage > 0 && d.damage < def.durability) data.damage = d.damage;
       if (typeof d.name === 'string') {
         const name = sanitizeName(d.name);
         if (name) data.name = name;
@@ -172,6 +199,32 @@ export const canMerge = (a: ItemStack, b: ItemStack): boolean => {
 };
 
 export const durabilityLeft = (reg: ItemRegistry, s: ItemStack): number | null => {
-  const tool = reg.get(s.item)?.tool;
-  return tool ? tool.durability - (s.data?.damage ?? 0) : null;
+  const max = reg.get(s.item)?.durability ?? 0;
+  return max > 0 ? max - (s.data?.damage ?? 0) : null;
+};
+
+/** Total armor points and toughness of worn armor stacks (any order; non-armor is ignored). */
+export const armorTotals = (reg: ItemRegistry, worn: readonly (ItemStack | null | undefined)[]): { defense: number; toughness: number } => {
+  let defense = 0;
+  let toughness = 0;
+  for (const s of worn) {
+    const a = s ? reg.get(s.item)?.armor : null;
+    if (!a) continue;
+    defense += a.defense;
+    toughness += a.toughness;
+  }
+  return { defense: Math.min(20, defense), toughness };
+};
+
+/**
+ * Damage left after armor. The share blocked is defense / (defense + 8 + hardness), where a hit's
+ * hardness is twice its damage, softened by toughness; so armor matters most against many small
+ * hits, and tough armor holds up better against big ones. At most 80% is ever blocked.
+ * Used by the damage pipeline.
+ */
+export const damageAfterArmor = (damage: number, defense: number, toughness: number): number => {
+  if (damage <= 0) return 0;
+  if (defense <= 0) return damage;
+  const hardness = (damage * 2) / (1 + toughness / 4);
+  return damage * (1 - Math.min(0.8, defense / (defense + 8 + hardness)));
 };

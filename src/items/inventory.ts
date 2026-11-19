@@ -13,6 +13,7 @@
  * The server is the only place ops are applied for real; clients send ops and receive the result.
  */
 import { canMerge, cloneStack, type ItemRegistry, type ItemStack } from './items.ts';
+import { assignIngredients, maxFillTimes } from '../crafting/recipeFill.ts';
 
 export type SlotRole = 'normal' | 'output' | 'armor' | 'fuel' | 'input' | 'offhand';
 /** Armor slots in order: head, chest, legs, feet. */
@@ -126,7 +127,13 @@ export type InventoryOp =
   | { op: 'swap'; slot: number; hotbar: number }
   | { op: 'drop'; slot: number; all: boolean }
   | { op: 'collect'; slot: number }
-  | { op: 'dropCursor'; all: boolean };
+  | { op: 'dropCursor'; all: boolean }
+  /**
+   * Recipe book fill (server-built, never sent raw by clients): empties `targets` into `sources`,
+   * then moves the chosen ingredients from `sources` into `targets`: one set, or as many as
+   * possible with `all`.
+   */
+  | { op: 'fill'; targets: readonly number[]; sources: readonly number[]; plan: readonly (string | null)[]; all: boolean };
 
 export interface OpResult {
   ok: boolean;
@@ -196,6 +203,7 @@ export class Window {
     const n = this.slots.length;
     const validSlot = (s: unknown): s is number => typeof s === 'number' && Number.isInteger(s) && s >= 0 && s < n;
     if ('slot' in op && !validSlot(op.slot)) return fail('bad slot');
+    if (op.op === 'fill' && (!Array.isArray(op.targets) || !Array.isArray(op.sources) || !Array.isArray(op.plan))) return fail('bad fill');
 
     // Draft: every slot value plus the cursor. Output slots are virtual.
     const draft: (ItemStack | null)[] = this.slots.map((_, i) => {
@@ -353,6 +361,39 @@ export class Window {
             cursor = { ...cursor, count: cursor.count + take };
             setD(i, { ...s, count: s.count - take });
           }
+        }
+        break;
+      }
+      case 'fill': {
+        if (op.targets.length !== op.plan.length || !op.targets.every(validSlot) || !op.sources.every(validSlot)) return fail('bad fill');
+        if (op.targets.some((i) => this.slots[i]!.role === 'output' || op.sources.includes(i))) return fail('bad fill');
+        // Put back whatever is in the target slots first.
+        for (const i of op.targets) {
+          const s = getD(i);
+          if (!s) continue;
+          setD(i, null);
+          if (insertInto(this.items, draft, op.sources.filter((k) => this.allows(k, s)), s) > 0) return fail('no room to clear the grid');
+        }
+        const available = op.sources.map((i) => getD(i));
+        const times = op.all ? maxFillTimes(this.items, op.plan, available) : 1;
+        const chosen = assignIngredients(this.items, op.plan, available, times);
+        if (!chosen) return fail('missing ingredients');
+        for (let k = 0; k < op.targets.length; k++) {
+          const want = chosen[k];
+          if (!want) continue;
+          if (!this.allows(op.targets[k]!, want)) return fail('ingredient not allowed there');
+          // Take from storage before the hotbar (sources are given in that order).
+          let need = want.count;
+          for (const i of op.sources) {
+            const s = getD(i);
+            if (need === 0) break;
+            if (!s || !canMerge(s, want)) continue;
+            const n = Math.min(need, s.count);
+            setD(i, { ...s, count: s.count - n });
+            need -= n;
+          }
+          if (need > 0) return fail('missing ingredients');
+          setD(op.targets[k]!, want);
         }
         break;
       }

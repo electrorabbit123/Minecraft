@@ -235,6 +235,18 @@ export class RecipeBook {
         if (assign(0)) return { recipe: r, result: { item: r.result.item, count: r.resultCount }, slots: filled };
       }
     }
+    // Upgrades: the base item and the addition anywhere in a workbench grid, in either order.
+    // The result keeps the base's per-stack data (wear, name).
+    if (filled.length === 2 && size >= 3) {
+      for (const [b, a] of [[filled[0]!, filled[1]!], [filled[1]!, filled[0]!]] as const) {
+        const base = get(b);
+        for (const r of base ? this.using(base.item) : []) {
+          if (r.type !== 'upgrade' || !this.items.matches(cells[a]!, r.addition)) continue;
+          const result = this.upgrade(base, get(a));
+          if (result) return { recipe: r, result, slots: filled };
+        }
+      }
+    }
     return null;
   }
 
@@ -255,10 +267,10 @@ export class RecipeBook {
       const out = cloneStack(base);
       out.item = r.result.item;
       out.count = 1;
-      // Keep the same fraction of durability on the new tool.
-      const oldTool = this.items.get(base.item)?.tool;
-      const newTool = this.items.get(r.result.item)?.tool;
-      if (out.data?.damage && oldTool && newTool) out.data.damage = Math.round((out.data.damage / oldTool.durability) * newTool.durability);
+      // Keep the same fraction of durability on the new item.
+      const oldMax = this.items.get(base.item)?.durability ?? 0;
+      const newMax = this.items.get(r.result.item)?.durability ?? 0;
+      if (out.data?.damage && oldMax > 0 && newMax > 0) out.data.damage = Math.min(newMax - 1, Math.round((out.data.damage / oldMax) * newMax));
       return out;
     }
     return null;

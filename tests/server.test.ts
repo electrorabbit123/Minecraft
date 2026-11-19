@@ -178,7 +178,7 @@ test('server: invalid and hostile requests are refused and the client is resynch
   assert.ok(Math.abs(player.y - (start.y + 0.5)) < 0.01);
 
   // Spectators cannot change the world.
-  client.send({ t: 'command', text: '/mode spectate' });
+  client.send({ t: 'command', text: '/gamemode spectator' });
   await h.run(2);
   assert.equal(player.mode, 'spectate');
   const target = server.world.getState(g.x + 1, g.y, g.z);

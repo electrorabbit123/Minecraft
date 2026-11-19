@@ -6,6 +6,8 @@ import texturesJson from '../../assets/textures.json' with { type: 'json' };
 import { GameError, describeError } from '../core/errors.ts';
 import { consoleSink, getLogger, logHub } from '../core/log.ts';
 import { loadContent, type GameContent } from '../content/content.ts';
+import { PLAYER_ARMOR_START } from '../items/inventory.ts';
+import { armorTotals } from '../items/items.ts';
 import type { GameMode } from '../physics/player.ts';
 import { IdbStore } from '../server/save/idbStore.ts';
 import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
@@ -93,9 +95,10 @@ class App {
     this.input.attach(this.canvas);
     this.input.onPress = (action) => this.onAction(action);
     this.hud = new Hud(this.uiRoot, this.icons, this.content.items);
-    this.inventoryView = new InventoryView(this.content.items, this.icons, {
+    this.inventoryView = new InventoryView(this.content.items, this.content.recipes, this.icons, {
       op: (op, slot, button, hotbar, all) => this.game?.windowOp(op, slot, button, hotbar, all),
       close: () => this.game?.closeWindow(),
+      fill: (recipe, all) => this.game?.fillRecipe(recipe, all),
     });
     this.screens = new Screens(this.uiRoot, this.actions());
     this.screens.onChange = (active) => this.onScreenChange(active);
@@ -362,6 +365,7 @@ class App {
     if (!game?.isReady) return;
     const info = game.debugInfo();
     this.hud.updateHotbar(game.inventory, game.selectedSlot);
+    this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, game.mode === 'survive');
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);
     if (this.screens.active === null && !this.input.enabled) this.onScreenChange(null);

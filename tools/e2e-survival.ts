@@ -5,7 +5,9 @@
  *
  * Digs a block by holding the mouse (checks the crack overlay appears and the drop is collected),
  * opens the inventory with E and crafts planks by clicking slots, crafts and places a workbench,
- * opens it with right click, and checks tooltips and gauges render. Fails on any console error.
+ * opens it with right click, and checks tooltips and gauges render. Then uses the recipe book
+ * (fill, ghost ingredients, search), puts on armor and checks the armor bar, and fills a furnace
+ * from the book and checks its lit front. Fails on any console error.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -141,8 +143,28 @@ try {
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${shots}/04-workbench.png` });
   check(true, 'right clicking the workbench opens a 3x3 crafting window');
+  /* ---- recipe book ---- */
+  step = 'recipe book';
+  const wbRanges = await page.evaluate(`${g}.window.ranges`);
+  await page.click('.book-toggle');
+  await page.waitForSelector('.recipe-book:not([hidden]) .book-entry', { timeout: 15_000 });
+  check(await page.isVisible('.book-entry.ok[data-recipe="lw:stick"]'), 'the recipe book marks sticks as makeable from planks');
+  await page.click('.book-entry[data-recipe="lw:stick"]');
+  await page.waitForFunction(`${g}.window.slots[${wbRanges.output[0]}] && ${g}.window.slots[${wbRanges.output[0]}].item === 'lw:stick'`, undefined, { timeout: 15_000 });
+  check(true, 'clicking a recipe filled the grid from the inventory');
+  // A recipe with missing ingredients shows them faded in the grid instead.
+  await page.fill('.book-search', 'iron pick');
+  await page.waitForSelector('.book-entry.missing[data-recipe="lw:iron_pickaxe"]', { timeout: 15_000 });
+  check((await page.locator('.book-entry').count()) === 1, 'searching narrows the list');
+  await page.click('.book-entry[data-recipe="lw:iron_pickaxe"]');
+  await page.waitForTimeout(200);
+  check((await page.locator('.inv-slot img.ghost').count()) >= 3, 'missing ingredients show as ghosts in the grid');
+  await page.locator('.book-entry[data-recipe="lw:iron_pickaxe"]').hover();
+  await page.screenshot({ path: `${shots}/05-recipe-book.png` });
+  await page.fill('.book-search', '');
   // Keyboard navigation inside the window.
   step = 'keyboard navigation';
+  await page.locator(`.inv-slot[data-slot="${wbRanges.hotbar[0]}"]`).focus();
   await page.keyboard.press('ArrowUp');
   const focused = await page.evaluate(`document.activeElement && document.activeElement.classList.contains('inv-slot')`);
   check(focused === true, 'arrow keys move focus between slots');
@@ -152,8 +174,73 @@ try {
   // HUD hotbar shows stack counts.
   step = 'hud';
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${shots}/05-hud.png` });
+  await page.screenshot({ path: `${shots}/06-hud.png` });
   check(await page.isVisible('.hotbar .count'), 'the hotbar shows stack counts');
+
+  /* ---- armor ---- */
+  step = 'armor';
+  check(!(await page.isVisible('.armor-bar')), 'no armor bar while nothing is worn');
+  await page.evaluate(`${g}.sendCommand('/give iron_cuirass')`);
+  await page.evaluate(`${g}.sendCommand('/give iron_helm')`);
+  await page.waitForFunction(`${g}.inventory.some((s) => s && s.item === 'lw:iron_helm')`, undefined, { timeout: 15_000 });
+  for (const piece of ['lw:iron_cuirass', 'lw:iron_helm']) {
+    const slot = await page.evaluate(`${g}.inventory.findIndex((s) => s && s.item === '${piece}')`);
+    await page.keyboard.press(`Digit${slot + 1}`);
+    await look(0.3, 1.4);
+    await page.waitForTimeout(150);
+    await page.mouse.click(640, 360, { button: 'right' });
+    await page.waitForFunction(`${g}.inventory.slice(36, 40).some((s) => s && s.item === '${piece}')`, undefined, { timeout: 15_000 });
+  }
+  await page.waitForSelector('.armor-bar:not([hidden])', { timeout: 15_000 });
+  check((await page.getAttribute('.armor-bar', 'aria-valuenow')) === '8', 'right clicking armor puts it on; the HUD shows 8 armor');
+
+  /* ---- furnace through the recipe book, then its lit front ---- */
+  step = 'furnace';
+  for (const give of ['/give furnace', '/give raw_iron 3', '/give coal 2']) await page.evaluate(`${g}.sendCommand('${give}')`);
+  await page.waitForFunction(`${g}.inventory.some((s) => s && s.item === 'lw:coal')`, undefined, { timeout: 15_000 });
+  const fSlot = await page.evaluate(`${g}.inventory.findIndex((s) => s && s.item === 'lw:furnace')`);
+  await page.keyboard.press(`Digit${fSlot + 1}`);
+  // Climb onto the workbench so there is open ground below and in front to place on.
+  const wb = await page.evaluate(`(() => { const gm = ${g}, b = gm.body; for (let dy = -3; dy <= 3; dy++) for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) { const x = Math.floor(b.x) + dx, y = Math.floor(b.y) + dy, z = Math.floor(b.z) + dz; if (gm.content.blocks.stateToString(gm.world.getState(x, y, z)) === 'lw:workbench') return { x, y, z }; } return null; })()`);
+  if (!wb) throw new Error('workbench not found near the player');
+  await page.evaluate(`${g}.sendCommand('/tp ${wb.x + 0.5} ${wb.y + 1} ${wb.z + 0.5}')`);
+  await page.waitForFunction(`Math.abs(${g}.body.y - ${wb.y + 1}) < 0.1`, undefined, { timeout: 15_000 });
+  // Far enough out that the front, which turns toward the player, is not pressed against the workbench.
+  await look(1.9, -0.6);
+  await page.waitForFunction(`${g}.target !== null`, undefined, { timeout: 10_000 });
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForFunction(`${g}.target && ${g}.content.blocks.stateToString(${g}.target.state).startsWith('lw:furnace')`, undefined, { timeout: 15_000 });
+  const furnPos = await page.evaluate(`(() => { const t = ${g}.target; return { x: t.x, y: t.y, z: t.z }; })()`);
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForSelector('.inventory-panel.kind-furnace', { timeout: 15_000 });
+  await page.waitForSelector('.book-entry[data-recipe="lw:iron_ingot_from_raw"]', { timeout: 15_000 });
+  await page.click('.book-entry[data-recipe="lw:iron_ingot_from_raw"]', { modifiers: ['Shift'] });
+  await page.waitForFunction(`${g}.window.slots[0] && ${g}.window.slots[0].item === 'lw:raw_iron' && ${g}.window.slots[0].count === 3`, undefined, { timeout: 15_000 });
+  check(true, 'shift-clicking a smelting recipe put all the raw iron in the furnace');
+  await clickSlot(await slotOf('lw:coal', 3), 'left', true);
+  await page.waitForFunction(`${g}.content.blocks.stateToString(${g}.world.getState(${furnPos.x}, ${furnPos.y}, ${furnPos.z})).includes('lit=true')`, undefined, { timeout: 15_000 });
+  check(true, 'the furnace lit up once it had fuel and something to smelt');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(`${g}.window === null`, undefined, { timeout: 15_000 });
+  await page.screenshot({ path: `${shots}/07-armor-bar.png` });
+  // Look at the furnace's front from a few blocks away (as a spectator, so terrain is no obstacle).
+  await page.evaluate(`${g}.sendCommand('/gamemode spectator')`);
+  await page.waitForFunction(`${g}.mode === 'spectate'`, undefined, { timeout: 15_000 });
+  const facing = await page.evaluate(`${g}.content.blocks.getProperty(${g}.world.getState(${furnPos.x}, ${furnPos.y}, ${furnPos.z}), 'facing')`);
+  const [fx, fz] = ({ north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] } as Record<string, [number, number]>)[facing]!;
+  // Stand off to one side of the front (the workbench may be right in front of it) and look at it.
+  const T = { x: furnPos.x + 0.5, y: furnPos.y + 0.5, z: furnPos.z + 0.5 };
+  const feet = { x: T.x + fx * 3 - fz * 1.6, y: T.y - 1.4, z: T.z + fz * 3 + fx * 1.6 };
+  await page.evaluate(`${g}.sendCommand('/tp ${feet.x.toFixed(2)} ${feet.y.toFixed(2)} ${feet.z.toFixed(2)}')`);
+  await page.waitForFunction(`Math.abs(${g}.body.x - ${feet.x.toFixed(2)}) < 0.1`, undefined, { timeout: 15_000 });
+  // The look vector is (sin yaw, -cos yaw) on x/z; positive pitch looks up.
+  const d = { x: T.x - feet.x, y: T.y - (feet.y + 1.6), z: T.z - feet.z };
+  await look(Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+  await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${shots}/08-lit-furnace.png` });
+  await page.evaluate(`${g}.sendCommand('/gamemode survival')`);
+  await page.waitForFunction(`${g}.mode === 'survive'`, undefined, { timeout: 15_000 });
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {
   failures.push(`exception during "${step}": ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);

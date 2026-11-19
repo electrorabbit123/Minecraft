@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { GameError } from '../src/core/errors.ts';
 import { Random } from '../src/core/rng.ts';
 import { RecipeBook, type RawRecipe } from '../src/crafting/recipes.ts';
-import { Container, PLAYER_INVENTORY_SIZE, addToPlayer, createPlayerInventory, type InventoryOp } from '../src/items/inventory.ts';
-import { ItemRegistry, canMerge, type ItemStack } from '../src/items/items.ts';
+import { Container, PLAYER_ARMOR_START, PLAYER_INVENTORY_SIZE, addToPlayer, createPlayerInventory, type InventoryOp } from '../src/items/inventory.ts';
+import { ItemRegistry, armorTotals, canMerge, damageAfterArmor, durabilityLeft, type ItemStack } from '../src/items/items.ts';
 import { applyWear, breakTicks, canHarvest, wearFor } from '../src/items/mining.ts';
 import { chestWindow, furnaceWindow, playerWindow, workbenchWindow } from '../src/items/windows.ts';
 import { LootTables } from '../src/loot/loot.ts';
@@ -406,4 +406,83 @@ test('machines: furnace burns fuel, smelts, stacks output, cools and sleeps', ()
   c4.slots[0] = stack('lw:sand', 1);
   c4.slots[1] = stack('lw:coal', 1);
   assert.equal(stepMachine(items, recipes, MACHINES.blast_furnace!, c4, newMachineState()).active, false);
+});
+
+test('armor: definitions, totals, damage reduction, wear data and crafting', () => {
+  const { items, recipes } = content();
+  const armor = [...items.defs.values()].filter((d) => d.armor);
+  assert.equal(armor.length, 16, 'four pieces in four materials');
+  for (const d of armor) {
+    assert.equal(d.maxStack, 1);
+    assert.ok(d.tags.has('armor') && d.tags.has(`armor_${d.armor!.slot}`));
+    assert.ok(d.durability > 0 && d.durability === d.armor!.durability);
+    assert.ok(recipes.producing(d.id).length > 0, `${d.id} can be made`);
+  }
+  // A full set of the best material is 20 points.
+  const set = (m: string) => ['helm', 'cuirass', 'greaves', 'boots'].map((p) => stack(`lw:${m}_${p}`));
+  assert.equal(armorTotals(items, set('glimmer')).defense, 20);
+  assert.equal(armorTotals(items, set('iron')).defense, 15);
+  assert.equal(armorTotals(items, set('copper')).defense, 7);
+  assert.ok(armorTotals(items, set('glimmer')).toughness > armorTotals(items, set('azurite')).toughness);
+  assert.equal(armorTotals(items, [null, stack('lw:dirt'), undefined]).defense, 0);
+  // Reduction: none without armor, more with more armor, never more than 80%, toughness helps on big hits.
+  assert.equal(damageAfterArmor(6, 0, 0), 6);
+  assert.equal(damageAfterArmor(0, 20, 0), 0);
+  assert.ok(damageAfterArmor(6, 15, 0) < damageAfterArmor(6, 7, 0));
+  assert.ok(damageAfterArmor(1, 20, 8) >= 0.2 - 1e-9);
+  assert.ok(damageAfterArmor(20, 20, 3) < damageAfterArmor(20, 20, 0));
+  assert.ok(damageAfterArmor(20, 20, 0) / 20 > damageAfterArmor(2, 20, 0) / 2, 'big hits cut through more');
+  // Wear data is kept for armor exactly like for tools.
+  const worn = items.sanitize({ item: 'lw:iron_cuirass', count: 1, data: { damage: 10 } })!;
+  assert.equal(durabilityLeft(items, worn), items.get('lw:iron_cuirass')!.durability - 10);
+  assert.equal(items.sanitize({ item: 'lw:iron_cuirass', count: 1, data: { damage: 99999 } })!.data, undefined, 'impossible wear is dropped');
+  assert.equal(items.sanitize({ item: 'lw:iron_helm', count: 5 })!.count, 1);
+
+  // Crafting an iron helm on a workbench, offset and in either column.
+  const grid = new Container(9);
+  const inv = createPlayerInventory();
+  const { window: w, layout } = workbenchWindow(3, items, recipes, inv, grid);
+  const out = layout.ranges.output![0];
+  for (const i of [3, 4, 5, 6, 8]) grid.slots[i] = stack('lw:iron_ingot');
+  assert.deepEqual(w.get(out), stack('lw:iron_helm'));
+  // Upgrades work on the workbench grid in either order, keeping the fraction of wear.
+  grid.slots.fill(null);
+  grid.slots[0] = { item: 'lw:azurite_cuirass', count: 1, data: { damage: 264 } };
+  grid.slots[7] = stack('lw:glimmer_ingot');
+  const up = w.get(out)!;
+  assert.equal(up.item, 'lw:glimmer_cuirass');
+  const ratio = up.data!.damage! / items.get('lw:glimmer_cuirass')!.durability;
+  assert.ok(Math.abs(ratio - 264 / items.get('lw:azurite_cuirass')!.durability) < 0.01);
+  grid.slots.fill(null);
+  grid.slots[2] = stack('lw:glimmer_ingot');
+  grid.slots[5] = stack('lw:azurite_pickaxe');
+  assert.equal(w.get(out)?.item, 'lw:glimmer_pickaxe', 'glimmer tools are now craftable');
+  assert.ok(w.apply({ op: 'click', slot: out, button: 0 }).ok);
+  assert.equal(w.cursor?.item, 'lw:glimmer_pickaxe');
+  assert.ok(grid.slots.every((s) => s === null), 'both inputs consumed');
+  // The 2x2 inventory grid does not upgrade.
+  const g2 = new Container(4);
+  const pw = playerWindow(4, items, recipes, createPlayerInventory(), g2);
+  g2.slots[0] = stack('lw:azurite_pickaxe');
+  g2.slots[1] = stack('lw:glimmer_ingot');
+  assert.equal(pw.window.get(pw.layout.ranges.output![0]), null);
+});
+
+test('armor: shift-click wears it in the right slot; armor slots refuse the wrong piece', () => {
+  const { items, recipes } = content();
+  const inv = createPlayerInventory();
+  const { window: w, layout } = playerWindow(1, items, recipes, inv, new Container(4));
+  const armorSlot = (a: number) => layout.ranges.armor![0] + a;
+  const hot = (i: number) => layout.ranges.hotbar![0] + i;
+  inv.slots[0] = stack('lw:iron_greaves');
+  inv.slots[1] = stack('lw:copper_helm');
+  assert.ok(w.apply({ op: 'shift', slot: hot(0) }).ok);
+  assert.equal(inv.slots[PLAYER_ARMOR_START + 2]?.item, 'lw:iron_greaves', 'greaves go to the legs slot');
+  // Putting a helm in the feet slot is refused and nothing moves.
+  assert.ok(w.apply({ op: 'click', slot: hot(1), button: 0 }).ok);
+  w.apply({ op: 'click', slot: armorSlot(3), button: 0 });
+  assert.equal(inv.slots[PLAYER_ARMOR_START + 3], null);
+  assert.equal(w.cursor?.item, 'lw:copper_helm');
+  assert.ok(w.apply({ op: 'click', slot: armorSlot(0), button: 0 }).ok);
+  assert.equal(inv.slots[PLAYER_ARMOR_START]?.item, 'lw:copper_helm');
 });

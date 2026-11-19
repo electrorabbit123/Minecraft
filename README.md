@@ -17,17 +17,17 @@ npm run serve        # then open http://127.0.0.1:5173/
 ```
 
 Controls (rebindable in Settings > Controls): WASD move, mouse look, Space jump (double-tap to fly),
-Shift crouch / fly down, Ctrl sprint, left click remove, right click place, middle click pick block,
-1-9 / wheel hotbar, E block list, / commands, F3 debug overlay, F1 hide HUD, Esc pause.
+Shift crouch / fly down, Ctrl sprint, left click dig, right click place / use / put on armor, middle click pick block,
+1-9 / wheel hotbar, Q drop, E inventory (with a recipe book) or the creative item list, / commands, F3 debug overlay, F1 hide HUD, Esc pause.
 
 Commands: `/time set noon|midnight|<ticks>`, `/time add|freeze|unfreeze|query`, `/tp x y z` (`~` relative),
-`/mode build|spectate`, `/save`, `/seed`.
+`/gamemode survival|creative|spectator`, `/save`, `/seed`.
 
 ## Develop
 
 ```
 npm run typecheck    # TypeScript, strict
-npm test             # 82 headless unit/integration tests (node:test)
+npm test             # 101 headless unit/integration tests (node:test)
 npm run validate     # content, texture and localization checks (fails CI on errors)
 npm run e2e          # boots the built game in headless Chromium and plays it
 npm run genmap -- --seed loam --slice   # world-generation debug maps in test-output/genmap

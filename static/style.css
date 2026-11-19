@@ -116,7 +116,13 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .slot { position: relative; width: 3rem; height: 3rem; display: grid; place-items: center; border: 2px solid transparent; border-radius: 0.35rem; background: rgba(255, 255, 255, 0.05); flex: 0 1 3rem; min-width: 0; }
 .slot.selected { border-color: #fff; background: rgba(255, 255, 255, 0.2); box-shadow: 0 0 0 2px #000; transform: translateY(-0.2rem); }
 .slot .key { position: absolute; left: 0.2rem; top: 0.05rem; font-size: 0.65rem; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
-.item-name { position: absolute; left: 50%; bottom: 4.6rem; transform: translateX(-50%); padding: 0.15rem 0.6rem; background: rgba(0, 0, 0, 0.55); border-radius: var(--radius); font-size: 0.9rem; opacity: 0; white-space: nowrap; }
+.armor-bar { position: absolute; left: 50%; bottom: 4.1rem; transform: translateX(-50%); width: min(25rem, calc(100% - 1rem)); display: flex; align-items: center; gap: 1px; pointer-events: none; }
+.armor-bar.suppressed { display: none; }
+.armor-bar em { font-style: normal; font-size: 0.75rem; margin-left: 0.3rem; color: #dfe6ee; text-shadow: 0 1px 0 #000; }
+.shield { width: 0.95rem; height: 1.05rem; clip-path: polygon(50% 0, 100% 14%, 92% 62%, 50% 100%, 8% 62%, 0 14%); background: #20262c; box-shadow: inset 0 0 0 2px #0b0e11; }
+.shield.full { background: linear-gradient(135deg, #e8edf2, #9aa6b2 60%, #6d7884); }
+.shield.half { background: linear-gradient(90deg, #c9d1d9 50%, #20262c 50%); }
+.item-name { position: absolute; left: 50%; bottom: 5.6rem; transform: translateX(-50%); padding: 0.15rem 0.6rem; background: rgba(0, 0, 0, 0.55); border-radius: var(--radius); font-size: 0.9rem; opacity: 0; white-space: nowrap; }
 .item-name.fade { animation: namefade 2.2s ease-out; }
 @keyframes namefade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .coords { position: absolute; left: 0.6rem; top: 0.5rem; padding: 0.15rem 0.5rem; background: rgba(0, 0, 0, 0.5); border-radius: var(--radius); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
@@ -137,6 +143,31 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .inventory { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; overflow: auto; }
 .inventory-panel { width: fit-content; max-width: 100%; gap: 0.6rem; }
 .inventory-panel > .hint { max-width: 30rem; font-size: 0.8rem; }
+/* wrap-reverse puts the book under the inventory on narrow screens; its cross axis is flipped, so flex-end aligns the tops. */
+.inv-layout { display: flex; flex-wrap: wrap-reverse; align-items: flex-end; justify-content: center; gap: 0.75rem; max-width: 100%; }
+.inv-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.inv-head h1 { margin: 0; }
+.book-toggle { font: inherit; font-size: 0.85rem; padding: 0.3rem 0.7rem; background: #0f1317; color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.book-toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.book-toggle:hover, .book-toggle:focus-visible { border-color: var(--focus); }
+.recipe-book { width: min(19rem, 100%); max-height: min(34rem, calc(100vh - 2rem)); display: flex; flex-direction: column; gap: 0.45rem; }
+.recipe-book h2 { margin: 0; font-size: 1rem; }
+.book-search { font: inherit; padding: 0.35rem 0.5rem; background: #0f1317; color: var(--text); border: 1px solid var(--line); border-radius: 0.3rem; }
+.book-search:focus-visible { outline: 2px solid var(--focus); }
+.book-only { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.book-tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+.book-tab { font: inherit; font-size: 0.75rem; padding: 0.15rem 0.45rem; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.book-tab.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.book-list { display: grid; grid-template-columns: repeat(auto-fill, 2.6rem); gap: 0.2rem; overflow-y: auto; min-height: 5.5rem; padding: 0.1rem; }
+.book-entry { position: relative; width: 2.6rem; height: 2.6rem; padding: 0; display: grid; place-items: center; background: #0f1317; border: 2px solid #3a4551; border-radius: 0.3rem; cursor: pointer; }
+.book-entry img { width: 72%; height: 72%; image-rendering: pixelated; pointer-events: none; }
+.book-entry.ok { border-color: #5f8f4a; }
+.book-entry.missing { background: repeating-linear-gradient(135deg, #2a1416 0 4px, #1a0f10 4px 8px); border-color: #6b3438; }
+.book-entry.missing img { opacity: 0.55; }
+.book-entry:hover, .book-entry:focus-visible { border-color: var(--focus); background: #26303a; }
+.book-summary, .book-tip, .book-empty { margin: 0; font-size: 0.78rem; color: var(--muted); }
+.inv-slot img.ghost { opacity: 0.35; filter: grayscale(0.6); }
+.inv-slot:has(img.ghost) { border-style: dashed; border-color: #6b3438; }
 .inv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
 .inv-bottom { display: grid; gap: 0.6rem; }
 .inv-section h2 { margin: 0 0 0.25rem; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
@@ -163,3 +194,5 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .slot .count { font-size: 0.7rem; }
 .slot .durability { bottom: 0.25rem; }
 .high-contrast .inv-slot { border-color: #fff; background: #000; }
+.high-contrast .book-entry.ok { border-color: #fff; }
+.high-contrast .book-entry.missing { border-style: dashed; }

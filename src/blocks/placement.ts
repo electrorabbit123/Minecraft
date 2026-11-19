@@ -75,7 +75,7 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
     if (blocks.replaceable[existing] !== 1) return null;
     if (def.modelType === 'pillar') {
       state = blocks.withProperty(state, 'axis', ['x', 'y', 'z'][DIR_AXIS[face]!]!);
-    } else if (def.modelType === 'facing') {
+    } else if (def.modelType === 'facing' || def.modelType === 'machine') {
       // The front faces back toward the player: opposite of the direction they look.
       const look = dirFromYaw(input.yaw ?? 0);
       state = blocks.withProperty(state, 'facing', DIR_NAMES[DIR_OPPOSITE[look]!]!);

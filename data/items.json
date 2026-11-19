@@ -569,5 +569,229 @@
    "damage": 1,
    "attackSpeed": 1.0
   }
+ },
+ {
+  "id": "lw:copper_helm",
+  "texture": "item_copper_helm",
+  "maxStack": 1,
+  "tags": [
+   "tier_copper"
+  ],
+  "armor": {
+   "slot": "head",
+   "defense": 1,
+   "toughness": 0,
+   "durability": 99
+  }
+ },
+ {
+  "id": "lw:copper_cuirass",
+  "texture": "item_copper_cuirass",
+  "maxStack": 1,
+  "tags": [
+   "tier_copper"
+  ],
+  "armor": {
+   "slot": "chest",
+   "defense": 3,
+   "toughness": 0,
+   "durability": 144
+  }
+ },
+ {
+  "id": "lw:copper_greaves",
+  "texture": "item_copper_greaves",
+  "maxStack": 1,
+  "tags": [
+   "tier_copper"
+  ],
+  "armor": {
+   "slot": "legs",
+   "defense": 2,
+   "toughness": 0,
+   "durability": 135
+  }
+ },
+ {
+  "id": "lw:copper_boots",
+  "texture": "item_copper_boots",
+  "maxStack": 1,
+  "tags": [
+   "tier_copper"
+  ],
+  "armor": {
+   "slot": "feet",
+   "defense": 1,
+   "toughness": 0,
+   "durability": 117
+  }
+ },
+ {
+  "id": "lw:iron_helm",
+  "texture": "item_iron_helm",
+  "maxStack": 1,
+  "tags": [
+   "tier_iron"
+  ],
+  "armor": {
+   "slot": "head",
+   "defense": 2,
+   "toughness": 0,
+   "durability": 165
+  }
+ },
+ {
+  "id": "lw:iron_cuirass",
+  "texture": "item_iron_cuirass",
+  "maxStack": 1,
+  "tags": [
+   "tier_iron"
+  ],
+  "armor": {
+   "slot": "chest",
+   "defense": 6,
+   "toughness": 0,
+   "durability": 240
+  }
+ },
+ {
+  "id": "lw:iron_greaves",
+  "texture": "item_iron_greaves",
+  "maxStack": 1,
+  "tags": [
+   "tier_iron"
+  ],
+  "armor": {
+   "slot": "legs",
+   "defense": 5,
+   "toughness": 0,
+   "durability": 225
+  }
+ },
+ {
+  "id": "lw:iron_boots",
+  "texture": "item_iron_boots",
+  "maxStack": 1,
+  "tags": [
+   "tier_iron"
+  ],
+  "armor": {
+   "slot": "feet",
+   "defense": 2,
+   "toughness": 0,
+   "durability": 195
+  }
+ },
+ {
+  "id": "lw:azurite_helm",
+  "texture": "item_azurite_helm",
+  "maxStack": 1,
+  "tags": [
+   "tier_azurite"
+  ],
+  "armor": {
+   "slot": "head",
+   "defense": 3,
+   "toughness": 2,
+   "durability": 363
+  }
+ },
+ {
+  "id": "lw:azurite_cuirass",
+  "texture": "item_azurite_cuirass",
+  "maxStack": 1,
+  "tags": [
+   "tier_azurite"
+  ],
+  "armor": {
+   "slot": "chest",
+   "defense": 8,
+   "toughness": 2,
+   "durability": 528
+  }
+ },
+ {
+  "id": "lw:azurite_greaves",
+  "texture": "item_azurite_greaves",
+  "maxStack": 1,
+  "tags": [
+   "tier_azurite"
+  ],
+  "armor": {
+   "slot": "legs",
+   "defense": 6,
+   "toughness": 2,
+   "durability": 495
+  }
+ },
+ {
+  "id": "lw:azurite_boots",
+  "texture": "item_azurite_boots",
+  "maxStack": 1,
+  "tags": [
+   "tier_azurite"
+  ],
+  "armor": {
+   "slot": "feet",
+   "defense": 3,
+   "toughness": 2,
+   "durability": 429
+  }
+ },
+ {
+  "id": "lw:glimmer_helm",
+  "texture": "item_glimmer_helm",
+  "maxStack": 1,
+  "tags": [
+   "tier_glimmer"
+  ],
+  "armor": {
+   "slot": "head",
+   "defense": 3,
+   "toughness": 3,
+   "durability": 407
+  }
+ },
+ {
+  "id": "lw:glimmer_cuirass",
+  "texture": "item_glimmer_cuirass",
+  "maxStack": 1,
+  "tags": [
+   "tier_glimmer"
+  ],
+  "armor": {
+   "slot": "chest",
+   "defense": 8,
+   "toughness": 3,
+   "durability": 592
+  }
+ },
+ {
+  "id": "lw:glimmer_greaves",
+  "texture": "item_glimmer_greaves",
+  "maxStack": 1,
+  "tags": [
+   "tier_glimmer"
+  ],
+  "armor": {
+   "slot": "legs",
+   "defense": 6,
+   "toughness": 3,
+   "durability": 555
+  }
+ },
+ {
+  "id": "lw:glimmer_boots",
+  "texture": "item_glimmer_boots",
+  "maxStack": 1,
+  "tags": [
+   "tier_glimmer"
+  ],
+  "armor": {
+   "slot": "feet",
+   "defense": 3,
+   "toughness": 3,
+   "durability": 481
+  }
  }
 ]

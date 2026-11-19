@@ -440,6 +440,17 @@ const GENERATORS: Record<string, Generator> = {
         for (let x = 5; x <= 10; x++) t.set(x, 12, x % 2 === 0 ? p[2]! : p[1]!);
         for (let x = 4; x <= 11; x++) t.set(x, 7, p[0]!);
         break;
+      case 'mouth_lit':
+        // The same opening with a fire inside: embers along the bottom, flame tongues above.
+        for (let y = 8; y <= 12; y++) for (let x = 4; x <= 11; x++) t.set(x, y, p[1]!);
+        for (let x = 4; x <= 11; x++) {
+          const h = 1 + ((x * 7 + 3) % 4);
+          for (let k = 0; k < h; k++) t.set(x, 12 - k, k === 0 ? p[4]! : k === h - 1 ? p[3]! : p[2]!);
+        }
+        for (let x = 4; x <= 11; x++) t.set(x, 7, p[0]!);
+        // Warm glow on the frame around the opening.
+        for (let x = 3; x <= 12; x++) t.shade(x, 13, 1.35);
+        break;
       case 'tools':
         // A saw blade and a hammer head hanging on the side.
         for (let x = 3; x <= 7; x++) t.set(x, 5, p[1]!);
@@ -578,6 +589,80 @@ const GENERATORS: Record<string, Generator> = {
         }
         for (const [x, y] of [[9, 10], [10, 11], [11, 12], [6, 10], [5, 11], [4, 12], [10, 12], [5, 12]] as const) t.set(x, y, handleLight);
         break;
+    }
+  },
+
+  /**
+   * Worn armor piece, by `feature` (head, chest, legs, feet). Shaded from the upper left with a
+   * dark outline so each piece reads at icon size. colors: dark -> light (4 tones).
+   */
+  armor: (t, p, r) => {
+    const rows: Record<string, string[]> = {
+      head: [
+        '................',
+        '................',
+        '................',
+        '....########....',
+        '...#ooooooOO#...',
+        '..#oOOOOOOooo#..',
+        '..#oO######oo#..',
+        '..#o#......#o#..',
+        '..#o#......#o#..',
+        '..#o#......#o#..',
+        '..###......###..',
+      ],
+      chest: [
+        '................',
+        '..###......###..',
+        '.#oO#......#oo#.',
+        '.#oOO######ooo#.',
+        '.#oOOOOooooooo#.',
+        '.##oOOooooooo##.',
+        '..#oOooooooox#..',
+        '..#oOooooooox#..',
+        '..#oOoo##ooox#..',
+        '..#oOooooooox#..',
+        '..#oooooooooo#..',
+        '..#xxxxxxxxxx#..',
+        '..############..',
+      ],
+      legs: [
+        '................',
+        '................',
+        '...##########...',
+        '...#OOOOOOOOx#..',
+        '...#oOooooooo#..',
+        '...#oOo##oOoo#..',
+        '...#oOo##oOoo#..',
+        '...#oOo##oOoo#..',
+        '...#oOo##oOoo#..',
+        '...#oOo##oOoo#..',
+        '...#oox##ooox#..',
+        '...####..#####..',
+      ],
+      feet: [
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '...###....###...',
+        '...#O#....#O#...',
+        '...#o#....#o#...',
+        '...#o#....#o#...',
+        '..##o#...##o#...',
+        '.#oOo#..#oOo#...',
+        '.#ooox#.#ooox#..',
+        '.######.######..',
+      ],
+    };
+    const art = rows[r.feature ?? 'chest'] ?? rows.chest!;
+    const v: Record<string, number> = { '#': 0, x: 0.3, o: 0.55, O: 0.95 };
+    for (let y = 0; y < art.length; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const ch = art[y]![x] ?? '.';
+        if (ch !== '.') t.set(x, y + 2, tone(p, v[ch]!));
+      }
     }
   },
 

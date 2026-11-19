@@ -53,6 +53,8 @@ export class BlockEntities {
   private readonly active = new Set<string>();
   /** Called when a block entity's contents or gauges change (to refresh open windows). */
   onChanged: ((be: BlockEntity) => void) | null = null;
+  /** Called when a machine starts or stops burning (to switch its block to the lit / unlit state). */
+  onLitChanged: ((be: MachineEntity) => void) | null = null;
   /** Called when a block entity is removed (to close windows showing it). */
   onRemoved: ((be: BlockEntity) => void) | null = null;
 
@@ -135,7 +137,10 @@ export class BlockEntities {
         this.markDirty(be);
         this.onChanged?.(be);
       }
-      be.lit = r.lit;
+      if (be.lit !== r.lit) {
+        be.lit = r.lit;
+        this.onLitChanged?.(be);
+      }
       if (!r.active) this.active.delete(key);
     }
   }
@@ -191,6 +196,7 @@ export class BlockEntities {
       if (be.type === 'furnace') {
         const st = rec.data.state as Partial<MachineState> | undefined;
         const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+        be.lit = this.blocks.getProperty(chunk.getState(x & 15, y, z & 15), 'lit') === 'true';
         if (st) be.state = { burnLeft: n(st.burnLeft), burnTotal: n(st.burnTotal), progress: n(st.progress), progressTotal: n(st.progressTotal), storedXp: n(st.storedXp) };
         // Resume work after a restart.
         this.active.add(posKey(x, y, z));

@@ -41,6 +41,11 @@ const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   /** A cube with a distinct front face that turns toward the player when placed. */
   facing: [{ name: 'facing', values: ['north', 'south', 'west', 'east'] }],
   fluid: [{ name: 'level', values: ['0', '1', '2', '3', '4', '5', '6', '7'] }],
+  /** A facing cube that can also be lit (furnaces): the front swaps texture and the block glows. */
+  machine: [
+    { name: 'facing', values: ['north', 'south', 'west', 'east'] },
+    { name: 'lit', values: ['false', 'true'] },
+  ],
 };
 
 export interface BlockProperty {
@@ -59,6 +64,8 @@ export interface RawBlockDef {
   sound?: string;
   tags?: string[];
   luminance?: number;
+  /** Light emitted while a machine block is lit (model "machine"). */
+  litLuminance?: number;
   opacity?: number;
   friction?: number;
   render?: string;
@@ -186,6 +193,7 @@ export class BlockRegistry {
       }
       if (r.render !== undefined && !(r.render in LAYER_NAMES)) report.error(`${where}: unknown render layer "${r.render}"`);
       if (r.luminance !== undefined && (r.luminance < 0 || r.luminance > 15)) report.error(`${where}: luminance must be 0..15`);
+      if (r.litLuminance !== undefined && (r.model.type !== 'machine' || r.litLuminance < 0 || r.litLuminance > 15)) report.error(`${where}: litLuminance must be 0..15 and needs model "machine"`);
       if (r.opacity !== undefined && (r.opacity < 0 || r.opacity > 15)) report.error(`${where}: opacity must be 0..15`);
       for (const t of this.modelTextures(r, report, where)) textures.add(t);
     }
@@ -216,7 +224,7 @@ export class BlockRegistry {
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
         renderLayer: isNone ? RenderLayer.None : LAYER_NAMES[r.render ?? 'opaque']!,
-        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab'),
+        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine'),
         replaceable: r.replaceable ?? (isNone || type === 'fluid'),
         cullSame: r.cullSame ?? type === 'fluid',
         supportBelow: r.supportBelow ?? [],
@@ -298,6 +306,8 @@ export class BlockRegistry {
         return need(['end', 'side']);
       case 'facing':
         return need(['front', 'side', 'top', 'bottom']);
+      case 'machine':
+        return need(['front', 'front_lit', 'side', 'top', 'bottom']);
       case 'cross':
       case 'torch':
       case 'fluid':
@@ -333,7 +343,7 @@ export class BlockRegistry {
     this.renderLayer[state] = def.renderLayer;
     this.replaceable[state] = def.replaceable ? 1 : 0;
     this.cullSame[state] = def.cullSame ? 1 : 0;
-    this.emission[state] = r.luminance ?? 0;
+    this.emission[state] = def.modelType === 'machine' && props.lit === 'true' ? (r.litLuminance ?? 13) : (r.luminance ?? 0);
 
     let kind: number = ModelKind.None;
     let boxes: readonly number[] = NO_BOXES;
@@ -349,10 +359,12 @@ export class BlockRegistry {
         isFull = true;
         break;
       }
-      case 'facing': {
+      case 'facing':
+      case 'machine': {
         const t = r.model.textures!;
         const front = ['north', 'south', 'west', 'east'].indexOf(props.facing!) + 2;
-        const layers = [0, 1, 2, 3, 4, 5].map((d) => layerOf.get(d === 0 ? t.bottom! : d === 1 ? t.top! : d === front ? t.front! : t.side!)!);
+        const frontTex = props.lit === 'true' ? t.front_lit! : t.front!;
+        const layers = [0, 1, 2, 3, 4, 5].map((d) => layerOf.get(d === 0 ? t.bottom! : d === 1 ? t.top! : d === front ? frontTex : t.side!)!);
         this.cubeModels[state] = { layers, tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
         kind = ModelKind.Cube;
         boxes = FULL_BOX;

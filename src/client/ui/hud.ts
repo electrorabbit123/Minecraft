@@ -53,7 +53,7 @@ export class BlockIcons {
         const cube = this.blocks.cubeModel(state);
         const quads = this.blocks.quadModel(state);
         // Front for facing blocks, a side face for other cubes, the first quad for models.
-        layer = cube ? cube.layers[def.modelType === 'facing' ? 2 : 3]! : quads?.[0]?.layer;
+        layer = cube ? cube.layers[def.modelType === 'facing' || def.modelType === 'machine' ? 2 : 3]! : quads?.[0]?.layer;
         tint = cube ? cube.tints[3]! : (quads?.[0]?.tint ?? TintType.None);
       }
     }
@@ -91,10 +91,10 @@ export const renderStack = (slot: HTMLElement, stack: WireStack | null, icons: B
   const url = icons.url(stack.item);
   if (url) slot.append(el('img', { src: url, alt: '', draggable: false }));
   if (stack.count > 1) slot.append(el('span', { class: 'count', text: String(stack.count) }));
-  const tool = items.get(stack.item)?.tool;
+  const max = items.get(stack.item)?.durability ?? 0;
   const damage = stack.data?.damage ?? 0;
-  if (tool && damage > 0) {
-    const left = 1 - damage / tool.durability;
+  if (max > 0 && damage > 0) {
+    const left = 1 - damage / max;
     // Length shows wear; the bar also changes from a solid to a striped pattern when low, so it
     // does not rely on colour alone.
     const bar = el('span', { class: `durability${left < 0.25 ? ' low' : ''}` });
@@ -118,6 +118,8 @@ export class Hud {
   private readonly notices: HTMLElement;
   private readonly prompt: HTMLElement;
   private readonly debug: HTMLElement;
+  private readonly armor: HTMLElement;
+  private lastArmor = -1;
   private readonly icons: BlockIcons;
   private readonly items: ItemRegistry;
   private lastHotbar = '';
@@ -138,7 +140,8 @@ export class Hud {
     this.notices = el('div', { class: 'notices', role: 'log', 'aria-live': 'polite' });
     this.prompt = el('div', { class: 'prompt', role: 'status' });
     this.debug = el('pre', { class: 'debug', hidden: true });
-    this.root = el('div', { class: 'hud', hidden: true }, this.crosshair, this.coords, this.notices, this.prompt, this.itemName, this.hotbar, this.debug);
+    this.armor = el('div', { class: 'armor-bar', role: 'meter', hidden: true });
+    this.root = el('div', { class: 'hud', hidden: true }, this.crosshair, this.coords, this.notices, this.prompt, this.itemName, this.armor, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -150,7 +153,32 @@ export class Hud {
     this.crosshair.hidden = !groups.crosshair;
     this.hotbar.hidden = !groups.hotbar;
     this.itemName.hidden = !groups.hotbar;
+    this.armor.classList.toggle('suppressed', !groups.hotbar);
     this.coords.hidden = !groups.coordinates;
+  }
+
+  /**
+   * Armor points (0..20) as ten shields above the hotbar, each full, half or empty. Hidden when
+   * nothing is worn. The number is shown too, so the bar is readable without its shapes.
+   */
+  updateArmor(points: number, visible: boolean): void {
+    const shown = visible && points > 0 ? points : 0;
+    if (shown === this.lastArmor) return;
+    this.lastArmor = shown;
+    this.armor.hidden = shown === 0;
+    if (shown === 0) return;
+    const label = t('hud.armor', { points: shown });
+    this.armor.setAttribute('aria-label', label);
+    this.armor.setAttribute('aria-valuenow', String(shown));
+    this.armor.setAttribute('aria-valuemin', '0');
+    this.armor.setAttribute('aria-valuemax', '20');
+    this.armor.title = label;
+    const icons = [];
+    for (let i = 0; i < 10; i++) {
+      const fill = shown >= i * 2 + 2 ? 'full' : shown === i * 2 + 1 ? 'half' : 'empty';
+      icons.push(el('span', { class: `shield ${fill}`, 'aria-hidden': 'true' }));
+    }
+    this.armor.replaceChildren(...icons, el('em', { text: String(shown), 'aria-hidden': 'true' }));
   }
 
   updateHotbar(slots: readonly (WireStack | null)[], selected: number): void {

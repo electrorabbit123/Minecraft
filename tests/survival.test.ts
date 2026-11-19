@@ -249,6 +249,7 @@ test('containers: chest storage, spill on break, and persistence of chests, furn
   w = latestWindow(c);
   assert.deepEqual(w.slots[2], { item: 'lw:iron_ingot', count: 2 }, 'two ingots after 400 ticks');
   assert.ok(w.progress !== undefined && w.burn! > 0, 'gauges are sent');
+  assert.equal(blocks.getProperty(h.server.world.getState(furn.x, furn.y, furn.z), 'lit'), 'true', 'a burning furnace shows its lit front');
   c.send({ t: 'closeWindow', window: w.window });
 
   // Throw some cobble on the ground next to the chest so a dropped item is saved too.
@@ -290,7 +291,7 @@ test('containers: chest storage, spill on break, and persistence of chests, furn
   w = latestWindow(c);
   assert.equal(w.slots.slice(0, 27).reduce((n, s) => n + (s?.item === 'lw:dirt' ? s.count : 0), 0), 40);
   c.send({ t: 'closeWindow', window: w.window });
-  c.send({ t: 'command', text: '/mode build' });
+  c.send({ t: 'command', text: '/gamemode creative' });
   await h.run(2);
   const before = h.server.itemEntities.count;
   c.send({ t: 'break', ...chest });
@@ -330,5 +331,83 @@ test('items: dropped items unload with their chunk and come back, never duplicat
   await h.run(60);
   assert.equal(h.server.itemEntities.count, 1, 'restored once');
   assert.equal([...h.server.itemEntities.all.values()][0]!.stack.count, 7);
+  await h.server.shutdown();
+});
+
+test('furnace: lights up while burning, glows, and goes dark when the fuel runs out; chests and furnaces are solid', async () => {
+  const store = new MemoryStore();
+  const h = await openHarness(store, await newWorld(store, 'survive-lit', 'S', 'survive'));
+  const c = await h.join();
+  await h.run(20);
+  const { blocks } = content();
+  for (const give of ['/give furnace', '/give raw_iron 4', '/give stick 1']) c.send({ t: 'command', text: give });
+  await h.run(3);
+  const p = playerCell(c);
+  const at = groundNear(h.server, p.x, p.z, 2);
+  c.send({ t: 'select', slot: c.inventory.findIndex((s) => s?.item === 'lw:furnace') });
+  c.send({ t: 'place', x: at.x, y: at.y, z: at.z, face: Dir.Up, hitY: 1, block: 'lw:furnace' });
+  await h.run(2);
+  const furn = { x: at.x, y: at.y + 1, z: at.z };
+  const state = () => h.server.world.getState(furn.x, furn.y, furn.z);
+  const blockLightAbove = () => h.server.world.getChunk(furn.x >> 4, furn.z >> 4)!.getLight(furn.x & 15, furn.y + 1, furn.z & 15) & 15;
+  assert.equal(blocks.getProperty(state(), 'lit'), 'false');
+  assert.ok(blocks.solid[state()] === 1 && blocks.solid[blocks.stateOf('lw:chest')] === 1, 'chests and furnaces have collision');
+  assert.equal(blockLightAbove(), 0);
+  c.send({ t: 'use', ...furn });
+  await h.run(2);
+  const w = latestWindow(c);
+  shift(c, w.window, w.slots.findIndex((s, i) => s?.item === 'lw:raw_iron' && i >= 3));
+  shift(c, w.window, w.slots.findIndex((s, i) => s?.item === 'lw:stick' && i >= 3));
+  await h.run(10);
+  assert.equal(blocks.getProperty(state(), 'lit'), 'true');
+  assert.equal(blocks.getProperty(state(), 'facing') !== undefined, true);
+  assert.equal(blockLightAbove(), 12, 'a lit furnace emits light');
+  // A stick burns for 100 ticks; then the furnace goes out and the light is removed.
+  await h.run(120);
+  assert.equal(blocks.getProperty(state(), 'lit'), 'false');
+  assert.equal(blockLightAbove(), 0, 'the light goes out with the fire');
+  // Unfinished progress cools back down, then the furnace stops ticking.
+  await h.run(100);
+  assert.equal(h.server.blockEntities.activeCount, 0, 'the furnace went back to sleep');
+  await h.server.shutdown();
+});
+
+test('armor: using held armor puts it on and swaps with the worn piece; it is saved', async () => {
+  const store = new MemoryStore();
+  const id = await newWorld(store, 'survive-armor', 'S', 'survive');
+  let h = await openHarness(store, id);
+  let c = await h.join();
+  await h.run(20);
+  for (const give of ['/give iron_cuirass', '/give copper_cuirass', '/give iron_boots']) c.send({ t: 'command', text: give });
+  await h.run(3);
+  const select = (item: string) => c.send({ t: 'select', slot: c.inventory.findIndex((s) => s?.item === item) });
+  select('lw:iron_cuirass');
+  c.send({ t: 'useItem' });
+  await h.run(2);
+  assert.equal(c.inventory[37]?.item, 'lw:iron_cuirass', 'worn in the chest slot');
+  assert.equal(c.count('lw:iron_cuirass'), 1);
+  select('lw:copper_cuirass');
+  c.send({ t: 'useItem' });
+  select('lw:iron_boots');
+  c.send({ t: 'useItem' });
+  await h.run(2);
+  assert.equal(c.inventory[37]?.item, 'lw:copper_cuirass');
+  assert.equal(c.inventory[39]?.item, 'lw:iron_boots');
+  assert.ok(c.inventory.slice(0, 9).some((s) => s?.item === 'lw:iron_cuirass'), 'the old piece went back to the hand');
+  const player = h.server.players.find((p) => p.phase === 'playing')!;
+  assert.deepEqual(h.server.itemSystem.armorOf(player), { defense: 5, toughness: 0 });
+  // Using a non-armor item does nothing.
+  c.send({ t: 'command', text: '/give dirt' });
+  await h.run(2);
+  select('lw:dirt');
+  c.send({ t: 'useItem' });
+  await h.run(2);
+  assert.equal(c.count('lw:dirt'), 1);
+  assert.equal((await h.server.shutdown()).ok, true);
+  h = await openHarness(store, id);
+  c = await h.join();
+  await h.run(20);
+  assert.equal(c.inventory[37]?.item, 'lw:copper_cuirass', 'worn armor is saved');
+  assert.equal(c.inventory[39]?.item, 'lw:iron_boots');
   await h.server.shutdown();
 });
