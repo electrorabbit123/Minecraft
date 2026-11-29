@@ -14,7 +14,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -106,6 +106,14 @@ export interface UseItemMsg {
 export interface RespawnMsg {
   t: 'respawn';
 }
+/** Get out of bed. */
+export interface LeaveBedMsg {
+  t: 'leaveBed';
+}
+/** Ask for the player's statistics (answered with playerStats). */
+export interface RequestStatsMsg {
+  t: 'requestStats';
+}
 export interface OpenInventoryMsg {
   t: 'openInventory';
 }
@@ -155,6 +163,8 @@ export type ClientMessage =
   | UseBlockMsg
   | UseItemMsg
   | RespawnMsg
+  | LeaveBedMsg
+  | RequestStatsMsg
   | FillRecipeMsg
   | OpenInventoryMsg
   | CloseWindowMsg
@@ -294,6 +304,35 @@ export interface VitalsMsg {
   eating: number;
   eatTotal: number;
 }
+/** Active status effects and the attribute values they result in. */
+export interface EffectsMsg {
+  t: 'effects';
+  effects: { id: string; level: number; ticks: number }[];
+  attributes: Record<string, number>;
+}
+/** The player's statistics, sent on request. */
+export interface PlayerStatsMsg {
+  t: 'playerStats';
+  values: Record<string, number>;
+}
+/** Current weather (sent on join and whenever it changes). */
+export interface WeatherMsg {
+  t: 'weather';
+  kind: 'clear' | 'rain' | 'thunder';
+}
+/** The player lay down in the bed whose head is at x,y,z. */
+export interface SleepMsg {
+  t: 'sleep';
+  x: number;
+  y: number;
+  z: number;
+}
+/** The player is out of bed again (got up, was woken, or slept through the night). */
+export interface WakeMsg {
+  t: 'wake';
+  /** True when the night was skipped. */
+  morning: boolean;
+}
 /** The player was hurt (for the screen flash and hurt sound). */
 export interface HurtMsg {
   t: 'hurt';
@@ -352,6 +391,11 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | EffectsMsg
+  | PlayerStatsMsg
+  | WeatherMsg
+  | SleepMsg
+  | WakeMsg
   | VitalsMsg
   | HurtMsg
   | DeathMsg
@@ -443,6 +487,10 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       return { t: 'useItem', state: raw.state === 'stop' ? 'stop' : 'start' };
     case 'respawn':
       return { t: 'respawn' };
+    case 'leaveBed':
+      return { t: 'leaveBed' };
+    case 'requestStats':
+      return { t: 'requestStats' };
     case 'closeWindow':
       if (!isInt(raw.window, 0, 1e9)) return null;
       return { t: 'closeWindow', window: raw.window };

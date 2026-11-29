@@ -146,6 +146,8 @@ export class ItemSystem {
 
   /** Players looking into each chest; a chest is drawn open while anyone is. */
   private readonly chestViewers = new Map<BlockEntity, Set<string>>();
+  /** Called with the results a player took from a crafting output (for statistics). */
+  onCrafted: ((p: ItemPlayer, stacks: readonly ItemStack[]) => void) | null = null;
   /** Called when a chest gets its first viewer (open) or loses its last (closed). */
   onChestOpenChanged: ((be: BlockEntity, open: boolean) => void) | null = null;
 
@@ -211,6 +213,7 @@ export class ItemSystem {
     open.dirty = true;
     if (!result.ok) return false;
     for (const s of result.dropped) this.throwStack(p, s);
+    if (result.crafted.length > 0) this.onCrafted?.(p, result.crafted);
     // Taking furnace output pays out the experience it banked.
     if (open.be?.type === 'furnace' && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);
     return true;

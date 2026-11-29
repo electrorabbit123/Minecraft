@@ -46,6 +46,11 @@ const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
    * chunk mesh, slightly smaller than a full block, and turned toward the placer.
    */
   chest: [{ name: 'facing', values: ['north', 'south', 'west', 'east'] }],
+  /** A two-cell bed: a foot and a head, the head lying in the facing direction from the foot. */
+  bed: [
+    { name: 'facing', values: ['north', 'south', 'west', 'east'] },
+    { name: 'part', values: ['foot', 'head'] },
+  ],
   /** A facing cube that can also be lit (furnaces): the front swaps texture and the block glows. */
   machine: [
     { name: 'facing', values: ['north', 'south', 'west', 'east'] },
@@ -134,6 +139,8 @@ export interface BlockReader {
 }
 
 const FULL_BOX: readonly number[] = [0, 0, 0, 1, 1, 1];
+/** Height of a bed (mattress top). */
+export const BED_HEIGHT = 9 / 16;
 /** Chest body plus closed lid: 1/16 in from every side, 14/16 tall. */
 export const CHEST_BOX: readonly number[] = [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
 const NO_BOXES: readonly number[] = [];
@@ -233,7 +240,7 @@ export class BlockRegistry {
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
         renderLayer: isNone ? RenderLayer.None : LAYER_NAMES[r.render ?? 'opaque']!,
-        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest'),
+        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed'),
         replaceable: r.replaceable ?? (isNone || type === 'fluid'),
         cullSame: r.cullSame ?? type === 'fluid',
         supportBelow: r.supportBelow ?? [],
@@ -319,6 +326,8 @@ export class BlockRegistry {
         return need(['front', 'front_lit', 'side', 'top', 'bottom']);
       case 'chest':
         return need(['front', 'side', 'top', 'bottom', 'inside']);
+      case 'bed':
+        return need(['top_foot', 'top_head', 'side', 'bottom']);
       case 'cross':
       case 'torch':
       case 'fluid':
@@ -380,6 +389,19 @@ export class BlockRegistry {
         kind = ModelKind.Cube;
         boxes = FULL_BOX;
         isFull = true;
+        break;
+      }
+      case 'bed': {
+        const t = r.model.textures!;
+        const top = layerOf.get(props.part === 'head' ? t.top_head! : t.top_foot!)!;
+        const side = layerOf.get(t.side!)!;
+        const bottom = layerOf.get(t.bottom!)!;
+        const box: Box = { x0: 0, y0: 0, z0: 0, x1: 1, y1: BED_HEIGHT, z1: 1 };
+        this.quadModels[state] = boxQuads(box, [bottom, top, side, side, side, side], [0, 0, 0, 0, 0, 0]);
+        // Icons and dropped items use the head's top on a cube.
+        this.cubeModels[state] = { layers: [bottom, top, side, side, side, side], tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
+        kind = ModelKind.Quads;
+        boxes = [0, 0, 0, 1, BED_HEIGHT, 1];
         break;
       }
       case 'chest': {

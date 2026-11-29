@@ -8,7 +8,7 @@
  *
  * The host drives `tick()` at the fixed rate from data/physics.json (20 per second).
  */
-import { blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, isBlockPosValid, lookVector, type Direction } from '../core/coords.ts';
+import { DIR_NAMES, blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, dirFromYaw, isBlockPosValid, lookVector, type Direction } from '../core/coords.ts';
 import { GameError, describeError } from '../core/errors.ts';
 import { getLogger } from '../core/log.ts';
 import { AABB } from '../core/math.ts';
@@ -45,6 +45,11 @@ import { encodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
 import { DIFFICULTIES, newVitals, sanitizeVitals, serializeVitals, type Difficulty, type Vitals } from '../survival/vitals.ts';
 import { SurvivalSystem } from './survivalSystem.ts';
+import { EFFECT_IDS, EffectSet, type EffectId } from '../survival/effects.ts';
+import type { ItemStack } from '../items/items.ts';
+import { Stats } from '../survival/stats.ts';
+import { BED_HEIGHT } from '../blocks/registry.ts';
+import type { WeatherKind } from './save/worldStorage.ts';
 import { World } from '../world/world.ts';
 import type { ChunkSource } from './chunkSource.ts';
 import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets } from './chunkStreamer.ts';
@@ -60,6 +65,8 @@ const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
 const CHUNK_SENDS_PER_TICK = 8;
 const NEIGHBOUR_UPDATE_BUDGET = 4096;
+/** Ticks everyone must have been in bed before the night passes. */
+const SLEEP_TICKS = 100;
 
 export interface ServerConfig {
   /** Ticks between automatic saves. */
@@ -115,7 +122,14 @@ export class ServerPlayer implements ItemPlayer {
   /** Survival dig in progress: target block and the tick it started. */
   dig: { x: number; y: number; z: number; tick: number } | null = null;
   vitals: Vitals = newVitals();
+  readonly effects = new EffectSet();
+  effectsStamp = '';
+  readonly stats = new Stats();
+  spawnPoint: { x: number; y: number; z: number } | null = null;
+  sleeping: { x: number; y: number; z: number; since: number } | null = null;
   dead = false;
+  /** Waiting to be placed at a spawn point after dying. */
+  respawning = false;
   eating: { slot: number; item: string; done: number; total: number } | null = null;
   vitalsStamp = '';
 
@@ -203,6 +217,9 @@ export class GameServer {
         log.info('Player died', { player: p.id, cause });
       },
     });
+    this.itemSystem.onCrafted = (p, stacks) => {
+      for (const st of stacks) (p as ServerPlayer).stats.addFor('crafted', st.item, st.count);
+    };
     this.itemSystem.onChestOpenChanged = (be, open) => {
       const key = chunkKey(blockToChunk(be.x), blockToChunk(be.z));
       for (const p of this.players) if (p.sent.has(key)) p.endpoint.send({ t: 'chestLid', x: be.x, y: be.y, z: be.z, open });
@@ -265,6 +282,7 @@ export class GameServer {
       timeFrozen: false,
       defaultMode: options.mode,
       difficulty: options.difficulty ?? 'normal',
+      weather: { kind: 'clear', ticks: 12000 },
       spawn: GameServer.findWorldSpawn(content, seedText),
       sessionOpen: false,
     };
@@ -402,12 +420,20 @@ export class GameServer {
     }
     // The dead can only come back, talk to the server about the session, or use commands.
     if (player.dead && !['respawn', 'ping', 'viewDistance', 'command', 'closeWindow'].includes(msg.t)) return;
+    // In bed the player stays put until they get up.
+    if (player.sleeping && ['move', 'break', 'place', 'dig', 'use', 'useItem', 'dropHeld', 'openInventory'].includes(msg.t)) return;
     switch (msg.t) {
       case 'hello':
         this.audit(player, 'out_of_order', 'duplicate hello');
         break;
       case 'respawn':
         if (player.phase === 'playing') this.handleRespawn(player);
+        break;
+      case 'leaveBed':
+        if (player.sleeping) this.wake(player, false);
+        break;
+      case 'requestStats':
+        player.endpoint.send({ t: 'playerStats', values: player.stats.serialize() });
         break;
       case 'move':
         if (player.phase === 'playing') this.handleMove(player, msg);
@@ -520,6 +546,10 @@ export class GameServer {
           player.mode = record.mode;
           player.flying = record.flying && record.mode !== 'survive';
           player.vitals = sanitizeVitals(record.vitals);
+          player.effects.restore(record.effects);
+          player.stats.restore(record.stats);
+          const sp = record.spawnPoint as { x?: unknown; y?: unknown; z?: unknown } | null | undefined;
+          player.spawnPoint = sp && Number.isInteger(sp.x) && Number.isInteger(sp.y) && Number.isInteger(sp.z) ? { x: sp.x as number, y: sp.y as number, z: sp.z as number } : null;
           if (record.dead) {
             // Quit while dead: come back to life at the world spawn.
             player.vitals = newVitals();
@@ -545,6 +575,7 @@ export class GameServer {
           recoveredFromCrash: this.recoveredFromCrash,
         });
         this.sendTime(player);
+        player.endpoint.send({ t: 'weather', kind: this.meta.weather.kind });
         log.info('Player joined', { player: player.id, returning: !player.isNew });
       });
   }
@@ -592,7 +623,7 @@ export class GameServer {
     if (!chunk || chunk.status !== ChunkStatus.Ready) return;
     const blocks = this.content.blocks;
     let pos: { x: number; y: number; z: number } | null = null;
-    if (!player.isNew && (player.mode === 'spectate' || isSpaceFree(this.world, blocks, this.playerBox(player.x, player.y, player.z, 0.01)))) {
+    if (!player.isNew && !player.respawning && (player.mode === 'spectate' || isSpaceFree(this.world, blocks, this.playerBox(player.x, player.y, player.z, 0.01)))) {
       pos = { x: player.x, y: player.y, z: player.z };
     } else {
       pos = this.findSafePosition(player.x, player.y, player.z);
@@ -618,22 +649,33 @@ export class GameServer {
     player.dirty = true;
     if (player.mode === 'spectate') player.flying = true;
     player.endpoint.send({ t: 'position', x: pos.x, y: pos.y, z: pos.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, reason: 'spawn' });
-    player.endpoint.send({ t: 'mode', mode: player.mode });
+    if (!player.respawning) player.endpoint.send({ t: 'mode', mode: player.mode });
+    player.respawning = false;
   }
 
   /** Back to life at the world spawn (beds and other spawn points come later). */
   private handleRespawn(player: ServerPlayer): void {
     if (!this.survival.respawn(player)) return;
-    const spawn = this.meta.spawn ?? { x: 8.5, y: this.dimension.seaLevel + 1, z: 8.5 };
-    const pos = this.world.isLoaded(Math.floor(spawn.x), Math.floor(spawn.z)) ? this.findSafePosition(spawn.x, spawn.y, spawn.z) : null;
-    player.x = pos?.x ?? spawn.x;
-    player.y = pos?.y ?? spawn.y;
-    player.z = pos?.z ?? spawn.z;
-    player.flying = player.mode === 'spectate' || !pos;
+    let spawn = this.meta.spawn ?? { x: 8.5, y: this.dimension.seaLevel + 1, z: 8.5 };
+    const bed = player.spawnPoint;
+    if (bed) {
+      // A bed that is known to be gone (its chunk is loaded and it is not there) no longer counts.
+      const loaded = this.world.isLoaded(bed.x, bed.z);
+      if (loaded && this.content.blocks.defOf(this.world.getState(bed.x, bed.y, bed.z)).modelType !== 'bed') {
+        player.spawnPoint = null;
+        player.endpoint.send({ t: 'notice', level: 'warn', key: 'bed.missing' });
+      } else spawn = { x: bed.x + 0.5, y: bed.y + 1, z: bed.z + 0.5 };
+    }
+    player.x = spawn.x;
+    player.y = spawn.y;
+    player.z = spawn.z;
+    player.flying = player.mode === 'spectate';
     player.lastMoveTick = this.tickCount;
     player.dirty = true;
     this.survival.resetFall(player);
-    this.correct(player, 'teleport');
+    // Placed like a joining player: once the chunk there is ready, at a free spot near it.
+    player.respawning = true;
+    player.phase = 'spawning';
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -651,7 +693,7 @@ export class GameServer {
     const dy = msg.y - player.y;
     const dz = msg.z - player.z;
     // Fastest legitimate motion: sprint-flying horizontally, terminal velocity vertically.
-    const maxH = (m.flySpeed * m.flySprintMultiplier + 0.3) * ticks + 1.5;
+    const maxH = (m.flySpeed * m.flySprintMultiplier * Math.max(1, player.effects.attributes.value('movement_speed')) + 0.3) * ticks + 1.5;
     const maxV = (m.terminalVelocity + 0.3) * ticks + 1.5;
     if (Math.hypot(dx, dz) > maxH || Math.abs(dy) > maxV) {
       this.audit(player, 'moved_too_fast', `${Math.hypot(dx, dz).toFixed(2)} blocks in ${ticks} ticks`);
@@ -738,7 +780,7 @@ export class GameServer {
     if (player.mode === 'survive') {
       // The dig must have started on this block and lasted as long as the mining rules say,
       // with a margin for network latency. The client's own timing is never trusted.
-      const needed = breakTicks(blocks, items, state, held, { submerged: this.isSubmerged(player), onGround: player.onGround });
+      const needed = breakTicks(blocks, items, state, held, { submerged: this.isSubmerged(player), onGround: player.onGround, speedMultiplier: player.effects.attributes.value('mining_speed') });
       if (!Number.isFinite(needed)) return this.resync(player, [[x, y, z]]);
       const dig = player.dig;
       const elapsed = dig && dig.x === x && dig.y === y && dig.z === z ? this.tickCount - dig.tick : -1;
@@ -749,6 +791,7 @@ export class GameServer {
       player.dig = null;
       player.editTokens--;
       this.setBlock(x, y, z, blocks.airState, player);
+      player.stats.addFor('mined', blocks.defOf(state).id);
       const def = blocks.defOf(state);
       for (const drop of this.content.loot.blockDrops(state, { random: this.random, tool: held }, canHarvest(items, def, held))) {
         this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
@@ -776,7 +819,121 @@ export class GameServer {
       this.audit(player, 'reach', `use at ${x},${y},${z}`);
       return;
     }
-    this.itemSystem.openBlock(player, x, y, z, this.world.getState(x, y, z));
+    const state = this.world.getState(x, y, z);
+    if (this.content.blocks.defOf(state).interaction === 'bed') return this.useBed(player, x, y, z, state);
+    this.itemSystem.openBlock(player, x, y, z, state);
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Beds and sleep                                                                            */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /** The cell of a bed's other half. */
+  private bedPartner(x: number, y: number, z: number, state: number): { x: number; y: number; z: number } {
+    const blocks = this.content.blocks;
+    const facing = blocks.getProperty(state, 'facing') ?? 'north';
+    const [dx, dz] = ({ north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] } as Record<string, [number, number]>)[facing]!;
+    const sign = blocks.getProperty(state, 'part') === 'head' ? -1 : 1;
+    return { x: x + dx * sign, y, z: z + dz * sign };
+  }
+
+  /** Night (the sun well below the horizon) or a thunderstorm. */
+  canSleepNow(): boolean {
+    const f = (((this.meta.dayTime % this.dimension.dayLength) + this.dimension.dayLength) % this.dimension.dayLength) / this.dimension.dayLength;
+    return (f >= 0.53 && f <= 0.97) || this.meta.weather.kind === 'thunder';
+  }
+
+  /** Using a bed sets the spawn point there and, at night, lies down in it. */
+  private useBed(player: ServerPlayer, x: number, y: number, z: number, state: number): void {
+    const blocks = this.content.blocks;
+    const head = blocks.getProperty(state, 'part') === 'head' ? { x, y, z } : this.bedPartner(x, y, z, state);
+    if (blocks.defOf(this.world.getState(head.x, head.y, head.z)).modelType !== 'bed') return;
+    const sp = player.spawnPoint;
+    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z) {
+      player.spawnPoint = head;
+      player.dirty = true;
+      player.endpoint.send({ t: 'notice', level: 'info', key: 'bed.spawn_set' });
+    }
+    if (!this.canSleepNow()) {
+      player.endpoint.send({ t: 'notice', level: 'info', key: 'bed.not_night' });
+      return;
+    }
+    if (this.players.some((p) => p !== player && p.sleeping && p.sleeping.x === head.x && p.sleeping.y === head.y && p.sleeping.z === head.z)) {
+      player.endpoint.send({ t: 'notice', level: 'info', key: 'bed.occupied' });
+      return;
+    }
+    this.itemSystem.closeAll(player);
+    this.survival.stopEating(player);
+    player.sleeping = { ...head, since: this.tickCount };
+    player.dig = null;
+    player.stats.add('times_slept');
+    player.x = head.x + 0.5;
+    player.y = head.y + BED_HEIGHT;
+    player.z = head.z + 0.5;
+    player.flying = false;
+    this.survival.resetFall(player);
+    this.correct(player, 'teleport');
+    player.endpoint.send({ t: 'sleep', ...head });
+  }
+
+  /** Gets a player out of bed, standing beside it if there is room. */
+  private wake(player: ServerPlayer, morning: boolean): void {
+    const bed = player.sleeping;
+    if (!bed) return;
+    player.sleeping = null;
+    const pos = this.findSafePosition(bed.x + 0.5, bed.y + 1, bed.z + 0.5);
+    if (pos) {
+      player.x = pos.x;
+      player.y = pos.y;
+      player.z = pos.z;
+    }
+    player.lastMoveTick = this.tickCount;
+    player.dirty = true;
+    this.survival.resetFall(player);
+    this.correct(player, 'teleport');
+    player.endpoint.send({ t: 'wake', morning });
+  }
+
+  /** When everyone who can sleep has been in bed a moment, the night passes. */
+  private tickSleep(): void {
+    const awake = this.players.filter((p) => p.phase === 'playing' && p.mode !== 'spectate' && !p.dead);
+    const sleepers = awake.filter((p) => p.sleeping);
+    for (const p of sleepers) {
+      const b = p.sleeping!;
+      // The bed was broken under them, or day came: get up.
+      if (this.content.blocks.defOf(this.world.getState(b.x, b.y, b.z)).modelType !== 'bed' || !this.canSleepNow()) this.wake(p, false);
+    }
+    const still = awake.filter((p) => p.sleeping);
+    if (still.length === 0 || still.length < awake.length) return;
+    if (!still.every((p) => this.tickCount - p.sleeping!.since >= SLEEP_TICKS)) return;
+    const len = this.dimension.dayLength;
+    this.meta.dayTime = (Math.floor(this.meta.dayTime / len) + 1) * len + Math.floor(len * 0.01);
+    if (this.meta.weather.kind !== 'clear') this.setWeather('clear', this.randomWeatherTicks('clear'));
+    for (const p of this.players) if (p.phase === 'playing' || p.phase === 'spawning') this.sendTime(p);
+    for (const p of still) this.wake(p, true);
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Weather                                                                                   */
+  /* ---------------------------------------------------------------------------------------- */
+
+  private randomWeatherTicks(kind: WeatherKind): number {
+    return kind === 'clear' ? 12000 + Math.floor(this.random.float() * 36000) : 6000 + Math.floor(this.random.float() * 12000);
+  }
+
+  setWeather(kind: WeatherKind, ticks: number): void {
+    const changed = this.meta.weather.kind !== kind;
+    this.meta.weather = { kind, ticks: Math.max(1, Math.floor(ticks)) };
+    if (changed) this.broadcast({ t: 'weather', kind });
+  }
+
+  private tickWeather(): void {
+    const w = this.meta.weather;
+    if (--w.ticks > 0) return;
+    if (w.kind === 'clear') {
+      const next: WeatherKind = this.random.float() < 0.25 ? 'thunder' : 'rain';
+      this.setWeather(next, this.randomWeatherTicks(next));
+    } else this.setWeather('clear', this.randomWeatherTicks('clear'));
   }
 
   private handlePlace(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'place' }>): void {
@@ -805,6 +962,7 @@ export class GameServer {
     }
     const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def, yaw: player.yaw });
     if (!result || !this.world.inYRange(result.y)) return fail();
+    if (def.modelType === 'bed') return this.placeBed(player, result.x, result.y, result.z, held, fail);
     const targetChunk = this.world.getChunk(blockToChunk(result.x), blockToChunk(result.z));
     if (!targetChunk || targetChunk.status !== ChunkStatus.Ready) return fail();
     // A solid block may not be placed inside any player.
@@ -820,6 +978,30 @@ export class GameServer {
     }
     player.editTokens--;
     this.setBlock(result.x, result.y, result.z, result.state, player);
+    player.stats.add('blocks_placed');
+    player.stats.addFor('placed', def.id);
+    if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+  }
+
+  /** A bed takes two cells: the foot where it was placed and the head one step further on. */
+  private placeBed(player: ServerPlayer, x: number, y: number, z: number, held: ItemStack, fail: () => void): void {
+    const blocks = this.content.blocks;
+    const facing = DIR_NAMES[dirFromYaw(player.yaw) as Direction]!;
+    const foot = blocks.withProps(blocks.stateOf('lw:bed'), { facing, part: 'foot' });
+    const head = blocks.withProperty(foot, 'part', 'head');
+    const h = this.bedPartner(x, y, z, foot);
+    if (!this.world.isLoaded(h.x, h.z) || blocks.replaceable[this.world.getState(h.x, h.y, h.z)] !== 1) return fail();
+    if (!canSurvive(blocks, this.world, h.x, h.y, h.z, head) || !canSurvive(blocks, this.world, x, y, z, foot)) return fail();
+    for (const other of this.players) {
+      if (other.phase !== 'playing' || other.mode === 'spectate') continue;
+      const body = this.playerBox(other.x, other.y, other.z);
+      for (const c of [{ x, y, z }, h]) if (body.intersectsBox(c.x, c.y, c.z, c.x + 1, c.y + BED_HEIGHT, c.z + 1)) return fail();
+    }
+    player.editTokens--;
+    this.setBlock(x, y, z, foot, player);
+    this.setBlock(h.x, h.y, h.z, head, player);
+    player.stats.add('blocks_placed');
+    player.stats.addFor('placed', 'lw:bed');
     if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
@@ -843,6 +1025,13 @@ export class GameServer {
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
     const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
     if (chunk && this.currentEditor) chunk.playerModified = true;
+    // Breaking either half of a bed removes the other (without a second drop).
+    const blocks = this.content.blocks;
+    if (blocks.defOf(oldState).modelType === 'bed' && blocks.defOf(newState).modelType !== 'bed') {
+      const o = this.bedPartner(x, y, z, oldState);
+      const other = this.world.getState(o.x, o.y, o.z);
+      if (blocks.defOf(other).modelType === 'bed' && blocks.getProperty(other, 'part') !== blocks.getProperty(oldState, 'part')) this.setBlock(o.x, o.y, o.z, blocks.airState);
+    }
     // Blocks that depend on this one are re-checked later in the tick, never recursively.
     this.neighbourQueue.push(x, y + 1, z);
   }
@@ -907,6 +1096,8 @@ export class GameServer {
       },
     );
     this.survival.tick(playing);
+    this.tickSleep();
+    this.tickWeather();
     this.itemSystem.flush(playing);
     this.itemSystem.replicate(playing);
     this.flushBlockUpdates();
@@ -1182,6 +1373,48 @@ export class GameServer {
       ],
     });
     this.commands.register({
+      name: 'effect',
+      permission: PermissionLevel.Operator,
+      help: 'command.effect.help',
+      forms: [
+        {
+          args: [{ name: 'action', type: 'enum', values: ['clear'] }],
+          run: (ctx) => {
+            ctx.caller.effects.clear();
+            ctx.reply({ level: 'info', key: 'command.effect.cleared' });
+          },
+        },
+        {
+          args: [
+            { name: 'action', type: 'enum', values: ['give'] },
+            { name: 'effect', type: 'enum', values: EFFECT_IDS },
+            { name: 'seconds', type: 'int', min: 1, max: 3600, optional: true },
+            { name: 'level', type: 'int', min: 1, max: 5, optional: true },
+          ],
+          run: (ctx, a) => {
+            const id = a.effect as EffectId;
+            const applied = ctx.caller.effects.apply(id, (a.level as number | undefined) ?? 1, ((a.seconds as number | undefined) ?? 30) * 20);
+            ctx.reply({ level: applied ? 'info' : 'warn', key: applied ? 'command.effect.given' : 'command.effect.weaker', params: { effect: id } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'weather',
+      permission: PermissionLevel.Operator,
+      help: 'command.weather.help',
+      forms: [
+        {
+          args: [{ name: 'kind', type: 'enum', values: ['clear', 'rain', 'thunder'] }, { name: 'seconds', type: 'int', min: 1, max: 1_000_000, optional: true }],
+          run: (ctx, a) => {
+            const kind = a.kind as WeatherKind;
+            this.setWeather(kind, a.seconds !== undefined ? (a.seconds as number) * 20 : this.randomWeatherTicks(kind));
+            ctx.reply({ level: 'info', key: 'command.weather.set', params: { weather: kind } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
       name: 'gamemode',
       permission: PermissionLevel.Operator,
       help: 'command.gamemode.help',
@@ -1289,6 +1522,9 @@ export class GameServer {
       ...this.itemSystem.serialize(player.items),
       vitals: serializeVitals(player.vitals),
       dead: player.dead,
+      effects: player.effects.serialize(),
+      stats: player.stats.serialize(),
+      spawnPoint: player.spawnPoint,
     };
   }
 

@@ -22,6 +22,8 @@ const DEFAULT_TINTS: Record<number, [number, number, number]> = {
 export const blockNameKey = (id: string): string => `block.${id.replace(':', '.')}`;
 
 /** Localization key for any item: block items use the block's name. */
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+
 export const itemNameKey = (items: ItemRegistry, id: string): string => (items.get(id)?.block ? blockNameKey(id) : `item.${id.replace(':', '.')}`);
 
 /** Renders small icons for blocks and items from the same baked tiles the world uses. */
@@ -131,6 +133,8 @@ export class Hud {
   private readonly eatBar: HTMLElement;
   private readonly hurtFlash: HTMLElement;
   private lastVitals = '';
+  private readonly effectsEl: HTMLElement;
+  private lastEffects = '';
   private readonly icons: BlockIcons;
   private readonly items: ItemRegistry;
   private lastHotbar = '';
@@ -167,7 +171,8 @@ export class Hud {
     );
     this.eatBar = el('div', { class: 'eat-bar', role: 'progressbar', 'aria-label': t('hud.eating'), hidden: true }, el('span'));
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.crosshair, this.eatBar, this.coords, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -242,6 +247,21 @@ export class Hud {
     this.xp.setAttribute('aria-label', t('hud.level', { level }));
     this.xp.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
     if (!this.eatBar.hidden) (this.eatBar.firstElementChild as HTMLElement).style.width = `${((1 - v.eating / v.eatTotal) * 100).toFixed(0)}%`;
+  }
+
+  /** Active effects with level and time left, counted down locally between server updates. */
+  updateEffects(effects: readonly { id: string; level: number; ticks: number; at: number }[], msPerTick: number): void {
+    const now = performance.now();
+    const items = effects.map((e) => {
+      const secs = Math.max(0, Math.ceil((e.ticks * msPerTick - (now - e.at)) / 1000));
+      const time = secs >= 60 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : `0:${String(secs).padStart(2, '0')}`;
+      return { id: e.id, label: e.level > 1 ? t('effect.level', { name: t(`effect.${e.id}`), level: ROMAN[e.level] ?? String(e.level) }) : t(`effect.${e.id}`), time };
+    });
+    const stamp = items.map((i) => `${i.label}${i.time}`).join('|');
+    if (stamp === this.lastEffects) return;
+    this.lastEffects = stamp;
+    this.effectsEl.hidden = items.length === 0;
+    this.effectsEl.replaceChildren(...items.map((i) => el('li', { class: `effect effect-${i.id}` }, el('span', { class: 'effect-dot', 'aria-hidden': 'true' }), el('span', { text: i.label }), el('em', { text: i.time }))));
   }
 
   /** A short red flash at the screen edges when hurt (dimmed, not removed, with reduced motion). */

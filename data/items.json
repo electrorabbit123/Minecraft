@@ -812,5 +812,29 @@
    "nutrition": 5,
    "saturation": 0.6
   }
+ },
+ {
+  "id": "lw:gilded_apple",
+  "texture": "item_gilded_apple",
+  "tags": [
+   "fruit"
+  ],
+  "food": {
+   "nutrition": 4,
+   "saturation": 1.2,
+   "alwaysEdible": true,
+   "effects": [
+    {
+     "id": "regeneration",
+     "seconds": 6,
+     "level": 2
+    },
+    {
+     "id": "resistance",
+     "seconds": 60,
+     "level": 1
+    }
+   ]
+  }
  }
 ]

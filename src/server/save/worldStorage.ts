@@ -32,6 +32,9 @@ const REGION_CACHE_LIMIT = 24;
 export type RecordKind = 'meta' | 'player' | 'chunk';
 const KIND_CODE: Record<RecordKind, number> = { meta: 1, player: 2, chunk: 3 };
 
+export type WeatherKind = 'clear' | 'rain' | 'thunder';
+const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'rain', 'thunder'];
+
 export interface WorldMeta {
   formatVersion: number;
   id: string;
@@ -48,6 +51,8 @@ export interface WorldMeta {
   timeFrozen: boolean;
   defaultMode: GameMode;
   difficulty: Difficulty;
+  /** Current weather and ticks until it changes. */
+  weather: { kind: WeatherKind; ticks: number };
   spawn: { x: number; y: number; z: number } | null;
   /** True while a server has the world open; still true on load means the last session crashed. */
   sessionOpen: boolean;
@@ -72,6 +77,9 @@ export interface PlayerRecord {
   /** Health, hunger and air as saved; validated when restored. */
   vitals?: unknown;
   dead?: boolean;
+  effects?: unknown;
+  stats?: unknown;
+  spawnPoint?: unknown;
 }
 
 type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
@@ -184,6 +192,10 @@ const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
     dayTime: Math.max(0, num(m.dayTime, 0)),
     timeFrozen: m.timeFrozen === true,
     defaultMode: validMode(m.defaultMode),
+    weather: (() => {
+      const w = m.weather as { kind?: unknown; ticks?: unknown } | undefined;
+      return w && WEATHER_KINDS.includes(w.kind as WeatherKind) && typeof w.ticks === 'number' && w.ticks > 0 ? { kind: w.kind as WeatherKind, ticks: Math.floor(w.ticks) } : { kind: 'clear' as WeatherKind, ticks: 12000 };
+    })(),
     difficulty: (DIFFICULTIES as readonly unknown[]).includes(m.difficulty) ? (m.difficulty as Difficulty) : 'normal',
     spawn: spawn && typeof spawn.x === 'number' && typeof spawn.y === 'number' && typeof spawn.z === 'number' ? { x: spawn.x, y: spawn.y, z: spawn.z } : null,
     sessionOpen: m.sessionOpen === true,
@@ -310,6 +322,9 @@ export class WorldStorage {
       xp: typeof p.xp === 'number' ? p.xp : 0,
       vitals: p.vitals,
       dead: p.dead === true,
+      effects: p.effects,
+      stats: p.stats,
+      spawnPoint: p.spawnPoint,
     };
   }
 

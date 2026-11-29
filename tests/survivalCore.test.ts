@@ -166,7 +166,7 @@ test('survival core: drowning, death drops everything, respawn, armor wear, save
   await h.run(3);
   assert.equal(p.dead, false);
   assert.equal(p.vitals.health, 20);
-  assert.ok(c.received.some((m) => m.t === 'position' && m.reason === 'teleport'), 'moved to the spawn point');
+  assert.ok(c.received.some((m) => m.t === 'position' && m.reason === 'spawn' && Math.abs(m.x - (h.server.meta.spawn?.x ?? 0)) < 9), 'moved to the spawn point');
   p.vitals.health = 9;
   p.vitals.food = 11;
   assert.equal((await h.server.shutdown()).ok, true);

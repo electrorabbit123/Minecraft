@@ -29,6 +29,8 @@ import {
   type Vitals,
 } from '../survival/vitals.ts';
 import type { World } from '../world/world.ts';
+import { isEffectId, type EffectSet } from '../survival/effects.ts';
+import type { Stats } from '../survival/stats.ts';
 import type { ItemEntities } from './itemEntities.ts';
 import type { ItemPlayer, ItemSystem } from './playerItems.ts';
 
@@ -46,6 +48,14 @@ export interface SurvivalPlayer extends ItemPlayer {
   eating: { slot: number; item: string; done: number; total: number } | null;
   /** Last vitals sent, to send only changes. */
   vitalsStamp: string;
+  readonly effects: EffectSet;
+  effectsStamp: string;
+  readonly stats: Stats;
+  /** Bed the player respawns at, or null for the world spawn. */
+  spawnPoint: { x: number; y: number; z: number } | null;
+  /** In bed (the head cell) since the given tick, or null. */
+  sleeping: { x: number; y: number; z: number; since: number } | null;
+  readonly crouching: boolean;
 }
 
 export interface SurvivalHooks {
@@ -101,7 +111,14 @@ export class SurvivalSystem {
   onMove(p: SurvivalPlayer, from: { x: number; y: number; z: number }, sprinting: boolean): void {
     if (p.dead) return;
     const v = p.vitals;
-    if (p.mode !== 'survive' || p.flying) {
+    const moved = Math.round(Math.hypot(p.x - from.x, p.z - from.z) * 100);
+    if (p.flying) {
+      if (moved > 0) p.stats.add('distance_flown', moved);
+      v.fallFrom = null;
+      return;
+    }
+    if (p.mode !== 'survive') {
+      if (moved > 0) p.stats.add('distance_walked', moved);
       v.fallFrom = null;
       return;
     }
@@ -112,7 +129,11 @@ export class SurvivalSystem {
     const dist = Math.hypot(p.x - from.x, p.z - from.z);
     if (inFluid) addExhaustion(v, dist * SURVIVAL.swimExhaustionPerBlock, this.difficulty);
     else if (sprinting) addExhaustion(v, dist * SURVIVAL.sprintExhaustionPerBlock, this.difficulty);
-    if (wasGrounded && !grounded && p.y > from.y + 0.05 && !inFluid) addExhaustion(v, sprinting ? SURVIVAL.sprintJumpExhaustion : SURVIVAL.jumpExhaustion, this.difficulty);
+    if (wasGrounded && !grounded && p.y > from.y + 0.05 && !inFluid) {
+      addExhaustion(v, sprinting ? SURVIVAL.sprintJumpExhaustion : SURVIVAL.jumpExhaustion, this.difficulty);
+      p.stats.add('jumps');
+    }
+    if (moved > 0) p.stats.add(inFluid ? 'distance_swum' : sprinting ? 'distance_sprinted' : 'distance_walked', moved);
 
     if (inFluid) {
       // Water breaks any fall.
@@ -121,6 +142,7 @@ export class SurvivalSystem {
       v.fallFrom = Math.max(v.fallFrom ?? p.y, p.y, from.y);
     } else if (v.fallFrom !== null) {
       const amount = fallDamage(v.fallFrom, p.y);
+      p.stats.add('distance_fallen', Math.round(Math.max(0, v.fallFrom - p.y) * 100));
       v.fallFrom = null;
       if (amount > 0) this.damage(p, amount, 'fall');
     }
@@ -147,7 +169,8 @@ export class SurvivalSystem {
   damage(p: SurvivalPlayer, amount: number, source: DamageSource): number {
     if (p.dead) return 0;
     const armor = this.items.armorOf(p);
-    const r = applyDamage(p.vitals, amount, source, { vulnerable: this.vulnerable(p), difficulty: this.difficulty, armor });
+    const r = applyDamage(p.vitals, amount, source, { vulnerable: this.vulnerable(p), difficulty: this.difficulty, armor, damageTaken: p.effects.attributes.value('damage_taken') });
+    if (r.dealt > 0) p.stats.add('damage_taken', Math.round(r.dealt * 10));
     if (r.armorWear > 0) this.wearArmor(p, r.armorWear);
     if (r.dealt > 0 || r.died) p.send({ t: 'hurt', source, amount: r.dealt });
     if (r.died) this.die(p, source);
@@ -170,6 +193,9 @@ export class SurvivalSystem {
   private die(p: SurvivalPlayer, source: DamageSource): void {
     p.dead = true;
     p.eating = null;
+    p.sleeping = null;
+    p.effects.clear();
+    p.stats.add('deaths');
     p.vitals.fallFrom = null;
     this.items.closeAll(p);
     const inv = p.items.inventory;
@@ -185,6 +211,7 @@ export class SurvivalSystem {
     const level = levelOf(p.items.xp).level;
     p.items.xp = 0;
     const cause = DAMAGE_SOURCES[source].death;
+    p.stats.addFor('killed_by', cause);
     p.send({ t: 'death', cause, level });
     this.hooks.onDeath(p, cause);
   }
@@ -195,6 +222,7 @@ export class SurvivalSystem {
     p.dead = false;
     p.vitals = newVitals();
     p.vitalsStamp = '';
+    p.effects.clear();
     return true;
   }
 
@@ -225,6 +253,9 @@ export class SurvivalSystem {
     const food = this.content.items.get(held.item)?.food;
     if (!food) return;
     eat(p.vitals, food);
+    for (const e of food.effects ?? []) if (isEffectId(e.id)) p.effects.apply(e.id, e.level, e.seconds * 20);
+    p.stats.add('food_eaten');
+    p.stats.addFor('eaten', held.item);
     this.items.setHeld(p, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
@@ -233,7 +264,9 @@ export class SurvivalSystem {
   tick(players: readonly SurvivalPlayer[]): void {
     this.tickCount++;
     for (const p of players) {
+      p.stats.add('play_time');
       if (!p.dead) {
+        for (const fired of p.effects.tick()) this.periodicEffect(p, fired.id, fired.level);
         if (p.eating && (p.items.selected !== p.eating.slot || p.items.held()?.item !== p.eating.item)) p.eating = null;
         if (p.eating && this.tickCount >= p.eating.done) this.finishEating(p);
         if (p.mode === 'survive') {
@@ -241,10 +274,12 @@ export class SurvivalSystem {
           const blocks = this.content.blocks;
           const eyeState = this.world.getState(Math.floor(p.x), Math.floor(eye), Math.floor(p.z));
           const hazard = tickVitals(p.vitals, {
-            eyesInFluid: blocks.fluid[eyeState] === 1,
+            eyesInFluid: blocks.fluid[eyeState] === 1 && !blocks.hasTag(eyeState, 'hot'),
             eyesInSolid: blocks.fullCube[eyeState] === 1 && blocks.opaque[eyeState] === 1,
             inVoid: p.y < this.world.dim.minY - 16,
             difficulty: this.difficulty,
+            waterBreathing: p.effects.has('water_breathing'),
+            inMagma: this.inMagma(p),
           });
           if (hazard) this.damage(p, hazard.amount, hazard.source);
         } else {
@@ -256,7 +291,34 @@ export class SurvivalSystem {
         }
       }
       this.sendVitals(p);
+      this.sendEffects(p);
     }
+  }
+
+  /** Healing, poison and hunger effects, each time their interval comes round. */
+  private periodicEffect(p: SurvivalPlayer, id: string, level: number): void {
+    const v = p.vitals;
+    if (p.mode !== 'survive') return;
+    if (id === 'regeneration' && v.health < SURVIVAL.maxHealth) v.health = Math.min(SURVIVAL.maxHealth, v.health + 1);
+    else if (id === 'poison' && v.health > 1) this.damage(p, Math.min(1, v.health - 1), 'poison');
+    else if (id === 'hunger') addExhaustion(v, 0.005 * level, this.difficulty);
+  }
+
+  /** Feet or body in a burning fluid, without fire protection. */
+  private inMagma(p: SurvivalPlayer): boolean {
+    if (p.effects.has('fire_resistance')) return false;
+    const b = this.content.blocks;
+    for (const dy of [0.1, 1]) if (b.hasTag(this.world.getState(Math.floor(p.x), Math.floor(p.y + dy), Math.floor(p.z)), 'hot')) return true;
+    return false;
+  }
+
+  /** Sends active effects and the attributes they change, when they change. */
+  sendEffects(p: SurvivalPlayer): void {
+    const list = p.effects.serialize();
+    const stamp = list.map((e) => `${e.id}:${e.level}:${Math.ceil(e.ticks / 20)}`).join(',');
+    if (stamp === p.effectsStamp) return;
+    p.effectsStamp = stamp;
+    p.send({ t: 'effects', effects: list, attributes: p.effects.attributes.snapshot() });
   }
 
   /** Sends the vitals if anything the HUD shows changed. */

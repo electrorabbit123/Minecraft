@@ -35,6 +35,8 @@ export const SURVIVAL = {
   suffocateDamage: 1,
   voidInterval: 10,
   voidDamage: 4,
+  magmaInterval: 10,
+  magmaDamage: 4,
   /** Fall height that is free; each block beyond it costs 1 health. */
   safeFall: 3,
   /** Air regained per tick out of water. */
@@ -64,6 +66,8 @@ export const DAMAGE_SOURCES = {
   suffocate: { bypassArmor: true, bypassMode: false, death: 'suffocate' },
   starve: { bypassArmor: true, bypassMode: false, death: 'starve' },
   void: { bypassArmor: true, bypassMode: false, death: 'void' },
+  poison: { bypassArmor: true, bypassMode: false, death: 'poison' },
+  magma: { bypassArmor: false, bypassMode: false, death: 'magma' },
   generic: { bypassArmor: false, bypassMode: false, death: 'generic' },
   kill: { bypassArmor: true, bypassMode: true, death: 'kill' },
 } as const satisfies Record<string, DamageSourceDef>;
@@ -181,7 +185,7 @@ export const applyDamage = (
   v: Vitals,
   amount: number,
   source: DamageSource,
-  ctx: { vulnerable: boolean; difficulty: Difficulty; armor: { defense: number; toughness: number } },
+  ctx: { vulnerable: boolean; difficulty: Difficulty; armor: { defense: number; toughness: number }; damageTaken?: number },
 ): DamageResult => {
   const def = DAMAGE_SOURCES[source];
   const none = { dealt: 0, armorWear: 0, died: false };
@@ -197,7 +201,9 @@ export const applyDamage = (
     v.lastDamage = raw;
     v.invulnerable = SURVIVAL.invulnerableTicks;
   }
-  const after = def.bypassArmor ? raw : damageAfterArmor(raw, ctx.armor.defense, ctx.armor.toughness);
+  const armored = def.bypassArmor ? raw : damageAfterArmor(raw, ctx.armor.defense, ctx.armor.toughness);
+  // Effects such as resistance scale what is left (commands get through regardless).
+  const after = def.bypassMode ? armored : armored * (ctx.damageTaken ?? 1);
   const armorWear = def.bypassArmor || ctx.armor.defense <= 0 ? 0 : Math.max(1, Math.floor(raw / 4));
   const dealt = Math.min(v.health, after);
   v.health = Math.max(0, v.health - after);
@@ -219,6 +225,10 @@ export interface Surroundings {
   /** Below the bottom of the world. */
   inVoid: boolean;
   difficulty: Difficulty;
+  /** Can breathe under water (an effect): air is not used up. */
+  waterBreathing?: boolean;
+  /** In a burning fluid (magma) without fire protection. */
+  inMagma?: boolean;
 }
 
 /**
@@ -230,7 +240,7 @@ export const tickVitals = (v: Vitals, s: Surroundings): { source: DamageSource; 
   if (v.health <= 0) return null;
 
   // Air: used up under water, quickly regained above it.
-  if (s.eyesInFluid) v.air = Math.max(0, v.air - 1);
+  if (s.eyesInFluid && !s.waterBreathing) v.air = Math.max(0, v.air - 1);
   else v.air = Math.min(SURVIVAL.maxAir, v.air + SURVIVAL.airRecovery);
 
   // Regeneration and starvation.
@@ -276,8 +286,10 @@ export const tickVitals = (v: Vitals, s: Surroundings): { source: DamageSource; 
     if (v.hazardTimer % SURVIVAL.voidInterval === 0) hazard = { source: 'void', amount: SURVIVAL.voidDamage };
   } else if (s.eyesInSolid) {
     if (v.hazardTimer % SURVIVAL.suffocateInterval === 0) hazard = { source: 'suffocate', amount: SURVIVAL.suffocateDamage };
-  } else if (s.eyesInFluid && v.air <= 0) {
+  } else if (s.eyesInFluid && v.air <= 0 && !s.waterBreathing) {
     if (v.hazardTimer % SURVIVAL.drownInterval === 0) hazard = { source: 'drown', amount: SURVIVAL.drownDamage };
   }
+  // Magma burns on top of anything else.
+  if (s.inMagma && v.hazardTimer % SURVIVAL.magmaInterval === 0) hazard = { source: 'magma', amount: SURVIVAL.magmaDamage };
   return hazard;
 };

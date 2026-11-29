@@ -224,6 +224,12 @@ class App {
       listWorlds: async () => listWorlds(await this.getStore()),
       playWorld: (id) => void this.play(async () => id),
       createWorld: (name, seed, mode, difficulty) => void this.play((game) => game.createWorld(name, seed, mode, difficulty)),
+      leaveBed: () => this.game?.leaveBed(),
+      itemName: (id) => (this.content.items.get(id) ? t(itemNameKey(this.content.items, id)) : id),
+      openStats: () => {
+        this.screens.open('stats');
+        this.game?.requestStats();
+      },
       respawn: () => {
         this.game?.respawn();
         this.screens.clear();
@@ -329,6 +335,17 @@ class App {
         },
         onModeChange: (mode: GameMode) => this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) })),
         onHurt: () => this.hud.flashHurt(),
+        onSleep: (sleeping, morning) => {
+          if (sleeping) {
+            this.screens.show('sleep');
+            if (document.pointerLockElement) document.exitPointerLock();
+          } else if (this.screens.active === 'sleep') {
+            this.screens.clear();
+            this.lockPointer();
+            if (morning) this.hud.notice('info', t('bed.morning'));
+          }
+        },
+        onStats: (values) => this.screens.updateStats(values),
         onDeath: (cause, level) => {
           // Show the screen first so releasing the pointer is not taken as a request to pause.
           this.screens.show('death', { cause, level });
@@ -423,6 +440,7 @@ class App {
     this.hud.updateHotbar(game.inventory, game.selectedSlot);
     this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, game.mode === 'survive');
     this.hud.updateVitals(game.vitals, game.mode === 'survive' && !game.dead);
+    this.hud.updateEffects(game.effects, 1000 / 20);
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);
     if (this.screens.active === null && !this.input.enabled) this.onScreenChange(null);

@@ -305,6 +305,74 @@ try {
   await page.waitForFunction(`!${g}.dead && window.__lw.app.screens.active === null`, undefined, { timeout: 15_000 });
   await page.waitForFunction(`${g}.vitals && ${g}.vitals.health === 20`, undefined, { timeout: 15_000 });
   check(true, 'respawning returns to the game with full health');
+
+  /* ---- weather, effects, statistics ---- */
+  step = 'weather';
+  await page.evaluate(`${g}.sendCommand('/time set noon')`);
+  await page.evaluate(`${g}.sendCommand('/weather rain 300')`);
+  await page.waitForFunction(`${g}.weather === 'rain' && ${g}.rainLevel > 0.8`, undefined, { timeout: 30_000 });
+  await look(0.6, 0.05);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${shots}/12-rain.png` });
+  check(true, 'rain rolls in and is drawn');
+  step = 'effects';
+  await page.evaluate(`${g}.sendCommand('/effect give speed 60 2')`);
+  await page.waitForSelector('.effects:not([hidden]) .effect-speed', { timeout: 15_000 });
+  check((await page.textContent('.effects .effect-speed'))?.includes('II') === true, 'active effects are listed with their level');
+  check((await page.evaluate(`${g}.attributes.movement_speed`)) > 1.3, 'speed raises the movement attribute on the client');
+  step = 'statistics';
+  await page.evaluate(`window.__lw.app.screens.show('pause')`);
+  await page.click('#btn-pause-stats');
+  await page.waitForSelector('.stats-list', { timeout: 15_000 });
+  check((await page.locator('.stats-list dt').count()) >= 12, 'the statistics screen lists the counters');
+  await page.screenshot({ path: `${shots}/13-statistics.png` });
+  await page.click('#btn-stats-back');
+  await page.click('#btn-resume');
+  await page.waitForFunction(`window.__lw.app.screens.active === null`, undefined, { timeout: 15_000 });
+
+  /* ---- sleeping through the night ---- */
+  step = 'bed';
+  await page.evaluate(`${g}.sendCommand('/weather clear')`);
+  await page.evaluate(`${g}.sendCommand('/give bed')`);
+  await page.waitForFunction(`${g}.inventory.some((s) => s && s.item === 'lw:bed')`, undefined, { timeout: 15_000 });
+  const bSlot = await page.evaluate(`${g}.inventory.findIndex((s) => s && s.item === 'lw:bed')`);
+  await page.keyboard.press(`Digit${bSlot + 1}`);
+  const findBed = `(() => { const gm = ${g}, b = gm.body, bl = gm.content.blocks; for (let dy = -3; dy <= 3; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) { const x = Math.floor(b.x) + dx, y = Math.floor(b.y) + dy, z = Math.floor(b.z) + dz; if (bl.defOf(gm.world.getState(x, y, z)).modelType === 'bed') return { x, y, z }; } return null; })()`;
+  let bedPos: { x: number; y: number; z: number } | null = null;
+  for (const yaw of [0, 1.57, 3.14, -1.57, 0.8, 2.4, -0.8, -2.4]) {
+    for (const pitch of [-0.7, -0.95]) {
+      await look(yaw, pitch);
+      await page.waitForTimeout(150);
+      const top = await page.evaluate(`(() => { const t = ${g}.target; return !!t && t.face === 1; })()`);
+      if (!top) continue;
+      await page.mouse.click(640, 360, { button: 'right' });
+      await page.waitForTimeout(700);
+      bedPos = await page.evaluate(findBed);
+      if (bedPos) break;
+    }
+    if (bedPos) break;
+  }
+  if (!bedPos) throw new Error('could not place the bed anywhere in reach');
+  check(true, 'a bed was placed (both halves)');
+  await page.evaluate(`${g}.sendCommand('/time set midnight')`);
+  await page.waitForTimeout(500);
+  // Use the bed: look at it from where we stand.
+  await page.waitForFunction(`(() => { const t = ${g}.target; return !!t; })()`, undefined, { timeout: 5_000 }).catch(() => {});
+  const aimed = await page.evaluate(`(() => { const t = ${g}.target; return !!t && ${g}.content.blocks.defOf(t.state).modelType === 'bed'; })()`);
+  if (!aimed) {
+    const b = await page.evaluate(`(() => { const p = ${g}.body; return { x: p.x, y: p.y + 1.62, z: p.z }; })()`);
+    const d = { x: bedPos.x + 0.5 - b.x, y: bedPos.y + 0.3 - b.y, z: bedPos.z + 0.5 - b.z };
+    await look(Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+    await page.waitForTimeout(200);
+  }
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForSelector('.screen-sleep', { timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${shots}/14-sleeping.png` });
+  check(true, 'using the bed at night lies down and the screen fades');
+  await page.waitForFunction(`window.__lw.app.screens.active === null && ${g}.sleeping === null`, undefined, { timeout: 30_000 });
+  const frac = await page.evaluate(`(${g}.dayTime % ${g}.dayLength) / ${g}.dayLength`);
+  check(frac < 0.1, `sleeping skipped to the morning (day fraction ${Number(frac).toFixed(3)})`);
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {
   failures.push(`exception during "${step}": ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);

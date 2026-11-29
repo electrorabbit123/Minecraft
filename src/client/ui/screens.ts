@@ -41,9 +41,17 @@ export interface AppActions {
   inventoryRoot(): HTMLElement;
   closeWindow(): void;
   respawn(): void;
+  leaveBed(): void;
+  /** Display name of a block or item id. */
+  itemName(id: string): string;
+  /** Opens the statistics screen and asks the server for the numbers. */
+  openStats(): void;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death';
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats';
+
+/** General statistics in display order. */
+const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept'] as const;
 
 const formatCode = (code: string): string => {
   if (code.startsWith('Mouse')) return t(`input.mouse.${code.slice(5)}`);
@@ -113,6 +121,10 @@ export class Screens {
     const name = this.active;
     if (!name) return false;
     if (name === 'loading' || name === 'title' || name === 'error' || name === 'death') return true;
+    if (name === 'sleep') {
+      this.actions.leaveBed();
+      return true;
+    }
     if (name === 'pause') {
       this.actions.resume();
       return true;
@@ -165,6 +177,10 @@ export class Screens {
         return this.error(arg as { title: string; detail: string });
       case 'death':
         return this.death(arg as { cause: string; level: number; name: string });
+      case 'sleep':
+        return this.sleep();
+      case 'stats':
+        return this.stats();
       case 'window':
         return el('div', { class: 'window-host' }, this.actions.inventoryRoot());
     }
@@ -289,10 +305,63 @@ export class Screens {
     );
   }
 
+  /** In bed: the world fades to dark; the night passes once everyone is asleep. */
+  private sleep(): HTMLElement {
+    const node = el(
+      'div',
+      { class: 'sleep-overlay' },
+      el('div', { class: 'sleep-panel' }, el('p', { class: 'sleep-text', text: t('bed.sleeping') }), el('p', { class: 'hint', text: t('bed.waiting') }), button('bed.leave', () => this.actions.leaveBed(), { id: 'btn-leave-bed' })),
+    );
+    return node;
+  }
+
+  private statsBody: HTMLElement | null = null;
+
+  private stats(): HTMLElement {
+    this.statsBody = el('div', { class: 'stats-body', 'aria-live': 'polite' }, el('p', { class: 'hint', text: t('loading.title') }));
+    return this.panel('stats.title', this.statsBody, button('ui.back', () => this.back(), { variant: 'quiet', id: 'btn-stats-back' }));
+  }
+
+  /** Fills the statistics screen once the numbers arrive. */
+  updateStats(values: Record<string, number>): void {
+    if (!this.statsBody || this.active !== 'stats') return;
+    const fmt = (key: string, v: number): string => {
+      if (key === 'play_time') {
+        const m = Math.floor(v / 20 / 60);
+        return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+      }
+      if (key.startsWith('distance_')) return v >= 100000 ? `${(v / 100000).toFixed(2)} km` : `${(v / 100).toFixed(1)} m`;
+      if (key === 'damage_taken') return (v / 10).toFixed(1);
+      return Math.floor(v).toLocaleString();
+    };
+    const rows = (pairs: [string, string][]): HTMLElement =>
+      el('dl', { class: 'stats-list' }, ...pairs.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })]));
+    const general = STAT_ORDER.map((k): [string, string] => [t(`stats.${k}`), fmt(k, values[k] ?? 0)]);
+    const sum = (prefix: string): number => Object.entries(values).reduce((n, [k, v]) => (k.startsWith(prefix) ? n + v : n), 0);
+    general.push([t('stats.blocks_mined'), fmt('', sum('mined:'))], [t('stats.items_crafted'), fmt('', sum('crafted:'))]);
+    const top = (prefix: string): [string, string][] =>
+      Object.entries(values)
+        .filter(([k]) => k.startsWith(prefix))
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([k, v]) => [this.actions.itemName(k.slice(prefix.length)), fmt('', v)]);
+    const mined = top('mined:');
+    const crafted = top('crafted:');
+    this.statsBody.replaceChildren(
+      el('h2', { text: t('stats.general') }),
+      rows(general),
+      el('h2', { text: t('stats.mined') }),
+      mined.length ? rows(mined) : el('p', { class: 'hint', text: t('stats.none') }),
+      el('h2', { text: t('stats.crafted') }),
+      crafted.length ? rows(crafted) : el('p', { class: 'hint', text: t('stats.none') }),
+    );
+  }
+
   private pause(): HTMLElement {
     return this.panel(
       'pause.title',
       button('pause.resume', () => this.actions.resume(), { variant: 'primary', id: 'btn-resume' }),
+      button('pause.stats', () => this.actions.openStats(), { id: 'btn-pause-stats' }),
       button('title.settings', () => this.open('settings'), { id: 'btn-pause-settings' }),
       button('pause.save', () => this.actions.saveNow()),
       button('pause.quit', () => this.actions.quitToTitle(), { id: 'btn-quit' }),

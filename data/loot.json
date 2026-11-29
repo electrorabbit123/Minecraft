@@ -651,5 +651,18 @@
     ]
    }
   ]
+ },
+ "blocks/bed": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:bed"
+     }
+    ]
+   }
+  ]
  }
 }

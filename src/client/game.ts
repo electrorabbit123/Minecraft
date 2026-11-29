@@ -20,6 +20,7 @@ import { SURVIVAL, type Difficulty } from '../survival/vitals.ts';
 import { breakTicks } from '../items/mining.ts';
 import { PortEndpoint } from '../net/transport.ts';
 import { raycastBlocks, type RayHit } from '../physics/collision.ts';
+import type { PhysicsConfig } from '../physics/config.ts';
 import { MOVE_STATE_NAMES, bodyBox, createBody, eyeHeight, stepPlayer, type GameMode, type PlayerBody } from '../physics/player.ts';
 import type { HostRequest, HostResponse } from '../server/hostWorker.ts';
 import { decodeChunk } from '../world/chunkCodec.ts';
@@ -65,6 +66,10 @@ export interface GameCallbacks {
   onHurt(amount: number): void;
   /** The player died; the death screen stays up until respawn(). */
   onDeath(cause: string, level: number): void;
+  /** Got into (true) or out of (false) bed; `morning` when the night was slept through. */
+  onSleep(sleeping: boolean, morning: boolean): void;
+  /** Statistics arrived (after requestStats). */
+  onStats(values: Record<string, number>): void;
   /** The session cannot continue (worker crashed, rejected, world failed to open). */
   onFatal(key: string, detail: string): void;
 }
@@ -127,6 +132,14 @@ export class ClientGame {
   readonly entities = new Map<number, ClientItemEntity>();
   private readonly layerOf: ReadonlyMap<string, number>;
   private readonly entityMesh = new DynamicMeshBuilder();
+  /** Attribute values from active effects (movement_speed, mining_speed, jump_boost, ...). */
+  attributes: Record<string, number> = {};
+  effects: { id: string; level: number; ticks: number; at: number }[] = [];
+  weather: 'clear' | 'rain' | 'thunder' = 'clear';
+  /** In bed (head cell), or null. */
+  sleeping: { x: number; y: number; z: number } | null = null;
+  private effectPhysics: PhysicsConfig | null = null;
+  private effectPhysicsKey = '';
   /** Health, hunger, air and experience as last reported by the server. */
   vitals: VitalsMsg | null = null;
   dead = false;
@@ -324,6 +337,27 @@ export class ClientGame {
       case 'vitals':
         this.vitals = msg;
         break;
+      case 'effects': {
+        const at = performance.now();
+        this.effects = msg.effects.map((e) => ({ ...e, at }));
+        this.attributes = msg.attributes;
+        break;
+      }
+      case 'weather':
+        this.weather = msg.kind;
+        break;
+      case 'sleep':
+        this.sleeping = { x: msg.x, y: msg.y, z: msg.z };
+        this.dig = null;
+        this.callbacks.onSleep(true, false);
+        break;
+      case 'wake':
+        this.sleeping = null;
+        this.callbacks.onSleep(false, msg.morning);
+        break;
+      case 'playerStats':
+        this.callbacks.onStats(msg.values);
+        break;
       case 'hurt':
         if (msg.amount > 0) this.callbacks.onHurt(msg.amount);
         break;
@@ -436,7 +470,7 @@ export class ClientGame {
   private tick(): void {
     this.tickDigging();
     const body = this.body;
-    const cfg = this.content.physics;
+    const cfg = this.physicsWithEffects();
     this.prevX = body.x;
     this.prevY = body.y;
     this.prevZ = body.z;
@@ -449,7 +483,10 @@ export class ClientGame {
     const forward = (input.isDown('move_forward') ? 1 : 0) - (input.isDown('move_back') ? 1 : 0);
     const strafe = (input.isDown('move_right') ? 1 : 0) - (input.isDown('move_left') ? 1 : 0);
     // Never simulate into terrain that has not arrived yet.
-    if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
+    // In bed (or dead) the body stays where it is.
+    if (this.sleeping || this.dead) {
+      body.vx = body.vy = body.vz = 0;
+    } else if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
       // A buffered press counts as a jump even if the key was released before this tick ran.
       const jump = input.consumePress('jump', performance.now()) || input.isDown('jump');
       stepPlayer(body, { forward, strafe, jump, sprint: this.canSprint() && input.isDown('sprint'), crouch: input.isDown('crouch') }, this.world, this.content.blocks, cfg, this.mode);
@@ -548,6 +585,11 @@ export class ClientGame {
     const def = held ? blocks.defs.get(items.get(held.item)?.block ?? '') : undefined;
     if (!def) return;
     const hitY = clamp(hit.hitY - hit.y, 0, 1);
+    // A bed covers two cells chosen by the server; ask without predicting.
+    if (def.modelType === 'bed') {
+      this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
+      return;
+    }
     const result = resolvePlacement(blocks, this.world, { x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, def, yaw: this.body.yaw });
     if (!result) return;
     if (blocks.solid[result.state] === 1) {
@@ -580,13 +622,13 @@ export class ClientGame {
     const state = this.world.getState(hit.x, hit.y, hit.z);
     if (!this.dig || this.dig.x !== hit.x || this.dig.y !== hit.y || this.dig.z !== hit.z || this.dig.state !== state) {
       if (this.dig) this.endpoint?.send({ t: 'dig', x: this.dig.x, y: this.dig.y, z: this.dig.z, action: 'abort' });
-      this.dig = { x: hit.x, y: hit.y, z: hit.z, state, ticks: 0, needed: breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround }) };
+      this.dig = { x: hit.x, y: hit.y, z: hit.z, state, ticks: 0, needed: breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround, speedMultiplier: this.attributes.mining_speed ?? 1 }) };
       this.endpoint?.send({ t: 'dig', x: hit.x, y: hit.y, z: hit.z, action: 'start' });
     }
     const d = this.dig;
     if (!Number.isFinite(d.needed)) return;
     // Conditions can change mid-dig (jumping, entering water); re-evaluate each tick.
-    d.needed = breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround });
+    d.needed = breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround, speedMultiplier: this.attributes.mining_speed ?? 1 });
     d.ticks++;
     if (d.ticks >= d.needed) {
       this.world.setState(d.x, d.y, d.z, blocks.airState);
@@ -629,6 +671,30 @@ export class ClientGame {
   }
 
   /** Sends one inventory operation for the open window; the server answers with the new contents. */
+  /** Physics with the player's movement attributes applied (speed, slowness, jump boost). */
+  private physicsWithEffects(): PhysicsConfig {
+    const speed = this.attributes.movement_speed ?? 1;
+    const jump = this.attributes.jump_boost ?? 0;
+    if (speed === 1 && jump === 0) return this.content.physics;
+    const key = `${speed}|${jump}`;
+    if (this.effectPhysicsKey !== key) {
+      const base = this.content.physics;
+      this.effectPhysics = { ...base, movement: { ...base.movement, walkAcceleration: base.movement.walkAcceleration * speed, jumpImpulse: base.movement.jumpImpulse + jump } };
+      this.effectPhysicsKey = key;
+    }
+    return this.effectPhysics!;
+  }
+
+  /** Asks the server for the player's statistics (answered through onStats). */
+  requestStats(): void {
+    this.endpoint?.send({ t: 'requestStats' });
+  }
+
+  /** Gets out of bed. */
+  leaveBed(): void {
+    if (this.sleeping) this.endpoint?.send({ t: 'leaveBed' });
+  }
+
   /** Survival players need some food in their stomach to sprint. */
   canSprint(): boolean {
     return this.mode !== 'survive' || !this.vitals || this.vitals.food > SURVIVAL.sprintMinFood;
@@ -733,6 +799,7 @@ export class ClientGame {
       }
     }
     const sky = computeSky(dayFraction(dayTime, this.dayLength), Math.floor(dayTime / this.dayLength), this.skyColor, this.fogColor);
+    this.applyWeatherToSky(sky, now, dt);
 
     let submerged: { color: [number, number, number]; density: number } | null = null;
     const eyeState = this.world.getState(bx, Math.floor(camY), bz);
@@ -780,6 +847,97 @@ export class ClientGame {
     return { data: m.data, quads: m.quads, originX: m.originX, originY: m.originY, originZ: m.originZ };
   }
 
+  /** 0 clear .. 1 raining, eased so weather rolls in and out over a few seconds. */
+  rainLevel = 0;
+  private thunderLevel = 0;
+  private nextFlashAt = 0;
+  private flashUntil = 0;
+
+  /** Grey, darker skies in rain; darker still and with lightning flashes in a thunderstorm. */
+  private applyWeatherToSky(sky: ReturnType<typeof computeSky>, now: number, dt: number): void {
+    const k = 1 - Math.exp(-dt / 2500);
+    this.rainLevel += ((this.weather === 'clear' ? 0 : 1) - this.rainLevel) * k;
+    this.thunderLevel += ((this.weather === 'thunder' ? 1 : 0) - this.thunderLevel) * k;
+    const r = this.rainLevel;
+    if (r < 0.001) return;
+    const dim = 1 - 0.3 * r - 0.25 * this.thunderLevel;
+    sky.skyLight *= dim;
+    sky.stars *= 1 - r;
+    const grey = (c: Rgb): void => {
+      const l = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.75;
+      for (let i = 0; i < 3; i++) c[i] = lerp(c[i]!, l, r * 0.8) * (0.55 + 0.45 * dim);
+    };
+    grey(sky.zenith);
+    grey(sky.horizon);
+    grey(sky.fog);
+    // Lightning: a brief flash every few seconds during a thunderstorm.
+    if (this.thunderLevel > 0.5) {
+      if (now >= this.nextFlashAt) {
+        this.flashUntil = now + 140;
+        this.nextFlashAt = now + 4000 + Math.random() * 14000;
+      }
+      if (now < this.flashUntil) {
+        const f = this.settings.reducedMotion ? 0.25 : 0.7;
+        sky.skyLight = lerp(sky.skyLight, 1, f);
+        for (const c of [sky.zenith, sky.horizon, sky.fog]) for (let i = 0; i < 3; i++) c[i] = lerp(c[i]!, 0.9, f);
+      }
+    } else this.nextFlashAt = now + 3000;
+  }
+
+  /** Rain or snow streaks in the columns around the camera that are open to the sky. */
+  private buildWeather(em: DynamicMeshBuilder, camX: number, camY: number, camZ: number, now: number): void {
+    const level = this.rainLevel;
+    if (level < 0.02) return;
+    const rainLayer = this.layerOf.get('weather_rain');
+    const snowLayer = this.layerOf.get('weather_snow');
+    if (rainLayer === undefined || snowLayer === undefined) return;
+    const right = cameraBasis(this.body.yaw, 0).right;
+    const time = now / 1000;
+    const R = 10;
+    const cx = Math.floor(camX);
+    const cz = Math.floor(camZ);
+    for (let dz = -R; dz <= R; dz++) {
+      for (let dx = -R; dx <= R; dx++) {
+        // Nothing right in the face of the camera, where a streak would fill the view.
+        if (dx * dx + dz * dz > R * R || dx * dx + dz * dz < 2) continue;
+        const x = cx + dx;
+        const z = cz + dz;
+        // A stable per-column hash: which columns have a streak, and its phase.
+        const h = (Math.imul(x, 73856093) ^ Math.imul(z, 19349663)) >>> 0;
+        if ((h & 1023) / 1024 > level * 0.4) continue;
+        const chunk = this.world.getChunk(Math.floor(x / 16), Math.floor(z / 16));
+        if (!chunk) continue;
+        const biome = this.content.biomes.get(chunk.biomes[((z & 15) << 4) | (x & 15)]!);
+        if (biome.precipitation === 'none') continue;
+        const ground = this.world.getHeight(x, z) + 1;
+        const top = Math.floor(camY) + 10;
+        const bottom = Math.max(ground, Math.floor(camY) - 8);
+        if (bottom >= top) continue;
+        const snow = biome.precipitation === 'snow';
+        const speed = snow ? 0.6 : 5.5;
+        const phase = ((h >>> 10) & 1023) / 1024;
+        const v0 = (((phase - time * speed) % 1) + 1) % 1;
+        const height = top - bottom;
+        const px = x + 0.5 + (((h >>> 20) & 15) / 16 - 0.5) * 0.6;
+        const pz = z + 0.5 + (((h >>> 24) & 15) / 16 - 0.5) * 0.6;
+        // A narrow quad, so the streaks in the texture are thin lines rather than bars.
+        const w = snow ? 0.3 : 0.12;
+        const rx = right[0]! * w;
+        const rz = right[2]! * w;
+        const light = this.world.getLight(x, Math.max(bottom, Math.floor(camY)), z);
+        em.quad(
+          [px - rx, bottom, pz - rz, px + rx, bottom, pz + rz, px + rx, top, pz + rz, px - rx, top, pz - rz],
+          [0, v0 + height, 1, v0 + height, 1, v0, 0, v0],
+          snow ? snowLayer : rainLayer,
+          light >> 4,
+          light & 15,
+          1,
+          [255, 255, 255],
+        );
+      }
+    }
+  }
+
   /** Rebuilds per-frame geometry: dropped items (interpolated between server updates) and cracks. */
   private buildDynamic(camX: number, camY: number, camZ: number, now: number): void {
     const { blocks, items } = this.content;
@@ -800,6 +958,7 @@ export class ClientGame {
     const dt = this.lastDynamicAt ? Math.min(0.1, (now - this.lastDynamicAt) / 1000) : 0;
     this.lastDynamicAt = now;
     this.chests.update(dt, this.settings.reducedMotion);
+    this.buildWeather(em, camX, camY, camZ, now);
     this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));
     const om = this.overlayMesh;
     om.reset(camX, camY, camZ);

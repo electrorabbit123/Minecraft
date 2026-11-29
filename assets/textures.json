@@ -1473,5 +1473,64 @@
    "#e8d2a8"
   ],
   "seed": 321
+ },
+ "bed_top_foot": {
+  "gen": "blanket",
+  "colors": [
+   "#5a1e22",
+   "#8f2f35",
+   "#b8454b",
+   "#e0c9a0"
+  ],
+  "seed": 330,
+  "feature": "foot"
+ },
+ "bed_top_head": {
+  "gen": "blanket",
+  "colors": [
+   "#5a1e22",
+   "#8f2f35",
+   "#b8454b",
+   "#efe6d4"
+  ],
+  "seed": 331,
+  "feature": "head"
+ },
+ "bed_side": {
+  "gen": "blanket",
+  "colors": [
+   "#5a1e22",
+   "#8f2f35",
+   "#b8454b",
+   "#6b4a2a"
+  ],
+  "seed": 332,
+  "feature": "side"
+ },
+ "weather_rain": {
+  "gen": "rain",
+  "colors": [
+   "#9db8e8"
+  ],
+  "seed": 340
+ },
+ "weather_snow": {
+  "gen": "snow_flakes",
+  "colors": [
+   "#f4f8ff"
+  ],
+  "seed": 341
+ },
+ "item_gilded_apple": {
+  "gen": "fruit",
+  "colors": [
+   "#8a5a08",
+   "#d29a18",
+   "#f2c94a",
+   "#fff3b0",
+   "#4a2f17",
+   "#e7c25a"
+  ],
+  "seed": 322
  }
 }

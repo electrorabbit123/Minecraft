@@ -510,6 +510,54 @@ const GENERATORS: Record<string, Generator> = {
     }
   },
 
+  /**
+   * Bedding. feature "foot": a quilted blanket; "head": blanket with a pale pillow in the middle;
+   * "side": blanket over a wooden frame. colors: [dark, mid, light, pillow/frame].
+   */
+  blanket: (t, p, r, seed) => {
+    const cloth = p.slice(0, 3);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        // Quilting: a diamond stitch pattern with a little weave noise.
+        const stitch = (x + y) % 6 === 0 || (x - y + 64) % 6 === 0;
+        t.set(x, y, tone(cloth, stitch ? 0.1 : 0.55 + (pixelHash(seed, x, y) - 0.5) * 0.35));
+      }
+    }
+    if (r.feature === 'head') {
+      for (let y = 3; y <= 12; y++) {
+        for (let x = 3; x <= 12; x++) {
+          const edge = x === 3 || x === 12 || y === 3 || y === 12;
+          const c = p[3]!;
+          t.set(x, y, edge ? [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8] : c);
+        }
+      }
+    } else if (r.feature === 'side') {
+      // The lower part of the side is the frame.
+      for (let y = 10; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, y === 10 ? [p[3]![0] * 0.7, p[3]![1] * 0.7, p[3]![2] * 0.7] : p[3]!);
+    }
+  },
+
+  /** Falling rain: thin translucent streaks on transparent. colors: [streak]. */
+  rain: (t, p, _r, seed) => {
+    for (let i = 0; i < TILE * TILE; i++) t.set(i % TILE, Math.floor(i / TILE), p[0]!, 0);
+    for (let k = 0; k < 4; k++) {
+      const x = Math.floor(pixelHash(seed, k, 0) * TILE);
+      const y0 = Math.floor(pixelHash(seed, k, 1) * TILE);
+      for (let j = 0; j < 6; j++) t.set(x, (y0 + j) % TILE, p[0]!, 255);
+    }
+  },
+
+  /** Falling snow: soft white flakes on transparent. */
+  snow_flakes: (t, p, _r, seed) => {
+    for (let i = 0; i < TILE * TILE; i++) t.set(i % TILE, Math.floor(i / TILE), p[0]!, 0);
+    for (let k = 0; k < 7; k++) {
+      const x = Math.floor(pixelHash(seed, k, 0) * (TILE - 1));
+      const y = Math.floor(pixelHash(seed, k, 1) * (TILE - 1));
+      t.set(x, y, p[0]!, 255);
+      if (k % 2 === 0) t.set(x + 1, y, p[0]!, 255);
+    }
+  },
+
   /** A round fruit with a stem and a leaf. colors: [skin dark, mid, light, highlight, stem, leaf]. */
   fruit: (t, p, _r, seed) => {
     const skin = p.slice(0, 4);

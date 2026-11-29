@@ -144,6 +144,25 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .hurt-flash.on { animation: hurtflash 0.45s ease-out; }
 @keyframes hurtflash { 0% { opacity: 1; } 100% { opacity: 0; } }
 .reduced-motion .hurt-flash.on { animation-duration: 0.8s; animation-timing-function: linear; }
+.effects { position: absolute; left: 0.6rem; top: 2.6rem; margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; pointer-events: none; }
+.effect { display: flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.5rem; background: rgba(12, 15, 19, 0.72); border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.8rem; }
+.effect em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.effect-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #7fd1ff; }
+.effect-poison .effect-dot, .effect-hunger .effect-dot, .effect-slowness .effect-dot, .effect-mining_fatigue .effect-dot { background: #8bc34a; border-radius: 0.1rem; }
+.effect-regeneration .effect-dot { background: #ff7ab0; }
+.effect-resistance .effect-dot { background: #9aa6b2; }
+.effect-fire_resistance .effect-dot { background: #ff9a3a; }
+.effect-haste .effect-dot { background: #f2d24a; }
+.screen-sleep { position: absolute; inset: 0; }
+.sleep-overlay { position: absolute; inset: 0; display: grid; place-items: end center; padding-bottom: 18vh; background: rgba(4, 6, 14, 0.82); animation: sleepfade 2.5s ease-in; }
+@keyframes sleepfade { from { background: rgba(4, 6, 14, 0); } }
+.reduced-motion .sleep-overlay { animation: none; }
+.sleep-panel { display: grid; justify-items: center; gap: 0.6rem; text-align: center; }
+.sleep-text { font-size: 1.3rem; margin: 0; }
+.stats-body h2 { font-size: 0.95rem; margin: 0.6rem 0 0.25rem; color: var(--muted); }
+.stats-list { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 1.5rem; margin: 0; }
+.stats-list dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.screen-stats .panel, .screen-stats { max-height: 100%; overflow: auto; }
 .screen-death .death-cause { font-size: 1.1rem; }
 .shield { width: 0.95rem; height: 1.05rem; clip-path: polygon(50% 0, 100% 14%, 92% 62%, 50% 100%, 8% 62%, 0 14%); background: #20262c; box-shadow: inset 0 0 0 2px #0b0e11; }
 .shield.full { background: linear-gradient(135deg, #e8edf2, #9aa6b2 60%, #6d7884); }

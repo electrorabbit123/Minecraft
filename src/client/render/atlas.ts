@@ -7,6 +7,9 @@ import { bakeTextures, type TextureSet } from './textureGen.ts';
 
 export const CRACK_STAGES = 10;
 
+/** Textures used by client-side effects rather than blocks or items (weather particles). */
+export const EFFECT_TEXTURES = ['weather_rain', 'weather_snow'] as const;
+
 export interface TextureLayers {
   tiles: Uint8ClampedArray[];
   layerOf: ReadonlyMap<string, number>;
@@ -17,6 +20,7 @@ export const buildTextureLayers = (content: GameContent, textures: TextureSet): 
   const names = [...content.blocks.textureNames];
   for (const item of content.items.defs.values()) if (item.texture && !names.includes(item.texture)) names.push(item.texture);
   for (let i = 0; i < CRACK_STAGES; i++) names.push(`crack_${i}`);
+  for (const n of EFFECT_TEXTURES) names.push(n);
   const baked = bakeTextures(textures, names);
   return { tiles: baked.tiles, layerOf: new Map(names.map((n, i) => [n, i])), missing: baked.missing };
 };

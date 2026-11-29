@@ -1217,5 +1217,40 @@
   "time": 100,
   "xp": 0.35,
   "category": "smelting"
+ },
+ {
+  "id": "lw:bed",
+  "type": "shaped",
+  "pattern": [
+   "BBB",
+   "PPP"
+  ],
+  "key": {
+   "B": "#bedding",
+   "P": "#planks"
+  },
+  "result": {
+   "item": "lw:bed",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:gilded_apple",
+  "type": "shaped",
+  "pattern": [
+   "GGG",
+   "GAG",
+   "GGG"
+  ],
+  "key": {
+   "G": "lw:gold_ingot",
+   "A": "lw:apple"
+  },
+  "result": {
+   "item": "lw:gilded_apple",
+   "count": 1
+  },
+  "category": "misc"
  }
 ]

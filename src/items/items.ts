@@ -8,6 +8,7 @@
 import { ValidationReport } from '../core/errors.ts';
 import { Registry, isValidId } from '../core/registry.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
+import { isEffectId } from '../survival/effects.ts';
 
 export const TOOL_TYPES = ['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'shears'] as const;
 export type ToolType = (typeof TOOL_TYPES)[number];
@@ -56,6 +57,8 @@ export interface FoodDef {
   readonly alwaysEdible?: boolean;
   /** Ticks to eat (default 32). */
   readonly eatTicks?: number;
+  /** Status effects given when eaten. */
+  readonly effects?: readonly { id: string; seconds: number; level: number }[];
 }
 
 export interface ItemDef {
@@ -144,6 +147,9 @@ export class ItemRegistry {
         const f = r.food;
         if (!(Number.isInteger(f.nutrition) && f.nutrition >= 0 && f.nutrition <= 20) || !(f.saturation >= 0 && f.saturation <= 2)) report.error(`${where}: food needs a whole nutrition of 0..20 and a saturation of 0..2`);
         if (f.eatTicks !== undefined && !(Number.isInteger(f.eatTicks) && f.eatTicks >= 1 && f.eatTicks <= 200)) report.error(`${where}: eatTicks must be 1..200`);
+        for (const e of f.effects ?? []) {
+          if (!isEffectId(e.id) || !(e.seconds > 0 && e.seconds <= 3600) || !(Number.isInteger(e.level) && e.level >= 1 && e.level <= 5)) report.error(`${where}: food effect needs a known id, 1..3600 seconds and level 1..5`);
+        }
         tags.add('food');
       }
       if (r.fuel !== undefined && !(r.fuel > 0)) report.error(`${where}: fuel must be a positive number of ticks`);
