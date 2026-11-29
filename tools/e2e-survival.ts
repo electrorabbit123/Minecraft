@@ -273,6 +273,8 @@ try {
   await page.waitForFunction(`${g}.window === null`, undefined, { timeout: 15_000 });
   await page.waitForFunction(`(() => { const c = ${g}.chests.chests.get('${chestPos.x},${chestPos.y},${chestPos.z}'); return c && !c.open && c.progress === 0; })()`, undefined, { timeout: 15_000 });
   check(true, 'closing the window shuts the lid again');
+  await page.waitForTimeout(600);
+  check((await page.evaluate(`window.__lw.app.screens.active`)) === null, 'Escape closes a menu without opening the pause screen');
   // Look at the furnace's front from a few blocks away (as a spectator, so terrain is no obstacle).
   await page.evaluate(`${g}.sendCommand('/gamemode spectator')`);
   await page.waitForFunction(`${g}.mode === 'spectate'`, undefined, { timeout: 15_000 });

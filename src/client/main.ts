@@ -110,6 +110,7 @@ class App {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (e.key === 'Escape') this.escapeHeld = true;
         if (this.capture) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -122,10 +123,35 @@ class App {
       },
       true,
     );
+    // Taking the pointer back while Escape is still held would let the browser treat that same key
+    // press as "release the pointer", which reads as a request to pause. Wait for the key to come up.
+    window.addEventListener(
+      'keyup',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        this.escapeHeld = false;
+        if (this.lockPending) {
+          this.lockPending = false;
+          this.lockPointer();
+        }
+      },
+      true,
+    );
+    window.addEventListener('blur', () => {
+      this.escapeHeld = false;
+      this.lockPending = false;
+    });
     window.addEventListener(
       'mousedown',
       (e) => {
-        if (!this.capture) return;
+        if (!this.capture) {
+          // A click that only takes the pointer back (after a menu) must not also dig or place.
+          if (e.target === this.canvas && document.pointerLockElement !== this.canvas && this.game?.isReady && !this.screens.active && this.pointerWasLockedOnce) {
+            e.stopPropagation();
+            this.lockPointer();
+          }
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         this.finishCapture(`Mouse${e.button}`);
@@ -135,8 +161,16 @@ class App {
     this.canvas.addEventListener('click', () => this.lockPointer());
     document.addEventListener('pointerlockchange', () => {
       // The browser releases the pointer on Escape without delivering the key: treat that as "pause".
-      if (document.pointerLockElement !== this.canvas && this.game?.isReady && !this.screens.active && !this.quitting && this.pointerWasLocked) this.screens.show('pause');
-      this.pointerWasLocked = document.pointerLockElement === this.canvas;
+      // A release right after the pointer was taken back from a closed menu is the tail of the key
+      // press that closed the menu, not a new request, so it does not pause.
+      const locked = document.pointerLockElement === this.canvas;
+      const justRelocked = performance.now() - this.lockedAt < 400;
+      if (!locked && this.game?.isReady && !this.screens.active && !this.quitting && this.pointerWasLocked && !justRelocked) this.screens.show('pause');
+      if (locked) {
+        this.lockedAt = performance.now();
+        this.pointerWasLockedOnce = true;
+      }
+      this.pointerWasLocked = locked;
       this.refreshPrompt();
     });
     window.addEventListener('beforeunload', () => {
@@ -153,6 +187,13 @@ class App {
   }
 
   private pointerWasLocked = false;
+  /** Escape is physically down; pointer lock waits for it to be released. */
+  private escapeHeld = false;
+  private lockPending = false;
+  /** Pointer lock has worked in this session (automated browsers may never grant it). */
+  private pointerWasLockedOnce = false;
+  /** When the pointer was last locked (to tell a menu-closing Escape from a pause request). */
+  private lockedAt = -Infinity;
 
   private finishCapture(code: string | null): void {
     const done = this.capture;
@@ -162,6 +203,10 @@ class App {
 
   private lockPointer(): void {
     if (!this.game?.isReady || this.screens.active || document.pointerLockElement === this.canvas) return;
+    if (this.escapeHeld) {
+      this.lockPending = true;
+      return;
+    }
     try {
       const result = this.canvas.requestPointerLock() as unknown;
       if (result instanceof Promise) result.catch(() => {});
