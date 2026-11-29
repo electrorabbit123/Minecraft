@@ -14,7 +14,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -94,9 +94,17 @@ export interface UseBlockMsg {
   y: number;
   z: number;
 }
-/** Use (right click) the held item on its own, e.g. putting on held armor. */
+/**
+ * Use (right click) the held item on its own: put on armor, or start / stop eating (eating needs
+ * the button held for the item's eating time; "stop" cancels).
+ */
 export interface UseItemMsg {
   t: 'useItem';
+  state: 'start' | 'stop';
+}
+/** Come back to life after dying. */
+export interface RespawnMsg {
+  t: 'respawn';
 }
 export interface OpenInventoryMsg {
   t: 'openInventory';
@@ -146,6 +154,7 @@ export type ClientMessage =
   | SelectMsg
   | UseBlockMsg
   | UseItemMsg
+  | RespawnMsg
   | FillRecipeMsg
   | OpenInventoryMsg
   | CloseWindowMsg
@@ -272,6 +281,33 @@ export interface WindowMsg {
   progress?: number;
   burn?: number;
 }
+/** The player's own vitals, sent when they change. */
+export interface VitalsMsg {
+  t: 'vitals';
+  health: number;
+  food: number;
+  saturation: number;
+  air: number;
+  maxAir: number;
+  xp: number;
+  /** Ticks left of the current meal (0 when not eating) and its total, for the eating indicator. */
+  eating: number;
+  eatTotal: number;
+}
+/** The player was hurt (for the screen flash and hurt sound). */
+export interface HurtMsg {
+  t: 'hurt';
+  source: string;
+  amount: number;
+}
+/** The player died; the client shows the death screen until it sends "respawn". */
+export interface DeathMsg {
+  t: 'death';
+  /** Localization key suffix: deaths.<cause>. */
+  cause: string;
+  /** Experience level that was lost. */
+  level: number;
+}
 /** A chest's lid opened (someone is looking inside) or closed; clients animate it. */
 export interface ChestLidMsg {
   t: 'chestLid';
@@ -316,6 +352,9 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | VitalsMsg
+  | HurtMsg
+  | DeathMsg
   | ChestLidMsg
   | InventoryMsg
   | WindowMsg
@@ -400,7 +439,10 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'openInventory':
       return { t: 'openInventory' };
     case 'useItem':
-      return { t: 'useItem' };
+      if (raw.state !== undefined && raw.state !== 'start' && raw.state !== 'stop') return null;
+      return { t: 'useItem', state: raw.state === 'stop' ? 'stop' : 'start' };
+    case 'respawn':
+      return { t: 'respawn' };
     case 'closeWindow':
       if (!isInt(raw.window, 0, 1e9)) return null;
       return { t: 'closeWindow', window: raw.window };

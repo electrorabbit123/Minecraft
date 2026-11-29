@@ -43,8 +43,19 @@ export interface RawItemDef {
   tags?: string[];
   tool?: ToolInfo;
   armor?: ArmorInfo;
+  food?: FoodDef;
   /** Burn time in ticks when used as furnace fuel. */
   fuel?: number;
+}
+
+export interface FoodDef {
+  /** Food points restored (0..20). */
+  readonly nutrition: number;
+  /** Saturation gained per food point (0..2). */
+  readonly saturation: number;
+  readonly alwaysEdible?: boolean;
+  /** Ticks to eat (default 32). */
+  readonly eatTicks?: number;
 }
 
 export interface ItemDef {
@@ -54,6 +65,7 @@ export interface ItemDef {
   readonly tags: ReadonlySet<string>;
   readonly tool: ToolInfo | null;
   readonly armor: ArmorInfo | null;
+  readonly food: FoodDef | null;
   /** Uses before it breaks (tools and armor); 0 when the item does not wear. */
   readonly durability: number;
   readonly fuel: number;
@@ -96,7 +108,7 @@ export class ItemRegistry {
     // One block item per placeable block, carrying the block's tags plus "block".
     for (const b of blocks.defs.values()) {
       if (b.modelType === 'none' || b.modelType === 'fluid' || b.tags.has('dev')) continue;
-      add({ id: b.id, maxStack: 64, tags: new Set(['block', ...b.tags]), tool: null, armor: null, durability: 0, fuel: b.tags.has('flammable') && b.tags.has('mineable') ? 300 : b.tags.has('sapling') ? 100 : 0, texture: '', block: b.id });
+      add({ id: b.id, maxStack: 64, tags: new Set(['block', ...b.tags]), tool: null, armor: null, food: null, durability: 0, fuel: b.tags.has('flammable') && b.tags.has('mineable') ? 300 : b.tags.has('sapling') ? 100 : 0, texture: '', block: b.id });
     }
     for (const r of raw) {
       const where = `item "${r?.id}"`;
@@ -128,8 +140,14 @@ export class ItemRegistry {
         tags.add('armor');
         tags.add(`armor_${a.slot}`);
       }
+      if (r.food) {
+        const f = r.food;
+        if (!(Number.isInteger(f.nutrition) && f.nutrition >= 0 && f.nutrition <= 20) || !(f.saturation >= 0 && f.saturation <= 2)) report.error(`${where}: food needs a whole nutrition of 0..20 and a saturation of 0..2`);
+        if (f.eatTicks !== undefined && !(Number.isInteger(f.eatTicks) && f.eatTicks >= 1 && f.eatTicks <= 200)) report.error(`${where}: eatTicks must be 1..200`);
+        tags.add('food');
+      }
       if (r.fuel !== undefined && !(r.fuel > 0)) report.error(`${where}: fuel must be a positive number of ticks`);
-      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
+      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, food: r.food ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
     }
     report.throwIfFailed('Item definitions', 'registry');
     reg.defs.freeze();

@@ -196,6 +196,7 @@ export class InventoryView {
       lines.push(el('span', { text: t('tooltip.armor', { defense: def.armor.defense }) }));
       if (def.armor.toughness > 0) lines.push(el('span', { text: t('tooltip.toughness', { toughness: def.armor.toughness }) }));
     }
+    if (def?.food) lines.push(el('span', { text: t('tooltip.food', { nutrition: def.food.nutrition }) }));
     if (def && def.durability > 0) lines.push(el('span', { text: t('tooltip.durability', { left: def.durability - (stack.data?.damage ?? 0), max: def.durability }) }));
     if (def && def.fuel > 0) lines.push(el('span', { text: t('tooltip.fuel', { seconds: Math.round(def.fuel / 20) }) }));
     this.tooltip.replaceChildren(...lines);

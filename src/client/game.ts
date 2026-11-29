@@ -15,7 +15,8 @@ import { getLogger, logHub } from '../core/log.ts';
 import { AABB, clamp, lerp } from '../core/math.ts';
 import { resolvePlacement } from '../blocks/placement.ts';
 import type { GameContent } from '../content/content.ts';
-import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
+import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
+import { SURVIVAL, type Difficulty } from '../survival/vitals.ts';
 import { breakTicks } from '../items/mining.ts';
 import { PortEndpoint } from '../net/transport.ts';
 import { raycastBlocks, type RayHit } from '../physics/collision.ts';
@@ -60,6 +61,10 @@ export interface GameCallbacks {
   /** A window opened, changed (msg) or closed (null). */
   onWindow(msg: WindowMsg | null): void;
   onModeChange(mode: GameMode): void;
+  /** The player was hurt (screen flash). */
+  onHurt(amount: number): void;
+  /** The player died; the death screen stays up until respawn(). */
+  onDeath(cause: string, level: number): void;
   /** The session cannot continue (worker crashed, rejected, world failed to open). */
   onFatal(key: string, detail: string): void;
 }
@@ -122,6 +127,11 @@ export class ClientGame {
   readonly entities = new Map<number, ClientItemEntity>();
   private readonly layerOf: ReadonlyMap<string, number>;
   private readonly entityMesh = new DynamicMeshBuilder();
+  /** Health, hunger, air and experience as last reported by the server. */
+  vitals: VitalsMsg | null = null;
+  dead = false;
+  /** Eating has been asked for and not yet stopped. */
+  private eatingRequested = false;
   /** Chest models and their lid animations. */
   readonly chests: ChestTracker;
   private lastDynamicAt = 0;
@@ -239,8 +249,8 @@ export class ClientGame {
   }
 
   /** Creates a world via the host worker (so spawn search never blocks the page). */
-  async createWorld(name: string, seed: string, mode: GameMode): Promise<string> {
-    const created = await this.control({ ctl: 'create', options: { name, seed, mode } }, 'created');
+  async createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty = 'normal'): Promise<string> {
+    const created = await this.control({ ctl: 'create', options: { name, seed, mode, difficulty } }, 'created');
     return created.meta.id;
   }
 
@@ -311,6 +321,18 @@ export class ClientGame {
         }
         break;
       }
+      case 'vitals':
+        this.vitals = msg;
+        break;
+      case 'hurt':
+        if (msg.amount > 0) this.callbacks.onHurt(msg.amount);
+        break;
+      case 'death':
+        this.dead = true;
+        this.eatingRequested = false;
+        this.dig = null;
+        this.callbacks.onDeath(msg.cause, msg.level);
+        break;
       case 'chestLid':
         this.chests.setOpen(msg.x, msg.y, msg.z, msg.open);
         break;
@@ -430,11 +452,11 @@ export class ClientGame {
     if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
       // A buffered press counts as a jump even if the key was released before this tick ran.
       const jump = input.consumePress('jump', performance.now()) || input.isDown('jump');
-      stepPlayer(body, { forward, strafe, jump, sprint: input.isDown('sprint'), crouch: input.isDown('crouch') }, this.world, this.content.blocks, cfg, this.mode);
+      stepPlayer(body, { forward, strafe, jump, sprint: this.canSprint() && input.isDown('sprint'), crouch: input.isDown('crouch') }, this.world, this.content.blocks, cfg, this.mode);
     }
     this.curEye = eyeHeight(body, cfg);
 
-    const flags = (input.isDown('sprint') ? MoveFlag.Sprint : 0) | (body.crouching ? MoveFlag.Crouch : 0) | (body.flying ? MoveFlag.Flying : 0);
+    const flags = (this.canSprint() && input.isDown('sprint') ? MoveFlag.Sprint : 0) | (body.crouching ? MoveFlag.Crouch : 0) | (body.flying ? MoveFlag.Flying : 0);
     const stamp = `${body.x.toFixed(4)},${body.y.toFixed(4)},${body.z.toFixed(4)},${body.yaw.toFixed(3)},${body.pitch.toFixed(3)},${flags}`;
     if (stamp !== this.lastSent || ++this.ticksSinceSend >= 20) {
       this.lastSent = stamp;
@@ -463,13 +485,28 @@ export class ClientGame {
     const usePressed = input.consumePress('use', now);
     const pickPressed = input.consumePress('pick_block', now);
     const hit = this.target;
-    if (this.mode === 'spectate') return;
+    if (this.mode === 'spectate' || this.dead) return;
+    // Eating: hold the use button with food in hand (unless pointing at a block with a window).
+    const heldFood = items.get(this.heldStack()?.item ?? '')?.food;
+    const pointingAtWindow = hit !== null && (() => {
+      const d = blocks.defOf(hit.state);
+      return (d.interaction !== '' || d.blockEntity !== '') && !input.isDown('crouch');
+    })();
+    const wantEat = !!heldFood && input.isDown('use') && !pointingAtWindow && this.mode === 'survive';
+    if (wantEat && !this.eatingRequested && (usePressed || input.isDown('use'))) {
+      this.eatingRequested = true;
+      this.endpoint?.send({ t: 'useItem', state: 'start' });
+    } else if (!wantEat && this.eatingRequested) {
+      this.eatingRequested = false;
+      this.endpoint?.send({ t: 'useItem', state: 'stop' });
+    }
+    if (wantEat) return;
     // Using a held piece of armor puts it on (swapping with whatever was worn), unless the target
     // is a block with its own window.
     if (usePressed && items.get(this.heldStack()?.item ?? '')?.armor) {
       const targetDef = hit ? blocks.defOf(hit.state) : null;
       if (!targetDef || !(targetDef.interaction || targetDef.blockEntity) || input.isDown('crouch')) {
-        this.endpoint?.send({ t: 'useItem' });
+        this.endpoint?.send({ t: 'useItem', state: 'start' });
         return;
       }
     }
@@ -592,6 +629,18 @@ export class ClientGame {
   }
 
   /** Sends one inventory operation for the open window; the server answers with the new contents. */
+  /** Survival players need some food in their stomach to sprint. */
+  canSprint(): boolean {
+    return this.mode !== 'survive' || !this.vitals || this.vitals.food > SURVIVAL.sprintMinFood;
+  }
+
+  /** Comes back to life after dying (the server picks the place). */
+  respawn(): void {
+    if (!this.dead) return;
+    this.dead = false;
+    this.endpoint?.send({ t: 'respawn' });
+  }
+
   /** Recipe book: asks the server to fill the open window's grid with a recipe. */
   fillRecipe(recipe: string, all: boolean): void {
     if (!this.window) return;

@@ -4,6 +4,7 @@
  * No text is hard-coded here; everything goes through localization keys.
  */
 import type { GameMode } from '../../physics/player.ts';
+import { DIFFICULTIES, type Difficulty } from '../../survival/vitals.ts';
 import type { WorldSummary } from '../../server/save/worldStorage.ts';
 import type { LoadStage } from '../game.ts';
 import { t } from '../i18n.ts';
@@ -20,7 +21,7 @@ export interface PlaceableBlock {
 export interface AppActions {
   listWorlds(): Promise<WorldSummary[]>;
   playWorld(id: string): void;
-  createWorld(name: string, seed: string, mode: GameMode): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty): void;
   deleteWorld(id: string): Promise<void>;
   renameWorld(id: string, name: string): Promise<void>;
   resume(): void;
@@ -39,9 +40,10 @@ export interface AppActions {
   /** The inventory window view (owned by the app; the screen only hosts it). */
   inventoryRoot(): HTMLElement;
   closeWindow(): void;
+  respawn(): void;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window';
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death';
 
 const formatCode = (code: string): string => {
   if (code.startsWith('Mouse')) return t(`input.mouse.${code.slice(5)}`);
@@ -110,7 +112,7 @@ export class Screens {
   escape(): boolean {
     const name = this.active;
     if (!name) return false;
-    if (name === 'loading' || name === 'title' || name === 'error') return true;
+    if (name === 'loading' || name === 'title' || name === 'error' || name === 'death') return true;
     if (name === 'pause') {
       this.actions.resume();
       return true;
@@ -161,6 +163,8 @@ export class Screens {
         return this.loading(String(arg ?? ''));
       case 'error':
         return this.error(arg as { title: string; detail: string });
+      case 'death':
+        return this.death(arg as { cause: string; level: number; name: string });
       case 'window':
         return el('div', { class: 'window-host' }, this.actions.inventoryRoot());
     }
@@ -254,7 +258,8 @@ export class Screens {
     const name = el('input', { type: 'text', maxLength: 64, value: t('create.default_name'), autofocus: true, id: 'world-name' });
     const seed = el('input', { type: 'text', maxLength: 64, placeholder: t('create.seed_placeholder'), id: 'world-seed', autocomplete: 'off', spellcheck: false });
     const mode = el('select', { id: 'world-mode' }, el('option', { value: 'survive', text: t('mode.survive') }), el('option', { value: 'build', text: t('mode.build') }), el('option', { value: 'spectate', text: t('mode.spectate') }));
-    const submit = (): void => this.actions.createWorld(name.value, seed.value, mode.value as GameMode);
+    const difficulty = el('select', { id: 'world-difficulty' }, ...DIFFICULTIES.map((d) => el('option', { value: d, text: t(`difficulty.${d}`), selected: d === 'normal' })));
+    const submit = (): void => this.actions.createWorld(name.value, seed.value, mode.value as GameMode, difficulty.value as Difficulty);
     const form = el(
       'form',
       {
@@ -266,9 +271,22 @@ export class Screens {
       field('create.name', name),
       field('create.seed', seed, 'create.seed_hint'),
       field('create.mode', mode, 'create.mode_hint'),
+      field('create.difficulty', difficulty, 'create.difficulty_hint'),
       el('div', { class: 'row' }, el('button', { type: 'submit', class: 'btn primary', text: t('create.submit'), id: 'btn-create' }), button('ui.back', () => this.back(), { variant: 'quiet' })),
     );
     return this.panel('create.title', form);
+  }
+
+  /** Shown when the player dies; the only ways on are respawning or leaving the world. */
+  private death(info: { cause: string; level: number; name: string }): HTMLElement {
+    return this.panel(
+      'death.title',
+      el('p', { class: 'death-cause', text: t(`deaths.${info.cause}`, { name: t('death.you') }) }),
+      el('p', { class: 'hint', text: t('death.items') }),
+      el('p', { class: 'hint', text: t('death.lost_level', { level: info.level }) }),
+      button('death.respawn', () => this.actions.respawn(), { variant: 'primary', id: 'btn-respawn' }),
+      button('death.quit', () => this.actions.quitToTitle(), { id: 'btn-death-quit' }),
+    );
   }
 
   private pause(): HTMLElement {

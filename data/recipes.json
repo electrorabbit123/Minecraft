@@ -1193,5 +1193,29 @@
    "item": "lw:glimmer_boots"
   },
   "category": "armor"
+ },
+ {
+  "id": "lw:roasted_dusk_cap",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:dusk_cap",
+  "result": {
+   "item": "lw:roasted_dusk_cap"
+  },
+  "time": 200,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:roasted_dusk_cap_smoking",
+  "type": "processing",
+  "machine": "smoking",
+  "input": "lw:dusk_cap",
+  "result": {
+   "item": "lw:roasted_dusk_cap"
+  },
+  "time": 100,
+  "xp": 0.35,
+  "category": "smelting"
  }
 ]

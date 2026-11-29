@@ -285,6 +285,24 @@ try {
   await page.screenshot({ path: `${shots}/09-chest-open.png` });
   await page.evaluate(`${g}.sendCommand('/gamemode survival')`);
   await page.waitForFunction(`${g}.mode === 'survive'`, undefined, { timeout: 15_000 });
+  /* ---- survival HUD, death and respawn ---- */
+  step = 'vitals';
+  await page.evaluate(`${g}.sendCommand('/xp 25')`);
+  await page.waitForSelector('.vitals:not([hidden]) .heart.full', { timeout: 15_000 });
+  check((await page.locator('.hearts .heart.full').count()) === 10, 'the HUD shows ten full hearts');
+  check((await page.locator('.food .drumstick').count()) === 10, 'the HUD shows the food row');
+  await page.waitForFunction(`document.querySelector('.xp-level') && document.querySelector('.xp-level').textContent === '2'`, undefined, { timeout: 15_000 });
+  check(true, 'experience shows as a level on the bar');
+  await page.screenshot({ path: `${shots}/10-survival-hud.png` });
+  step = 'death';
+  await page.evaluate(`${g}.sendCommand('/kill')`);
+  await page.waitForSelector('.screen-death', { timeout: 15_000 });
+  check((await page.textContent('.screen-death .death-cause'))?.includes('You') === true, 'dying shows the death screen with the cause');
+  await page.screenshot({ path: `${shots}/11-death.png` });
+  await page.click('#btn-respawn');
+  await page.waitForFunction(`!${g}.dead && window.__lw.app.screens.active === null`, undefined, { timeout: 15_000 });
+  await page.waitForFunction(`${g}.vitals && ${g}.vitals.health === 20`, undefined, { timeout: 15_000 });
+  check(true, 'respawning returns to the game with full health');
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {
   failures.push(`exception during "${step}": ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);

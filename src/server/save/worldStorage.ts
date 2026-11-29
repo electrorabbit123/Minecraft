@@ -16,6 +16,7 @@ import { REGION_SIZE, chunkToRegion, chunkToRegionLocal } from '../../core/coord
 import { GameError } from '../../core/errors.ts';
 import { getLogger } from '../../core/log.ts';
 import type { GameMode } from '../../physics/player.ts';
+import { DIFFICULTIES, type Difficulty } from '../../survival/vitals.ts';
 import type { KeyValueStore } from './store.ts';
 
 const log = getLogger('save');
@@ -46,6 +47,7 @@ export interface WorldMeta {
   dayTime: number;
   timeFrozen: boolean;
   defaultMode: GameMode;
+  difficulty: Difficulty;
   spawn: { x: number; y: number; z: number } | null;
   /** True while a server has the world open; still true on load means the last session crashed. */
   sessionOpen: boolean;
@@ -67,6 +69,9 @@ export interface PlayerRecord {
   inventory?: unknown;
   selected?: number;
   xp?: number;
+  /** Health, hunger and air as saved; validated when restored. */
+  vitals?: unknown;
+  dead?: boolean;
 }
 
 type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
@@ -179,6 +184,7 @@ const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
     dayTime: Math.max(0, num(m.dayTime, 0)),
     timeFrozen: m.timeFrozen === true,
     defaultMode: validMode(m.defaultMode),
+    difficulty: (DIFFICULTIES as readonly unknown[]).includes(m.difficulty) ? (m.difficulty as Difficulty) : 'normal',
     spawn: spawn && typeof spawn.x === 'number' && typeof spawn.y === 'number' && typeof spawn.z === 'number' ? { x: spawn.x, y: spawn.y, z: spawn.z } : null,
     sessionOpen: m.sessionOpen === true,
   };
@@ -302,6 +308,8 @@ export class WorldStorage {
       inventory: p.inventory,
       selected: typeof p.selected === 'number' ? p.selected : 0,
       xp: typeof p.xp === 'number' ? p.xp : 0,
+      vitals: p.vitals,
+      dead: p.dead === true,
     };
   }
 

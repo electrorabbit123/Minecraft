@@ -1450,5 +1450,28 @@
   ],
   "seed": 108,
   "feature": "hollow"
+ },
+ "item_apple": {
+  "gen": "fruit",
+  "colors": [
+   "#5e1010",
+   "#a31e1e",
+   "#d8392c",
+   "#ff8a6a",
+   "#4a2f17",
+   "#4f8a2a"
+  ],
+  "seed": 320
+ },
+ "item_roasted_dusk_cap": {
+  "gen": "cap",
+  "colors": [
+   "#3b220f",
+   "#6b3d1a",
+   "#9a5a28",
+   "#d49a5a",
+   "#e8d2a8"
+  ],
+  "seed": 321
  }
 }

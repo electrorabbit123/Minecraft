@@ -5,6 +5,7 @@
  */
 import { TintType, type BlockRegistry } from '../../blocks/registry.ts';
 import type { ItemRegistry } from '../../items/items.ts';
+import { levelOf } from '../../survival/vitals.ts';
 import type { WireStack } from '../../net/protocol.ts';
 import type { DebugInfo } from '../game.ts';
 import { t } from '../i18n.ts';
@@ -120,6 +121,16 @@ export class Hud {
   private readonly debug: HTMLElement;
   private readonly armor: HTMLElement;
   private lastArmor = -1;
+  private readonly hearts: HTMLElement;
+  private readonly food: HTMLElement;
+  private readonly air: HTMLElement;
+  private readonly xp: HTMLElement;
+  private readonly xpFill: HTMLElement;
+  private readonly xpLevel: HTMLElement;
+  private readonly vitalsEl: HTMLElement;
+  private readonly eatBar: HTMLElement;
+  private readonly hurtFlash: HTMLElement;
+  private lastVitals = '';
   private readonly icons: BlockIcons;
   private readonly items: ItemRegistry;
   private lastHotbar = '';
@@ -141,7 +152,22 @@ export class Hud {
     this.prompt = el('div', { class: 'prompt', role: 'status' });
     this.debug = el('pre', { class: 'debug', hidden: true });
     this.armor = el('div', { class: 'armor-bar', role: 'meter', hidden: true });
-    this.root = el('div', { class: 'hud', hidden: true }, this.crosshair, this.coords, this.notices, this.prompt, this.itemName, this.armor, this.hotbar, this.debug);
+    this.hearts = el('div', { class: 'stat-row hearts', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '20' });
+    this.food = el('div', { class: 'stat-row food', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '20' });
+    this.air = el('div', { class: 'stat-row air', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '10', hidden: true });
+    this.xpFill = el('span', { class: 'xp-fill' });
+    this.xpLevel = el('em', { class: 'xp-level' });
+    this.xp = el('div', { class: 'xp-bar', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.xpFill, this.xpLevel);
+    this.vitalsEl = el(
+      'div',
+      { class: 'vitals', hidden: true },
+      el('div', { class: 'vitals-left' }, this.armor, this.hearts),
+      el('div', { class: 'vitals-right' }, this.air, this.food),
+      this.xp,
+    );
+    this.eatBar = el('div', { class: 'eat-bar', role: 'progressbar', 'aria-label': t('hud.eating'), hidden: true }, el('span'));
+    this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.crosshair, this.eatBar, this.coords, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -153,7 +179,7 @@ export class Hud {
     this.crosshair.hidden = !groups.crosshair;
     this.hotbar.hidden = !groups.hotbar;
     this.itemName.hidden = !groups.hotbar;
-    this.armor.classList.toggle('suppressed', !groups.hotbar);
+    this.vitalsEl.classList.toggle('suppressed', !groups.hotbar);
     this.coords.hidden = !groups.coordinates;
   }
 
@@ -179,6 +205,50 @@ export class Hud {
       icons.push(el('span', { class: `shield ${fill}`, 'aria-hidden': 'true' }));
     }
     this.armor.replaceChildren(...icons, el('em', { text: String(shown), 'aria-hidden': 'true' }));
+  }
+
+  /**
+   * Health (hearts), food, air (only while it is not full) and the experience bar. Each row is a
+   * meter with a text label, and icons change shape as well as colour when they empty.
+   */
+  updateVitals(v: { health: number; food: number; air: number; maxAir: number; xp: number; eating: number; eatTotal: number } | null, visible: boolean): void {
+    const show = visible && v !== null;
+    const { level, progress } = levelOf(v?.xp ?? 0);
+    const air10 = v ? Math.ceil((v.air / v.maxAir) * 10) : 10;
+    const stamp = show ? `${Math.ceil(v!.health)}|${v!.food}|${air10}|${level}|${progress.toFixed(2)}|${v!.eating}|${v!.eatTotal}` : 'hidden';
+    if (stamp === this.lastVitals) return;
+    this.lastVitals = stamp;
+    this.vitalsEl.hidden = !show;
+    this.eatBar.hidden = !show || !v || v.eating <= 0 || v.eatTotal <= 0;
+    if (!show || !v) return;
+    const row = (host: HTMLElement, value: number, max: number, cls: string, labelKey: string): void => {
+      const pts = Math.max(0, Math.ceil(value));
+      host.setAttribute('aria-label', t(labelKey, { value: max === 10 ? air10 : pts }));
+      host.setAttribute('aria-valuenow', String(max === 10 ? air10 : pts));
+      const icons: HTMLElement[] = [];
+      for (let i = 0; i < 10; i++) {
+        const fill = max === 10 ? (air10 > i ? 'full' : 'empty') : pts >= i * 2 + 2 ? 'full' : pts === i * 2 + 1 ? 'half' : 'empty';
+        icons.push(el('span', { class: `${cls} ${fill}`, 'aria-hidden': 'true' }));
+      }
+      host.replaceChildren(...icons);
+    };
+    row(this.hearts, v.health, 20, 'heart', 'hud.health');
+    this.hearts.classList.toggle('low', v.health <= 4);
+    row(this.food, v.food, 20, 'drumstick', 'hud.food');
+    this.air.hidden = v.air >= v.maxAir;
+    if (!this.air.hidden) row(this.air, v.air, 10, 'bubble', 'hud.air');
+    this.xpFill.style.width = `${(progress * 100).toFixed(1)}%`;
+    this.xpLevel.textContent = level > 0 ? String(level) : '';
+    this.xp.setAttribute('aria-label', t('hud.level', { level }));
+    this.xp.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+    if (!this.eatBar.hidden) (this.eatBar.firstElementChild as HTMLElement).style.width = `${((1 - v.eating / v.eatTotal) * 100).toFixed(0)}%`;
+  }
+
+  /** A short red flash at the screen edges when hurt (dimmed, not removed, with reduced motion). */
+  flashHurt(): void {
+    this.hurtFlash.classList.remove('on');
+    void this.hurtFlash.offsetWidth;
+    this.hurtFlash.classList.add('on');
   }
 
   updateHotbar(slots: readonly (WireStack | null)[], selected: number): void {

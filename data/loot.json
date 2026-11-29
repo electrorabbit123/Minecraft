@@ -337,6 +337,27 @@
       ]
      }
     ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:apple",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.03
+       }
+      ]
+     }
+    ]
    }
   ]
  },
@@ -457,6 +478,27 @@
         "function": "set_count",
         "min": 1,
         "max": 2
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:apple",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.03
        }
       ]
      }

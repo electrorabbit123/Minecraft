@@ -69,9 +69,9 @@ export const wearFor = (items: ItemRegistry, held: ItemStack | null, action: 'mi
  * it atomically in the same inventory change).
  */
 export const applyWear = (items: ItemRegistry, stack: ItemStack, amount: number): ItemStack | null => {
-  const tool = items.get(stack.item)?.tool;
-  if (!tool || amount <= 0) return stack;
+  const max = items.get(stack.item)?.durability ?? 0;
+  if (max <= 0 || amount <= 0) return stack;
   const damage = (stack.data?.damage ?? 0) + amount;
-  if (damage >= tool.durability) return null;
+  if (damage >= max) return null;
   return { ...stack, data: { ...stack.data, damage } };
 };

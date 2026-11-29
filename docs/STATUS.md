@@ -76,5 +76,23 @@ Known limitations
 - Armor does not reduce damage or wear yet, because nothing deals damage until M3; worn armor is
   not drawn on a player model (there is no third-person view yet).
 
-## M3-M12: not started
+## M3 Survival core: in progress (slice A done)
+- Vitals: health, food, saturation, exhaustion, air, experience levels (src/survival/vitals.ts, pure
+  and unit-tested); natural healing paid for in hunger; starvation by difficulty (easy stops at 10,
+  normal at 1, hard kills; peaceful has no hunger and heals on its own).
+- One damage pipeline (mode immunity, damage-immunity frames, armor reduction and wear) with
+  sources fall, drown, suffocate, starve, void, generic and kill. Fall damage, ground contact and
+  submersion are worked out by the server, never taken from the client.
+- Food: apples (sometimes from broadleaf leaves) and roasted dusk caps (smelt or smoke the
+  mushroom); eating needs the use button held for the eating time and cancels when released.
+- Sprinting needs more than 6 food; sprinting, swimming, jumping and digging make you hungry.
+- Death drops everything carried and loses experience; death screen with the cause and the level
+  lost; respawn at the world spawn; quitting while dead brings you back alive. Others get a notice.
+- Difficulty per world (create screen, /difficulty); commands /kill, /heal, /xp.
+- HUD: hearts (half hearts, pulse when low), food, air bubbles under water, armor, experience bar
+  with level, eating progress, red flash when hurt. Vitals are saved with the player.
+- Still to do in M3: beds and spawn points, sleeping through the night, weather, status effects
+  and attribute modifiers, statistics, fire and lava.
+
+## M4-M12: not started
 See docs/PLAN.md.

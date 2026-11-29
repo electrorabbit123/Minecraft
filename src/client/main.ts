@@ -178,7 +178,12 @@ class App {
     return {
       listWorlds: async () => listWorlds(await this.getStore()),
       playWorld: (id) => void this.play(async () => id),
-      createWorld: (name, seed, mode) => void this.play((game) => game.createWorld(name, seed, mode)),
+      createWorld: (name, seed, mode, difficulty) => void this.play((game) => game.createWorld(name, seed, mode, difficulty)),
+      respawn: () => {
+        this.game?.respawn();
+        this.screens.clear();
+        this.lockPointer();
+      },
       deleteWorld: async (id) => {
         await deleteWorld(await this.getStore(), id);
         if (this.settings.lastWorld === id) this.updateSettings({ lastWorld: '' });
@@ -278,6 +283,12 @@ class App {
           }
         },
         onModeChange: (mode: GameMode) => this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) })),
+        onHurt: () => this.hud.flashHurt(),
+        onDeath: (cause, level) => {
+          // Show the screen first so releasing the pointer is not taken as a request to pause.
+          this.screens.show('death', { cause, level });
+          if (document.pointerLockElement) document.exitPointerLock();
+        },
         onFatal: (key, detail) => this.fail(t(key), detail),
       });
     } catch (e) {
@@ -366,6 +377,7 @@ class App {
     const info = game.debugInfo();
     this.hud.updateHotbar(game.inventory, game.selectedSlot);
     this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, game.mode === 'survive');
+    this.hud.updateVitals(game.vitals, game.mode === 'survive' && !game.dead);
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);
     if (this.screens.active === null && !this.input.enabled) this.onScreenChange(null);

@@ -510,6 +510,38 @@ const GENERATORS: Record<string, Generator> = {
     }
   },
 
+  /** A round fruit with a stem and a leaf. colors: [skin dark, mid, light, highlight, stem, leaf]. */
+  fruit: (t, p, _r, seed) => {
+    const skin = p.slice(0, 4);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const dx = (x - 7.5) / 5.5, dy = (y - 9) / 5.2;
+        // A slight dent at the top where the stem goes in.
+        const dent = y < 6 && Math.abs(x - 7.5) < 1.5 ? 0.25 : 0;
+        if (dx * dx + dy * dy > 1 - dent) continue;
+        const light = 0.62 - dx * 0.3 - dy * 0.32 + (pixelHash(seed, x, y) - 0.5) * 0.12;
+        t.set(x, y, tone(skin, light));
+      }
+    }
+    t.set(5, 6, p[3]!);
+    t.set(5, 7, p[3]!);
+    for (let y = 1; y <= 4; y++) t.set(8 - (y > 2 ? 0 : 1) + 1, y, p[4]!);
+    for (const [x, y] of [[10, 2], [11, 2], [11, 3], [12, 3], [10, 3]] as const) t.set(x, y, p[5]!);
+  },
+
+  /** A mushroom cap seen from the side with a short stalk, browned. colors: cap dark -> light, then stalk. */
+  cap: (t, p, _r, seed) => {
+    const cap = p.slice(0, 4);
+    for (let y = 3; y <= 9; y++) {
+      const half = Math.round(Math.sqrt(Math.max(0, 1 - ((9 - y) / 6.5) ** 2)) * 6.5);
+      for (let x = 8 - half; x < 8 + half; x++) {
+        const v = 0.7 - ((x - 8) / 7) * 0.3 - (y - 6) * 0.06 + (pixelHash(seed, x, y) - 0.5) * 0.25;
+        t.set(x, y, tone(cap, y === 9 ? 0.05 : v));
+      }
+    }
+    for (let y = 10; y <= 13; y++) for (let x = 6; x <= 9; x++) t.set(x, y, x === 9 || y === 13 ? cap[1]! : p[4]!);
+  },
+
   /** A bar with a bevelled top. colors dark -> light. */
   ingot: (t, p) => {
     for (let y = 5; y <= 11; y++) {

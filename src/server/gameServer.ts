@@ -43,6 +43,8 @@ const MODE_COMMAND_NAMES: Record<GameMode, string> = { survive: 'survival', buil
 import { ChunkStatus, type Chunk } from '../world/chunk.ts';
 import { encodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
+import { DIFFICULTIES, newVitals, sanitizeVitals, serializeVitals, type Difficulty, type Vitals } from '../survival/vitals.ts';
+import { SurvivalSystem } from './survivalSystem.ts';
 import { World } from '../world/world.ts';
 import type { ChunkSource } from './chunkSource.ts';
 import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets } from './chunkStreamer.ts';
@@ -112,6 +114,10 @@ export class ServerPlayer implements ItemPlayer {
   readonly items = new PlayerItemState();
   /** Survival dig in progress: target block and the tick it started. */
   dig: { x: number; y: number; z: number; tick: number } | null = null;
+  vitals: Vitals = newVitals();
+  dead = false;
+  eating: { slot: number; item: string; done: number; total: number } | null = null;
+  vitalsStamp = '';
 
   constructor(endpoint: Endpoint<ServerMessage, never>) {
     this.endpoint = endpoint;
@@ -134,6 +140,7 @@ export interface CreateWorldOptions {
   name: string;
   seed: string;
   mode: GameMode;
+  difficulty?: Difficulty;
 }
 
 export class GameServer {
@@ -152,6 +159,7 @@ export class GameServer {
   readonly itemEntities: ItemEntities;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
+  readonly survival: SurvivalSystem;
   /** Gameplay randomness (drops, scatter). Seeded from the world, separate from generation streams. */
   readonly random: Random;
 
@@ -189,6 +197,12 @@ export class GameServer {
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
+    this.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, meta.difficulty, {
+      onDeath: (p, cause) => {
+        for (const other of this.players) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params: { name: p.name } });
+        log.info('Player died', { player: p.id, cause });
+      },
+    });
     this.itemSystem.onChestOpenChanged = (be, open) => {
       const key = chunkKey(blockToChunk(be.x), blockToChunk(be.z));
       for (const p of this.players) if (p.sent.has(key)) p.endpoint.send({ t: 'chestLid', x: be.x, y: be.y, z: be.z, open });
@@ -250,6 +264,7 @@ export class GameServer {
       dayTime: 1000,
       timeFrozen: false,
       defaultMode: options.mode,
+      difficulty: options.difficulty ?? 'normal',
       spawn: GameServer.findWorldSpawn(content, seedText),
       sessionOpen: false,
     };
@@ -385,9 +400,14 @@ export class GameServer {
       else this.audit(player, 'out_of_order', `${msg.t} before hello`);
       return;
     }
+    // The dead can only come back, talk to the server about the session, or use commands.
+    if (player.dead && !['respawn', 'ping', 'viewDistance', 'command', 'closeWindow'].includes(msg.t)) return;
     switch (msg.t) {
       case 'hello':
         this.audit(player, 'out_of_order', 'duplicate hello');
+        break;
+      case 'respawn':
+        if (player.phase === 'playing') this.handleRespawn(player);
         break;
       case 'move':
         if (player.phase === 'playing') this.handleMove(player, msg);
@@ -425,7 +445,9 @@ export class GameServer {
         if (player.phase === 'playing') this.itemSystem.fillRecipe(player, msg.window, msg.recipe, msg.all);
         break;
       case 'useItem':
-        if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.useHeld(player);
+        if (player.phase !== 'playing' || player.mode === 'spectate') break;
+        if (msg.state === 'stop') this.survival.stopEating(player);
+        else if (!this.itemSystem.useHeld(player)) this.survival.startEating(player);
         break;
       case 'openInventory':
         if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
@@ -497,6 +519,14 @@ export class GameServer {
           player.pitch = record.pitch;
           player.mode = record.mode;
           player.flying = record.flying && record.mode !== 'survive';
+          player.vitals = sanitizeVitals(record.vitals);
+          if (record.dead) {
+            // Quit while dead: come back to life at the world spawn.
+            player.vitals = newVitals();
+            player.x = spawn.x;
+            player.y = spawn.y;
+            player.z = spawn.z;
+          }
           const rejected = this.itemSystem.restore(player.items, record);
           if (rejected > 0) log.warn('Some saved inventory stacks were invalid and were removed', { player: id, rejected });
           player.isNew = false;
@@ -591,6 +621,21 @@ export class GameServer {
     player.endpoint.send({ t: 'mode', mode: player.mode });
   }
 
+  /** Back to life at the world spawn (beds and other spawn points come later). */
+  private handleRespawn(player: ServerPlayer): void {
+    if (!this.survival.respawn(player)) return;
+    const spawn = this.meta.spawn ?? { x: 8.5, y: this.dimension.seaLevel + 1, z: 8.5 };
+    const pos = this.world.isLoaded(Math.floor(spawn.x), Math.floor(spawn.z)) ? this.findSafePosition(spawn.x, spawn.y, spawn.z) : null;
+    player.x = pos?.x ?? spawn.x;
+    player.y = pos?.y ?? spawn.y;
+    player.z = pos?.z ?? spawn.z;
+    player.flying = player.mode === 'spectate' || !pos;
+    player.lastMoveTick = this.tickCount;
+    player.dirty = true;
+    this.survival.resetFall(player);
+    this.correct(player, 'teleport');
+  }
+
   /* ---------------------------------------------------------------------------------------- */
   /* Movement                                                                                  */
   /* ---------------------------------------------------------------------------------------- */
@@ -623,6 +668,7 @@ export class GameServer {
         return this.correct(player);
       }
     }
+    const from = { x: player.x, y: player.y, z: player.z };
     player.x = msg.x;
     player.y = msg.y;
     player.z = msg.z;
@@ -640,6 +686,7 @@ export class GameServer {
     player.crouching = (msg.flags & MoveFlag.Crouch) !== 0;
     player.lastMoveTick = this.tickCount;
     player.dirty = true;
+    this.survival.onMove(player, from, (msg.flags & MoveFlag.Sprint) !== 0 && this.survival.canSprint(player));
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -706,6 +753,7 @@ export class GameServer {
       for (const drop of this.content.loot.blockDrops(state, { random: this.random, tool: held }, canHarvest(items, def, held))) {
         this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
       }
+      this.survival.onDig(player);
       const wear = wearFor(items, held, needed === 0 ? 'mine_instant' : 'mine');
       if (held && wear > 0) this.itemSystem.setHeld(player, applyWear(items, held, wear));
       return;
@@ -850,7 +898,7 @@ export class GameServer {
     this.blockEntities.tick();
     const playing = this.players.filter((p) => p.phase === 'playing');
     this.itemEntities.tick(
-      playing.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, alive: p.mode !== 'spectate' })),
+      playing.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, alive: p.mode !== 'spectate' && !p.dead })),
       (playerId, stack) => {
         const p = playing.find((q) => q.id === playerId);
         if (!p) return 0;
@@ -858,6 +906,7 @@ export class GameServer {
         return stack.count - left;
       },
     );
+    this.survival.tick(playing);
     this.itemSystem.flush(playing);
     this.itemSystem.replicate(playing);
     this.flushBlockUpdates();
@@ -1070,10 +1119,64 @@ export class GameServer {
             p.z = a.z as number;
             p.lastMoveTick = this.tickCount;
             p.dirty = true;
+            this.survival.resetFall(p);
             // The destination may not be loaded yet; fly so the player does not fall through missing terrain.
             if (!this.world.isLoaded(Math.floor(p.x), Math.floor(p.z))) p.flying = true;
             this.correct(p, 'teleport');
             ctx.reply({ level: 'info', key: 'command.tp.done', params: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'kill',
+      permission: PermissionLevel.Player,
+      help: 'command.kill.help',
+      forms: [{ args: [], run: (ctx) => void this.survival.damage(ctx.caller, Number.MAX_SAFE_INTEGER, 'kill') }],
+    });
+    this.commands.register({
+      name: 'heal',
+      permission: PermissionLevel.Operator,
+      help: 'command.heal.help',
+      forms: [
+        {
+          args: [],
+          run: (ctx) => {
+            const v = ctx.caller.vitals;
+            Object.assign(v, { ...newVitals(), saturation: v.saturation > 5 ? v.saturation : 5 });
+            ctx.reply({ level: 'info', key: 'command.heal.done' });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'difficulty',
+      permission: PermissionLevel.Operator,
+      help: 'command.difficulty.help',
+      forms: [
+        { args: [], run: (ctx) => ctx.reply({ level: 'info', key: 'command.difficulty.query', params: { difficulty: this.meta.difficulty } }) },
+        {
+          args: [{ name: 'difficulty', type: 'enum', values: DIFFICULTIES }],
+          run: (ctx, a) => {
+            this.meta.difficulty = a.difficulty as Difficulty;
+            this.survival.difficulty = this.meta.difficulty;
+            this.broadcast({ t: 'notice', level: 'info', key: 'command.difficulty.set', params: { difficulty: this.meta.difficulty } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'xp',
+      permission: PermissionLevel.Operator,
+      help: 'command.xp.help',
+      forms: [
+        {
+          args: [{ name: 'amount', type: 'int', min: -1_000_000, max: 1_000_000 }],
+          run: (ctx, a) => {
+            const items = ctx.caller.items;
+            items.xp = Math.max(0, items.xp + (a.amount as number));
+            ctx.caller.dirty = true;
+            ctx.reply({ level: 'info', key: 'command.xp.done', params: { xp: items.xp } });
           },
         },
       ],
@@ -1087,6 +1190,7 @@ export class GameServer {
           args: [{ name: 'mode', type: 'enum', values: Object.keys(GAMEMODE_ARGS) }],
           run: (ctx, a) => {
             ctx.caller.mode = GAMEMODE_ARGS[a.mode as string]!;
+            this.survival.resetFall(ctx.caller);
             ctx.caller.dirty = true;
             ctx.caller.dig = null;
             ctx.caller.endpoint.send({ t: 'mode', mode: ctx.caller.mode });
@@ -1183,6 +1287,8 @@ export class GameServer {
       mode: player.mode,
       flying: player.flying,
       ...this.itemSystem.serialize(player.items),
+      vitals: serializeVitals(player.vitals),
+      dead: player.dead,
     };
   }
 

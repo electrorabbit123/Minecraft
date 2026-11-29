@@ -382,14 +382,14 @@ test('armor: using held armor puts it on and swaps with the worn piece; it is sa
   await h.run(3);
   const select = (item: string) => c.send({ t: 'select', slot: c.inventory.findIndex((s) => s?.item === item) });
   select('lw:iron_cuirass');
-  c.send({ t: 'useItem' });
+  c.send({ t: 'useItem', state: 'start' });
   await h.run(2);
   assert.equal(c.inventory[37]?.item, 'lw:iron_cuirass', 'worn in the chest slot');
   assert.equal(c.count('lw:iron_cuirass'), 1);
   select('lw:copper_cuirass');
-  c.send({ t: 'useItem' });
+  c.send({ t: 'useItem', state: 'start' });
   select('lw:iron_boots');
-  c.send({ t: 'useItem' });
+  c.send({ t: 'useItem', state: 'start' });
   await h.run(2);
   assert.equal(c.inventory[37]?.item, 'lw:copper_cuirass');
   assert.equal(c.inventory[39]?.item, 'lw:iron_boots');
@@ -400,7 +400,7 @@ test('armor: using held armor puts it on and swaps with the worn piece; it is sa
   c.send({ t: 'command', text: '/give dirt' });
   await h.run(2);
   select('lw:dirt');
-  c.send({ t: 'useItem' });
+  c.send({ t: 'useItem', state: 'start' });
   await h.run(2);
   assert.equal(c.count('lw:dirt'), 1);
   assert.equal((await h.server.shutdown()).ok, true);

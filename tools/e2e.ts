@@ -197,10 +197,12 @@ try {
   const cell = target!;
   const aimBefore = await page.evaluate<string>(`${game}.body.yaw.toFixed(4) + ',' + ${game}.body.pitch.toFixed(4)`);
   await page.mouse.move(640, 360);
+  // Hold the button until the block goes (as a player would): software-rendered frames are slow
+  // enough that a very short click can fall between them.
   await page.mouse.down({ button: 'left' });
-  await page.waitForTimeout(60);
+  await page.waitForFunction(`${game}.world.getState(${cell.x}, ${cell.y}, ${cell.z}) === 0`, undefined, { timeout: 8_000 }).catch(() => {});
   await page.mouse.up({ button: 'left' });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(400);
   const afterBreak = await page.evaluate<number>(`${game}.world.getState(${cell.x}, ${cell.y}, ${cell.z})`);
   const aimAfter = await page.evaluate<string>(`${game}.body.yaw.toFixed(4) + ',' + ${game}.body.pitch.toFixed(4)`);
   check(aimBefore === aimAfter, `capturing the pointer did not move the camera (${aimBefore} -> ${aimAfter})`);
@@ -220,9 +222,9 @@ try {
   })()`);
   check(!(await page.evaluate<boolean>(`(() => { const b = ${game}.body; return Math.floor(b.x) === ${placedAt.x} && Math.floor(b.z) === ${placedAt.z} && ${placedAt.y} >= Math.floor(b.y) && ${placedAt.y} <= Math.floor(b.y + 1.8); })()`)), 'the placement cell is not inside the player');
   await page.mouse.down({ button: 'right' });
-  await page.waitForTimeout(60);
+  await page.waitForFunction(`${game}.content.blocks.stateToString(${game}.world.getState(${placedAt.x}, ${placedAt.y}, ${placedAt.z})) === 'lw:cobble'`, undefined, { timeout: 8_000 }).catch(() => {});
   await page.mouse.up({ button: 'right' });
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(400);
   const placedName = await page.evaluate<string>(`${game}.content.blocks.stateToString(${game}.world.getState(${placedAt.x}, ${placedAt.y}, ${placedAt.z}))`);
   check(placedName === 'lw:cobble', `right click placed the selected block (${placedName} at ${placedAt.x},${placedAt.y},${placedAt.z})`);
   await page.screenshot({ path: `${shots}/05-edited.png` });
