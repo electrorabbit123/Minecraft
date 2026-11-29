@@ -189,6 +189,10 @@ export class GameServer {
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
+    this.itemSystem.onChestOpenChanged = (be, open) => {
+      const key = chunkKey(blockToChunk(be.x), blockToChunk(be.z));
+      for (const p of this.players) if (p.sent.has(key)) p.endpoint.send({ t: 'chestLid', x: be.x, y: be.y, z: be.z, open });
+    };
     this.blockEntities.onLitChanged = (be) => {
       const state = this.world.getState(be.x, be.y, be.z);
       const lit = this.content.blocks.withProperty(state, 'lit', be.lit ? 'true' : 'false');
@@ -924,6 +928,10 @@ export class GameServer {
       const data = encodeChunk(chunk, this.content.blocks, this.content.biomes, 'net');
       player.endpoint.send({ t: 'chunk', cx: n.cx, cz: n.cz, data }, [data.buffer as ArrayBuffer]);
       player.sent.add(n.key);
+      // Chests already open in this chunk show open to the newcomer too.
+      for (const be of this.itemSystem.openChests()) {
+        if (blockToChunk(be.x) === n.cx && blockToChunk(be.z) === n.cz) player.endpoint.send({ t: 'chestLid', x: be.x, y: be.y, z: be.z, open: true });
+      }
       if (--budget <= 0) break;
     }
   }

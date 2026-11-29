@@ -139,6 +139,36 @@ export class ItemSystem {
     const id = p.items.nextWindowId++;
     const built = build(id);
     p.items.windows.set(id, { window: built.window, layout: built.layout, be, pos, dirty: true });
+    if (be?.type === 'chest') this.addViewer(be, p.id);
+  }
+
+  /* ------------------------------------- chest lid state ------------------------------------- */
+
+  /** Players looking into each chest; a chest is drawn open while anyone is. */
+  private readonly chestViewers = new Map<BlockEntity, Set<string>>();
+  /** Called when a chest gets its first viewer (open) or loses its last (closed). */
+  onChestOpenChanged: ((be: BlockEntity, open: boolean) => void) | null = null;
+
+  private addViewer(be: BlockEntity, id: string): void {
+    let set = this.chestViewers.get(be);
+    if (!set) this.chestViewers.set(be, (set = new Set()));
+    const was = set.size;
+    set.add(id);
+    if (was === 0) this.onChestOpenChanged?.(be, true);
+  }
+
+  private removeViewer(be: BlockEntity, id: string): void {
+    const set = this.chestViewers.get(be);
+    if (!set?.delete(id)) return;
+    if (set.size === 0) {
+      this.chestViewers.delete(be);
+      this.onChestOpenChanged?.(be, false);
+    }
+  }
+
+  /** Chests that are open right now (for players who start seeing their chunk). */
+  openChests(): BlockEntity[] {
+    return [...this.chestViewers.keys()];
   }
 
   openInventory(p: ItemPlayer): void {
@@ -214,6 +244,7 @@ export class ItemSystem {
     const open = p.items.windows.get(windowId);
     if (!open) return;
     p.items.windows.delete(windowId);
+    if (open.be?.type === 'chest') this.removeViewer(open.be, p.id);
     for (const s of open.window.takeLoose('crafting')) this.give(p, s);
     p.send({ t: 'windowClosed', window: windowId });
   }

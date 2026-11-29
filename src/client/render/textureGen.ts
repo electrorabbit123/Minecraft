@@ -440,6 +440,15 @@ const GENERATORS: Record<string, Generator> = {
         for (let x = 5; x <= 10; x++) t.set(x, 12, x % 2 === 0 ? p[2]! : p[1]!);
         for (let x = 4; x <= 11; x++) t.set(x, 7, p[0]!);
         break;
+      case 'hollow':
+        // Looking down into a box: the floor in shadow, darker toward the walls.
+        for (let y = 1; y < TILE - 1; y++) {
+          for (let x = 1; x < TILE - 1; x++) {
+            const edge = Math.min(x, y, TILE - 1 - x, TILE - 1 - y);
+            t.shade(x, y, edge <= 1 ? 0.62 : edge === 2 ? 0.5 : 0.42);
+          }
+        }
+        break;
       case 'mouth_lit':
         // The same opening with a fire inside: embers along the bottom, flame tongues above.
         for (let y = 8; y <= 12; y++) for (let x = 4; x <= 11; x++) t.set(x, y, p[1]!);

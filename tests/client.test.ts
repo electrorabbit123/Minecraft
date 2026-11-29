@@ -194,3 +194,55 @@ test('camera: basis follows the yaw/pitch convention and frustum culling is cons
   // A box straddling the edge of the view is kept.
   assert.equal(boxInFrustum(planes, 20, -8, -40, 60, 8, -24), true);
 });
+
+test('chests: tracked from chunks and block changes, lids ease open and shut, the model swings', async () => {
+  const { ChestTracker, lidAngle, LID_MAX_ANGLE, LID_SECONDS } = await import('../src/client/render/chests.ts');
+  const { DynamicMeshBuilder } = await import('../src/client/render/dynamicMesh.ts');
+  const { content, makeFlatWorld } = await import('./helpers.ts');
+  const { blocks } = content();
+  const { world, groundY } = makeFlatWorld(1, 10);
+  const chest = blocks.stateOf('lw:chest', { facing: 'east' });
+  world.getChunk(0, 0)!.setStateRaw(3, groundY + 1, 4, chest, blocks);
+  const tracker = new ChestTracker(blocks);
+  tracker.addChunk(world.getChunk(0, 0)!);
+  tracker.addChunk(world.getChunk(1, 0)!);
+  assert.deepEqual([...tracker.chests.values()].map((c) => [c.x, c.y, c.z]), [[3, groundY + 1, 4]]);
+  // The chest is not part of the chunk mesh, is not opaque, but still collides and can be targeted.
+  assert.equal(blocks.opaque[chest], 0);
+  assert.equal(blocks.solid[chest], 1);
+  assert.ok(blocks.selectionBoxes(chest).length > 0);
+  assert.ok(blocks.cubeModel(chest), 'icons and dropped items still have a cube model');
+
+  // Lid animation: eases to open over LID_SECONDS and back; snaps with reduced motion.
+  assert.equal(lidAngle(0), 0);
+  assert.equal(lidAngle(1), LID_MAX_ANGLE);
+  assert.ok(lidAngle(0.5) > LID_MAX_ANGLE / 2, 'fast start');
+  tracker.setOpen(3, groundY + 1, 4, true);
+  tracker.update(LID_SECONDS / 2, false);
+  const c = [...tracker.chests.values()][0]!;
+  assert.ok(c.progress > 0.4 && c.progress < 0.6);
+  tracker.update(LID_SECONDS, false);
+  assert.equal(c.progress, 1);
+
+  const topOf = (open: boolean): number => {
+    const m = new DynamicMeshBuilder();
+    m.reset(0, groundY, 0);
+    tracker.setOpen(3, groundY + 1, 4, open);
+    tracker.update(10, true);
+    tracker.build(m, 0, groundY, 0, 100, () => 0xf0);
+    assert.equal(m.quads, 18, 'body, lid and latch');
+    const u16 = new Uint16Array(m.data);
+    let maxY = 0;
+    for (let v = 0; v < m.quads * 4; v++) maxY = Math.max(maxY, u16[v * 10 + 1]!);
+    return maxY;
+  };
+  assert.ok(topOf(true) > topOf(false), 'an open lid reaches higher than a closed one');
+
+  // Breaking the chest stops tracking it; placing one starts.
+  tracker.onBlockChange(3, groundY + 1, 4, blocks.airState);
+  assert.equal(tracker.chests.size, 0);
+  tracker.onBlockChange(5, groundY + 1, 5, blocks.stateOf('lw:chest'));
+  assert.equal(tracker.chests.size, 1);
+  tracker.removeChunk(0, 0);
+  assert.equal(tracker.chests.size, 0);
+});

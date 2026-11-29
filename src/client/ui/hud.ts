@@ -53,7 +53,7 @@ export class BlockIcons {
         const cube = this.blocks.cubeModel(state);
         const quads = this.blocks.quadModel(state);
         // Front for facing blocks, a side face for other cubes, the first quad for models.
-        layer = cube ? cube.layers[def.modelType === 'facing' || def.modelType === 'machine' ? 2 : 3]! : quads?.[0]?.layer;
+        layer = cube ? cube.layers[def.modelType === 'facing' || def.modelType === 'machine' || def.modelType === 'chest' ? 2 : 3]! : quads?.[0]?.layer;
         tint = cube ? cube.tints[3]! : (quads?.[0]?.tint ?? TintType.None);
       }
     }

@@ -41,6 +41,11 @@ const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   /** A cube with a distinct front face that turns toward the player when placed. */
   facing: [{ name: 'facing', values: ['north', 'south', 'west', 'east'] }],
   fluid: [{ name: 'level', values: ['0', '1', '2', '3', '4', '5', '6', '7'] }],
+  /**
+   * A chest: drawn by the client as an animated model (body and hinged lid) rather than in the
+   * chunk mesh, slightly smaller than a full block, and turned toward the placer.
+   */
+  chest: [{ name: 'facing', values: ['north', 'south', 'west', 'east'] }],
   /** A facing cube that can also be lit (furnaces): the front swaps texture and the block glows. */
   machine: [
     { name: 'facing', values: ['north', 'south', 'west', 'east'] },
@@ -129,10 +134,14 @@ export interface BlockReader {
 }
 
 const FULL_BOX: readonly number[] = [0, 0, 0, 1, 1, 1];
+/** Chest body plus closed lid: 1/16 in from every side, 14/16 tall. */
+export const CHEST_BOX: readonly number[] = [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
 const NO_BOXES: readonly number[] = [];
 
 export class BlockRegistry {
   readonly defs = new Registry<BlockDef>('block');
+  /** Chest states: texture layer of the inside of the box, seen when the lid is open. */
+  readonly chestInsideLayer: number[] = [];
   /** Sorted list of every texture name referenced by a block model. Index = texture layer. */
   textureNames: string[] = [];
 
@@ -224,7 +233,7 @@ export class BlockRegistry {
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
         renderLayer: isNone ? RenderLayer.None : LAYER_NAMES[r.render ?? 'opaque']!,
-        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine'),
+        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest'),
         replaceable: r.replaceable ?? (isNone || type === 'fluid'),
         cullSame: r.cullSame ?? type === 'fluid',
         supportBelow: r.supportBelow ?? [],
@@ -308,6 +317,8 @@ export class BlockRegistry {
         return need(['front', 'side', 'top', 'bottom']);
       case 'machine':
         return need(['front', 'front_lit', 'side', 'top', 'bottom']);
+      case 'chest':
+        return need(['front', 'side', 'top', 'bottom', 'inside']);
       case 'cross':
       case 'torch':
       case 'fluid':
@@ -369,6 +380,17 @@ export class BlockRegistry {
         kind = ModelKind.Cube;
         boxes = FULL_BOX;
         isFull = true;
+        break;
+      }
+      case 'chest': {
+        // Kept as a cube model for icons and dropped items; the world draws it as an entity model.
+        const t = r.model.textures!;
+        const front = ['north', 'south', 'west', 'east'].indexOf(props.facing!) + 2;
+        const layers = [0, 1, 2, 3, 4, 5].map((d) => layerOf.get(d === 0 ? t.bottom! : d === 1 ? t.top! : d === front ? t.front! : t.side!)!);
+        this.cubeModels[state] = { layers, tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
+        this.chestInsideLayer[state] = layerOf.get(t.inside!)!;
+        kind = ModelKind.None;
+        boxes = CHEST_BOX;
         break;
       }
       case 'pillar': {

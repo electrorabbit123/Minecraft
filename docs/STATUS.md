@@ -51,6 +51,9 @@ Known limitations
   toughness and durability; worn by shift-click, dragging into the armor slots, or right-clicking
   with it in hand; armor bar on the HUD. The damage formula (damageAfterArmor) is in place and
   tested; damage itself arrives with M3.
+- Chests are drawn as animated models: the lid swings open on a back hinge while anyone has the
+  chest open (all nearby players see it) and shuts when the last viewer closes it; the dark inside
+  shows while it is open. Reduced-motion snaps the lid instead of animating.
 - Furnaces turn to a lit state while burning: fire in the front texture and light level 13.
 - Mining: one rule set for break time, harvest tier, tool effectiveness, wear; timed survival
   digging validated by the server; crack overlay on the client.

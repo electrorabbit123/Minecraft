@@ -272,6 +272,14 @@ export interface WindowMsg {
   progress?: number;
   burn?: number;
 }
+/** A chest's lid opened (someone is looking inside) or closed; clients animate it. */
+export interface ChestLidMsg {
+  t: 'chestLid';
+  x: number;
+  y: number;
+  z: number;
+  open: boolean;
+}
 export interface WindowClosedMsg {
   t: 'windowClosed';
   window: number;
@@ -308,6 +316,7 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | ChestLidMsg
   | InventoryMsg
   | WindowMsg
   | WindowClosedMsg

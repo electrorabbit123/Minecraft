@@ -55,6 +55,21 @@ const clickSlot = async (slot: number, button: 'left' | 'right' = 'left', shift 
   await page.waitForTimeout(150);
 };
 
+/** Moves the (spectator) camera to stand off to one side of a block's front and look at it. */
+const viewFront = async (pos: { x: number; y: number; z: number }): Promise<void> => {
+  const facing = await page.evaluate(`${g}.content.blocks.getProperty(${g}.world.getState(${pos.x}, ${pos.y}, ${pos.z}), 'facing')`);
+  const [fx, fz] = ({ north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] } as Record<string, [number, number]>)[facing]!;
+  const T = { x: pos.x + 0.5, y: pos.y + 0.5, z: pos.z + 0.5 };
+  const feet = { x: T.x + fx * 3 - fz * 1.6, y: T.y - 1.4, z: T.z + fz * 3 + fx * 1.6 };
+  await page.evaluate(`${g}.sendCommand('/tp ${feet.x.toFixed(2)} ${feet.y.toFixed(2)} ${feet.z.toFixed(2)}')`);
+  await page.waitForFunction(`Math.abs(${g}.body.x - ${feet.x.toFixed(2)}) < 0.1 && Math.abs(${g}.body.z - ${feet.z.toFixed(2)}) < 0.1`, undefined, { timeout: 15_000 });
+  // The look vector is (sin yaw, -cos yaw) on x/z; positive pitch looks up.
+  const d = { x: T.x - feet.x, y: T.y - (feet.y + 1.6), z: T.z - feet.z };
+  await look(Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+  await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+  await page.waitForTimeout(500);
+};
+
 try {
   await page.goto(URL_);
   await page.waitForSelector('#btn-worlds', { timeout: 30_000 });
@@ -223,22 +238,51 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(`${g}.window === null`, undefined, { timeout: 15_000 });
   await page.screenshot({ path: `${shots}/07-armor-bar.png` });
+
+  /* ---- chest lid opens while the chest is in use and shuts after ---- */
+  step = 'chest lid';
+  await page.evaluate(`${g}.sendCommand('/give chest')`);
+  await page.waitForFunction(`${g}.inventory.some((s) => s && s.item === 'lw:chest')`, undefined, { timeout: 15_000 });
+  const cSlot = await page.evaluate(`${g}.inventory.findIndex((s) => s && s.item === 'lw:chest')`);
+  await page.keyboard.press(`Digit${cSlot + 1}`);
+  // Find open ground to put it on: a top face with air above, not right in front of the furnace.
+  let spot = false;
+  const tried: string[] = [];
+  for (const yaw of [1.3, 1.0, 2.3, 2.7, 0.7, 3.1, -0.4, 0.2]) {
+    for (const pitch of [-0.62, -0.8, -1.0, -1.2]) {
+      await look(yaw, pitch);
+      await page.waitForTimeout(120);
+      spot = await page.evaluate(`(() => { const t = ${g}.target; if (!t || t.face !== 1) return false; const w = ${g}.world, b = ${g}.content.blocks; if (w.getState(t.x, t.y + 1, t.z) !== b.airState || !b.opaque[t.state]) return false; return Math.abs(t.x - ${furnPos.x}) + Math.abs(t.z - ${furnPos.z}) >= 2; })()`);
+      if (spot) break;
+      tried.push(await page.evaluate(`(() => { const t = ${g}.target; return t ? ${yaw} + '/' + ${pitch} + ':' + ${g}.content.blocks.stateToString(t.state) + '@' + t.x + ',' + t.y + ',' + t.z + ' f' + t.face : 'none'; })()`));
+    }
+    if (spot) break;
+  }
+  if (!spot) console.log('tried:', tried.join(' | '));
+  if (!spot) throw new Error('no open ground in reach for the chest');
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForFunction(`${g}.target && ${g}.content.blocks.stateToString(${g}.target.state).startsWith('lw:chest')`, undefined, { timeout: 15_000 });
+  const chestPos = await page.evaluate(`(() => { const t = ${g}.target; return { x: t.x, y: t.y, z: t.z }; })()`);
+  const lid = (): Promise<{ open: boolean; progress: number } | null> => page.evaluate(`(() => { const c = ${g}.chests.chests.get('${chestPos.x},${chestPos.y},${chestPos.z}'); return c ? { open: c.open, progress: c.progress } : null; })()`);
+  check((await lid())?.progress === 0, 'a placed chest is drawn as a model with a closed lid');
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForSelector('.inventory-panel.kind-chest', { timeout: 15_000 });
+  await page.waitForFunction(`(() => { const c = ${g}.chests.chests.get('${chestPos.x},${chestPos.y},${chestPos.z}'); return c && c.progress === 1; })()`, undefined, { timeout: 15_000 });
+  check(true, 'opening the chest swings its lid fully open');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(`${g}.window === null`, undefined, { timeout: 15_000 });
+  await page.waitForFunction(`(() => { const c = ${g}.chests.chests.get('${chestPos.x},${chestPos.y},${chestPos.z}'); return c && !c.open && c.progress === 0; })()`, undefined, { timeout: 15_000 });
+  check(true, 'closing the window shuts the lid again');
   // Look at the furnace's front from a few blocks away (as a spectator, so terrain is no obstacle).
   await page.evaluate(`${g}.sendCommand('/gamemode spectator')`);
   await page.waitForFunction(`${g}.mode === 'spectate'`, undefined, { timeout: 15_000 });
-  const facing = await page.evaluate(`${g}.content.blocks.getProperty(${g}.world.getState(${furnPos.x}, ${furnPos.y}, ${furnPos.z}), 'facing')`);
-  const [fx, fz] = ({ north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] } as Record<string, [number, number]>)[facing]!;
-  // Stand off to one side of the front (the workbench may be right in front of it) and look at it.
-  const T = { x: furnPos.x + 0.5, y: furnPos.y + 0.5, z: furnPos.z + 0.5 };
-  const feet = { x: T.x + fx * 3 - fz * 1.6, y: T.y - 1.4, z: T.z + fz * 3 + fx * 1.6 };
-  await page.evaluate(`${g}.sendCommand('/tp ${feet.x.toFixed(2)} ${feet.y.toFixed(2)} ${feet.z.toFixed(2)}')`);
-  await page.waitForFunction(`Math.abs(${g}.body.x - ${feet.x.toFixed(2)}) < 0.1`, undefined, { timeout: 15_000 });
-  // The look vector is (sin yaw, -cos yaw) on x/z; positive pitch looks up.
-  const d = { x: T.x - feet.x, y: T.y - (feet.y + 1.6), z: T.z - feet.z };
-  await look(Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
-  await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
-  await page.waitForTimeout(500);
+  await viewFront(furnPos);
   await page.screenshot({ path: `${shots}/08-lit-furnace.png` });
+  // The chest from the front with its lid open (forced on the client, as no one is inside it now).
+  await viewFront(chestPos);
+  await page.evaluate(`${g}.chests.setOpen(${chestPos.x}, ${chestPos.y}, ${chestPos.z}, true)`);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${shots}/09-chest-open.png` });
   await page.evaluate(`${g}.sendCommand('/gamemode survival')`);
   await page.waitForFunction(`${g}.mode === 'survive'`, undefined, { timeout: 15_000 });
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

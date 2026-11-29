@@ -411,3 +411,44 @@ test('armor: using held armor puts it on and swaps with the worn piece; it is sa
   assert.equal(c.inventory[39]?.item, 'lw:iron_boots');
   await h.server.shutdown();
 });
+
+test('chest lids: open while anyone looks inside, close after the last one leaves; newcomers see it open', async () => {
+  const store = new MemoryStore();
+  const h = await openHarness(store, await newWorld(store, 'chest-lid', 'S', 'survive'));
+  const a = await h.join('A');
+  await h.run(20);
+  a.send({ t: 'command', text: '/give chest' });
+  await h.run(2);
+  const p = playerCell(a);
+  const at = groundNear(h.server, p.x, p.z, 2);
+  a.send({ t: 'select', slot: a.inventory.findIndex((s) => s?.item === 'lw:chest') });
+  a.send({ t: 'place', x: at.x, y: at.y, z: at.z, face: Dir.Up, hitY: 1, block: 'lw:chest' });
+  await h.run(2);
+  const chest = { x: at.x, y: at.y + 1, z: at.z };
+  const lids = (c: TestClient) => c.received.filter((m) => m.t === 'chestLid').map((m) => (m as { open: boolean }).open);
+  const b = await h.join('B');
+  await h.run(30);
+  a.send({ t: 'use', ...chest });
+  await h.run(2);
+  assert.deepEqual(lids(a), [true]);
+  assert.deepEqual(lids(b), [true], 'other players nearby see it open');
+  b.send({ t: 'command', text: `/tp ${chest.x + 1.5} ${chest.y} ${chest.z + 0.5}` });
+  await h.run(3);
+  b.send({ t: 'use', ...chest });
+  await h.run(2);
+  assert.deepEqual(lids(a), [true], 'a second viewer does not re-send');
+  a.send({ t: 'closeWindow', window: latestWindow(a).window });
+  await h.run(2);
+  assert.deepEqual(lids(b), [true], 'still open while B looks inside');
+  // B walks away (disconnects): the last viewer leaving closes it.
+  b.endpoint.close();
+  await h.run(3);
+  assert.deepEqual(lids(a), [true, false]);
+  // A player who joins while it is open is told so with the chunk.
+  a.send({ t: 'use', ...chest });
+  await h.run(2);
+  const c = await h.join('C');
+  await h.run(30);
+  assert.ok(lids(c).includes(true), 'newcomer sees the open lid');
+  await h.server.shutdown();
+});

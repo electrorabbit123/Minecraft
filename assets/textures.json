@@ -1441,5 +1441,14 @@
   ],
   "seed": 303,
   "feature": "feet"
+ },
+ "chest_inside": {
+  "gen": "framed",
+  "base": "fir_planks",
+  "colors": [
+   "#2c1f14"
+  ],
+  "seed": 108,
+  "feature": "hollow"
  }
 }

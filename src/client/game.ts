@@ -28,6 +28,7 @@ import type { Input } from './input.ts';
 import { MeshScheduler } from './mesh/meshScheduler.ts';
 import { addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
 import { cameraBasis } from './render/mat4.ts';
+import { ChestTracker } from './render/chests.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
 import { computeSky, dayFraction, type Rgb } from './render/sky.ts';
 import type { Settings } from './settings.ts';
@@ -121,6 +122,9 @@ export class ClientGame {
   readonly entities = new Map<number, ClientItemEntity>();
   private readonly layerOf: ReadonlyMap<string, number>;
   private readonly entityMesh = new DynamicMeshBuilder();
+  /** Chest models and their lid animations. */
+  readonly chests: ChestTracker;
+  private lastDynamicAt = 0;
   private readonly overlayMesh = new DynamicMeshBuilder();
   private dig: { x: number; y: number; z: number; state: number; ticks: number; needed: number } | null = null;
   private digCooldown = 0;
@@ -172,7 +176,9 @@ export class ClientGame {
     this.scheduler = new MeshScheduler(this.world, this.renderer, urls.mesh, urls.type, clamp(Math.floor(cores / 2), 1, 4));
     this.tickMs = 1000 / content.physics.ticksPerSecond;
 
+    this.chests = new ChestTracker(content.blocks);
     this.world.onBlockChange((x, y, z, oldState, newState) => {
+      this.chests.onBlockChange(x, y, z, newState);
       // Predict the lighting change so edits never flash dark while waiting for the server.
       this.light.onBlockChanged(x, y, z, oldState, newState);
       this.scheduler.markBlock(x, y, z);
@@ -298,14 +304,19 @@ export class ClientGame {
         try {
           const { chunk } = decodeChunk(msg.data, blocks, this.content.biomes);
           this.world.addChunk(chunk);
+          this.chests.addChunk(chunk);
           this.scheduler.markChunk(msg.cx, msg.cz);
         } catch (e) {
           log.error('Received an undecodable chunk', { cx: msg.cx, cz: msg.cz, error: describeError(e) });
         }
         break;
       }
+      case 'chestLid':
+        this.chests.setOpen(msg.x, msg.y, msg.z, msg.open);
+        break;
       case 'unload':
         this.world.removeChunk(msg.cx, msg.cz);
+        this.chests.removeChunk(msg.cx, msg.cz);
         this.scheduler.removeChunk(msg.cx, msg.cz);
         break;
       case 'blocks': {
@@ -737,6 +748,10 @@ export class ClientGame {
       const light = this.world.getLight(Math.floor(x), Math.floor(y + 0.2), Math.floor(z));
       addItemEntity(em, blocks, items, this.layerOf, e.item, e.count, x, y, z, time, id % 97, right, light >> 4, light & 15);
     }
+    const dt = this.lastDynamicAt ? Math.min(0.1, (now - this.lastDynamicAt) / 1000) : 0;
+    this.lastDynamicAt = now;
+    this.chests.update(dt, this.settings.reducedMotion);
+    this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));
     const om = this.overlayMesh;
     om.reset(camX, camY, camZ);
     const dig = this.digProgress();

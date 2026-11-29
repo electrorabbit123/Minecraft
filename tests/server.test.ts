@@ -340,7 +340,8 @@ test('persistence: edits, player position and time survive a clean restart', asy
   for (const chunk of client.world.allChunks()) assert.ok(h.server.world.getChunk(chunk.cx, chunk.cz), 'client chunk exists on the server');
   assert.equal(client.world.getState(placedAt.x, placedAt.y, placedAt.z), blocks.stateOf('lw:alder_planks'));
   assert.ok(Math.abs(client.position!.x - moved.x) < 1e-6 && Math.abs(client.position!.y - moved.y) < 1e-6, 'player returned to the saved position');
-  assert.ok(h.server.meta.dayTime >= dayTime && h.server.meta.dayTime < dayTime + 100, 'time resumed');
+  // Time continues from the saved value: it advanced by the ticks run since reopening, no more.
+  assert.ok(h.server.meta.dayTime >= dayTime && h.server.meta.dayTime <= dayTime + h.server.tickCount + 1, `time resumed (${dayTime} -> ${h.server.meta.dayTime} after ${h.server.tickCount} ticks)`);
   assert.equal(h.server.players[0]!.flying, true);
   await h.server.shutdown();
 });
