@@ -222,5 +222,25 @@ Known limitations
   volume setting. So far doors, trapdoors and the switches and pistons of M6 use it; the full
   audio pass is M11.
 
-## M6-M12: not started
+## M6 Automation: in progress
+- Signals: power levels 0..15 carried by copper wire (six per copper ingot), losing a level per
+  cell; a wire network takes its levels only from the strongest inputs touching it, so it cannot
+  feed itself. Wire joins wire, climbs the faces of blocks onto wire above and drops over edges.
+  A straight line powers what it runs into, not what is beside it.
+- Solid blocks pass power on: strongly from a part fixed to them (lever on it, torch under it,
+  plate on it, relay into it), which also drives wire beside them; weakly from wire pointing into
+  them, which works lamps and doors beside them but not more wire.
+- Sources: lever, stone and alder buttons (stone 1 s, wood 1.5 s), stone and alder pressure plates
+  (players, creatures and dropped items), signal torch, signal block, timer (a pulse every 0.5-4 s,
+  set by right click, paused by power), sun sensor (daylight; right click to invert), detector rail.
+- Parts: signal torches invert their block's power after a moment and burn out for 8 s if made to
+  flicker too fast; relays repeat at full strength forward after 1-4 steps (right click), and lock
+  from the side; comparators compare or subtract (right click) their side input from their rear
+  input, and read how full a chest or furnace behind them is; latches flip on each new pulse.
+- Things powered: signal lamps (light 15), doors and trapdoors (open while powered), blast kegs
+  (primed), boost rails (speed carts up when powered, brake them when not, kick a cart off a
+  wall; power runs along up to 8 boost rails), trip rails (put a rider off).
+- Work is event-driven and budgeted per tick; clocks and sensors restart when their chunk loads.
+
+## M7-M12: not started
 See docs/PLAN.md.

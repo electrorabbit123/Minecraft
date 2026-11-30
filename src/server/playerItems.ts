@@ -150,6 +150,8 @@ export class ItemSystem {
   private readonly chestViewers = new Map<BlockEntity, Set<string>>();
   /** Called with the results a player took from a crafting output (for statistics). */
   onCrafted: ((p: ItemPlayer, stacks: readonly ItemStack[]) => void) | null = null;
+  /** Called after a player moved items in or out of a block's storage (comparators read it). */
+  onContainerEdited: ((be: BlockEntity) => void) | null = null;
   /** Called when a chest gets its first viewer (open) or loses its last (closed). */
   onChestOpenChanged: ((be: BlockEntity, open: boolean) => void) | null = null;
 
@@ -192,7 +194,8 @@ export class ItemSystem {
     const be = this.blockEntities.ensureFor(x, y, z);
     if (!be) return false;
     if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
-    else this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
+    else if (be.type === 'furnace') this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
+    else this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container, be.type), be, { x, y, z });
     return true;
   }
 
@@ -236,6 +239,7 @@ export class ItemSystem {
     open.dirty = true;
     if (!result.ok) return false;
     for (const s of result.dropped) this.throwStack(p, s);
+    if (open.be) this.onContainerEdited?.(open.be);
     if (result.crafted.length > 0) this.onCrafted?.(p, result.crafted);
     // Taking furnace output pays out the experience it banked.
     if (open.be?.type === 'furnace' && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);

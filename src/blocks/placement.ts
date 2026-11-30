@@ -30,6 +30,9 @@ export interface PlacementResult {
 /** Horizontal step [dx, dz] toward each facing. */
 export const FACING_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 
+/** Step toward each attach direction (from a switch to the block it is fixed to). */
+const ATTACH_STEP: Record<string, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
+
 /** Support token meaning "any full opaque cube"; everything else in supportBelow is a tag name. */
 export const SUPPORT_SOLID = '#solid';
 
@@ -40,6 +43,12 @@ export const canSurvive = (blocks: BlockRegistry, world: BlockReader, x: number,
   if (def.modelType === 'ladder') {
     const [dx, dz] = FACING_STEP[blocks.getProperty(state, 'facing') ?? 'north']!;
     if (blocks.opaque[world.getState(x - dx, y, z - dz)] !== 1) return false;
+  }
+  // Switches and signal torches need the solid block they are fixed to.
+  if (def.modelType === 'lever' || def.modelType === 'button' || def.modelType === 'signal_torch') {
+    const a = blocks.getProperty(state, 'attach') ?? 'down';
+    const [ax, ay, az] = ATTACH_STEP[a]!;
+    if (blocks.opaque[world.getState(x + ax, y + ay, z + az)] !== 1) return false;
   }
   // The top half of a door stands on its bottom half (which needs the ground).
   if (def.modelType === 'door' && blocks.getProperty(state, 'half') === 'upper') return blocks.blockIndex[world.getState(x, y - 1, z)] === def.index;
@@ -105,6 +114,14 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
       // Only on the side of a block, facing out from it.
       if (face === Dir.Up || face === Dir.Down) return null;
       state = blocks.withProperty(state, 'facing', DIR_NAMES[face]!);
+    } else if (def.modelType === 'lever' || def.modelType === 'button' || def.modelType === 'signal_torch') {
+      // Fixed to the face that was clicked: the support is back the way the face points.
+      const attach = DIR_NAMES[DIR_OPPOSITE[face]!]!;
+      if (def.modelType === 'signal_torch' && attach === 'up') return null;
+      state = blocks.withProperty(state, 'attach', attach);
+    } else if (def.modelType === 'relay' || def.modelType === 'comparator' || def.modelType === 'latch') {
+      // Signals run away from the player.
+      state = blocks.withProperty(state, 'facing', DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!);
     } else if (isConnectingType(def.modelType)) {
       state = connectedState(blocks, world, x, y, z, state);
     }

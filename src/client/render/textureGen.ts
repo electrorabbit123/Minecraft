@@ -1081,6 +1081,11 @@ const GENERATORS: Record<string, Generator> = {
       for (let y = 0; y < TILE; y++) {
         rail(3, y);
         rail(11, y);
+        // Boost, detector and trip rails carry a coloured strip down the middle.
+        if (p[4]) {
+          t.set(7, y, p[4]);
+          t.set(8, y, p[5] ?? p[4]);
+        }
       }
       return;
     }
@@ -1111,6 +1116,100 @@ const GENERATORS: Record<string, Generator> = {
     }
     for (let x = 3; x <= 12; x++) t.set(x, 6, p[0]!);
     for (const cx of [5, 10]) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) t.set(cx + dx, 12 + dy, p[3]!);
+  },
+
+  /**
+   * Copper wire on transparent. `feature`: line (running north-south) or dot (the junction blob).
+   * colors: [edge, core] for this brightness; brighter variants get a pale glint.
+   */
+  wire: (t, p, r) => {
+    const glow = (r.scale ?? 0) >= 2;
+    if (r.feature === 'dot') {
+      for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) {
+        const edge = x === 5 || x === 10 || y === 5 || y === 10;
+        if ((x === 5 || x === 10) && (y === 5 || y === 10)) continue;
+        t.set(x, y, edge ? p[0]! : p[1]!);
+      }
+      if (glow) t.set(7, 7, p[2] ?? p[1]!);
+      return;
+    }
+    for (let y = 0; y < TILE; y++) {
+      t.set(6, y, p[0]!);
+      t.set(7, y, p[1]!);
+      t.set(8, y, p[1]!);
+      t.set(9, y, p[0]!);
+      if (glow && y % 5 === 2) t.set(7, y, p[2] ?? p[1]!);
+    }
+  },
+
+  /**
+   * Engraved circuit surfaces on smooth stone (or copper for the signal block). `feature`:
+   * block, relay, comparator, latch, timer, sensor, sensor_inverted.
+   * colors: [dark, base, light, trace].
+   */
+  circuit: (t, p, r, seed) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, tone(p.slice(0, 3), 0.35 + valueNoise(seed, x, y, 8) * 0.3 + (x === 0 || y === 0 ? 0.3 : x === 15 || y === 15 ? -0.3 : 0)));
+    const tr = p[3]!;
+    const line = (x0: number, y0: number, x1: number, y1: number): void => {
+      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let i = 0; i <= n; i++) t.set(Math.round(x0 + ((x1 - x0) * i) / (n || 1)), Math.round(y0 + ((y1 - y0) * i) / (n || 1)), tr);
+    };
+    switch (r.feature) {
+      case 'block':
+        for (const k of [3, 8, 12]) {
+          line(k, 1, k, 14);
+          line(1, k + 1, 14, k + 1);
+        }
+        for (const [x, y] of [[3, 4], [8, 9], [12, 13], [3, 13], [12, 4]] as const) t.set(x, y, p[2]!);
+        break;
+      case 'relay':
+        // An arrow pointing to the top of the tile (the output side).
+        line(8, 2, 8, 14);
+        line(8, 2, 4, 6);
+        line(8, 2, 12, 6);
+        break;
+      case 'comparator':
+        line(8, 2, 8, 9);
+        line(4, 13, 8, 9);
+        line(12, 13, 8, 9);
+        line(5, 4, 11, 4);
+        break;
+      case 'latch':
+        line(8, 2, 8, 14);
+        for (let i = 0; i < 4; i++) t.set(6 + i, 8 + (i % 2), tr);
+        line(5, 5, 11, 5);
+        break;
+      case 'timer':
+        for (let a = 0; a < 24; a++) {
+          const ang = (a / 24) * Math.PI * 2;
+          t.set(Math.round(8 + Math.cos(ang) * 5), Math.round(8 + Math.sin(ang) * 5), tr);
+        }
+        line(8, 8, 8, 4);
+        line(8, 8, 11, 8);
+        break;
+      case 'sensor':
+      case 'sensor_inverted': {
+        const dark = r.feature === 'sensor_inverted';
+        for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) {
+          const pane = x % 5 !== 0 && y % 5 !== 0;
+          if (pane) t.set(x, y, dark ? [40, 50, 80] : [230, 220, 170]);
+          else t.set(x, y, p[0]!);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  },
+
+  /** A lamp: a framed lattice of glass panes over a glowing (or dull) core. colors: [frame, core dark, core, core light]. */
+  lamp: (t, p, _r, seed) => {
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const frame = x === 0 || y === 0 || x === 15 || y === 15 || x === 5 || x === 10 || y === 5 || y === 10;
+        t.set(x, y, frame ? p[0]! : tone(p.slice(1), 0.3 + valueNoise(seed, x, y, 4) * 0.6));
+      }
+    }
   },
 
   /** A flat even colour with a faint lighter top row (pane edges, trims). */

@@ -1261,5 +1261,226 @@
     ]
    }
   ]
+ },
+ "blocks/copper_wire": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:copper_wire"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/lever": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:lever"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/stone_button": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stone_button"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_button": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_button"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/stone_plate": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stone_plate"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_plate": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_plate"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/signal_torch": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:signal_torch"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/signal_block": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:signal_block"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/signal_lamp": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:signal_lamp"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/relay": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:relay"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/comparator": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:comparator"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/latch": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:latch"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/timer": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:timer"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/sun_sensor": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:sun_sensor"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/boost_rail": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:boost_rail"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/detector_rail": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:detector_rail"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/trip_rail": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:trip_rail"
+     }
+    ]
+   }
+  ]
  }
 }

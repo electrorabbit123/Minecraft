@@ -51,6 +51,7 @@ import { FluidSystem } from './fluids.ts';
 import { GrowthSystem } from './growth.ts';
 import { FireSystem } from './fire.ts';
 import { ExplosionSystem, blastDamage } from './explosions.ts';
+import { SignalSystem } from './signals.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -202,6 +203,7 @@ export class GameServer {
   readonly fluids: FluidSystem;
   readonly growth: GrowthSystem;
   readonly fire: FireSystem;
+  readonly signals: SignalSystem;
   readonly explosions: ExplosionSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
@@ -252,6 +254,26 @@ export class GameServer {
         return true;
       },
     });
+    this.signals = new SignalSystem(this.world, content.blocks, {
+      setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
+      sound: (name, x, y, z) => this.playSound(name, x, y, z),
+      occupied: (x, y, z, kind) => this.cellOccupied(x, y, z, kind),
+      containerSignal: (x, y, z) => this.containerSignal(x, y, z),
+      daylight: (x, y, z) => {
+        const sky = this.world.getLight(x, y, z) >> 4;
+        const len = this.dimension.dayLength;
+        const f = (((this.meta.dayTime % len) + len) % len) / len;
+        // Brightest at noon (f = 0.25), nothing at night.
+        const sun = f < 0.5 ? Math.sin(f * 2 * Math.PI) : 0;
+        const weather = this.meta.weather.kind === 'clear' ? 1 : this.meta.weather.kind === 'rain' ? 0.75 : 0.5;
+        return Math.round(sky * Math.min(1, sun * 1.4) * weather);
+      },
+      prime: (x, y, z) => {
+        this.setBlock(x, y, z, this.content.blocks.airState);
+        this.creatures.primeKeg(x, y, z, 80);
+      },
+    });
+    this.streamer.onChunkReady = (chunk) => this.signals.chunkReady(chunk);
     this.explosions = new ExplosionSystem(this.world, content.blocks, this.random, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       destroyed: (x, y, z, state, power) => {
@@ -322,7 +344,11 @@ export class GameServer {
     };
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
-    this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
+    this.blockEntities.onChanged = (be) => {
+      this.itemSystem.onBlockEntityChanged(this.players, be);
+      this.signals.containerChanged(be.x, be.y, be.z);
+    };
+    this.itemSystem.onContainerEdited = (be) => this.signals.containerChanged(be.x, be.y, be.z);
     this.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, meta.difficulty, {
       onLand: (_p, x, y, z) => this.growth.trample(x, y, z),
       onDeath: (p, cause, by) => {
@@ -972,6 +998,7 @@ export class GameServer {
     const state = this.world.getState(x, y, z);
     if (this.content.blocks.defOf(state).interaction === 'bed') return this.useBed(player, x, y, z, state);
     if (this.content.blocks.defOf(state).interaction === 'door') return this.toggleOpening(x, y, z, state, player);
+    if (this.content.blocks.defOf(state).interaction === 'signal' && this.signals.use(x, y, z)) return;
     // Tools used on blocks: a hoe tills soil, compost feeds plants.
     const held = player.items.held();
     const heldDef = held ? this.content.items.get(held.item) : undefined;
@@ -1484,6 +1511,50 @@ export class GameServer {
     if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
+  /** Bodies on pressure plates and carts on detector rails press them. */
+  private tickPlates(): void {
+    const b = this.content.blocks;
+    const press = (x: number, y: number, z: number): void => {
+      const s = this.world.getState(Math.floor(x), Math.floor(y + 0.01), Math.floor(z));
+      if (b.defOf(s).modelType === 'plate') this.signals.stepOn(Math.floor(x), Math.floor(y + 0.01), Math.floor(z));
+    };
+    for (const p of this.players) if (p.phase === 'playing' && !p.dead && p.mode !== 'spectate') press(p.x, p.y, p.z);
+    for (const c of this.creatures.all.values()) {
+      if (c.def.ride?.rails) {
+        const r = this.creatures.railUnder(c);
+        if (r && b.hasTag(this.world.getState(r.x, r.y, r.z), 'detector')) this.signals.stepOn(r.x, r.y, r.z);
+      } else press(c.x, c.y, c.z);
+    }
+    if (this.tickCount % 5 === 0) for (const e of this.itemEntities.all.values()) press(e.x, e.y, e.z);
+  }
+
+  /** Is a body on this plate (or a cart on this detector rail)? */
+  private cellOccupied(x: number, y: number, z: number, kind: 'plate' | 'detector'): boolean {
+    const inCell = (px: number, py: number, pz: number): boolean => Math.floor(px) === x && Math.floor(pz) === z && py >= y - 0.01 && py < y + 0.5;
+    if (kind === 'detector') {
+      for (const c of this.creatures.all.values()) {
+        if (!c.def.ride?.rails) continue;
+        const r = this.creatures.railUnder(c);
+        if (r && r.x === x && r.y === y && r.z === z) return true;
+      }
+      return false;
+    }
+    if (this.players.some((p) => p.phase === 'playing' && !p.dead && p.mode !== 'spectate' && inCell(p.x, p.y, p.z))) return true;
+    for (const c of this.creatures.all.values()) if (!c.def.ride?.rails && inCell(c.x, c.y, c.z)) return true;
+    for (const e of this.itemEntities.all.values()) if (inCell(e.x, e.y, e.z)) return true;
+    return false;
+  }
+
+  /** How full a container block is, as a comparator reads it (0..15), or -1 when it has no storage. */
+  containerSignal(x: number, y: number, z: number): number {
+    const be = this.blockEntities.get(x, y, z);
+    if (!be) return -1;
+    let fill = 0;
+    for (const s of be.container.slots) if (s) fill += s.count / (this.content.items.get(s.item)?.maxStack ?? 64);
+    if (fill === 0) return 0;
+    return Math.floor(1 + (fill / be.container.size) * 14);
+  }
+
   /** Tells players near a place to play a sound there. */
   playSound(name: string, x: number, y: number, z: number): void {
     for (const p of this.players) {
@@ -1546,6 +1617,7 @@ export class GameServer {
     this.creatures.onBlockChange();
     this.fluids.onBlockChange(x, y, z);
     this.fire.onBlockChange(x, y, z);
+    this.signals.onBlockChange(x, y, z, oldState, newState);
     this.blockUpdates.push(x, y, z, newState);
     // A removed container spills its contents into the world.
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
@@ -1574,6 +1646,7 @@ export class GameServer {
     }
     // Blocks that depend on this one are re-checked later in the tick, never recursively.
     this.neighbourQueue.push(x, y + 1, z);
+    this.neighbourQueue.push(x, y - 1, z);
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.neighbourQueue.push(x + dx, y, z + dz);
   }
 
@@ -1627,6 +1700,8 @@ export class GameServer {
     this.processNeighbourUpdates();
     this.fluids.tick();
     this.fire.tick();
+    this.tickPlates();
+    this.signals.tick();
     this.growth.tick(this.players.filter((p) => p.phase === 'playing'));
     this.blockEntities.tick();
     const playing = this.players.filter((p) => p.phase === 'playing');

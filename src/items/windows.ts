@@ -6,7 +6,7 @@ import type { RecipeBook } from '../crafting/recipes.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_MAIN, PLAYER_OFFHAND, Window, type OutputProvider, type SlotRef } from './inventory.ts';
 import type { ItemRegistry, ItemStack } from './items.ts';
 
-export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace';
+export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper';
 
 export interface WindowLayout {
   kind: WindowKind;
@@ -62,10 +62,10 @@ export const workbenchWindow = (id: number, items: ItemRegistry, book: RecipeBoo
   return { window, layout: { kind: 'workbench', ranges: { grid: [0, 9], output: [9, 10], storage: [10, 37], hotbar: [37, 46] } } };
 };
 
-/** Chest: chest [0,27), storage [27,54), hotbar [54,63). */
-export const chestWindow = (id: number, items: ItemRegistry, inv: Container, chest: Container): { window: Window; layout: WindowLayout } => {
+/** Chest (and other plain storage): container [0,n), storage [n,n+27), hotbar [n+27,n+36). */
+export const chestWindow = (id: number, items: ItemRegistry, inv: Container, chest: Container, kind: 'chest' | 'dispenser' | 'dropper' | 'hopper' = 'chest'): { window: Window; layout: WindowLayout } => {
   const refs: SlotRef[] = [...chest.slots.map((_, i) => ({ container: chest, index: i, role: 'normal' as const, group: 'container' })), ...playerSlots(inv, false)];
-  return { window: new Window(id, items, refs), layout: { kind: 'chest', ranges: { container: [0, chest.size], storage: [chest.size, chest.size + 27], hotbar: [chest.size + 27, chest.size + 36] } } };
+  return { window: new Window(id, items, refs), layout: { kind, ranges: { container: [0, chest.size], storage: [chest.size, chest.size + 27], hotbar: [chest.size + 27, chest.size + 36] } } };
 };
 
 /** Furnace: input 0, fuel 1, output 2 (take-only), storage [3,30), hotbar [30,39). */

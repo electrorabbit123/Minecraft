@@ -11,7 +11,7 @@
 import { GameError, ValidationReport } from '../core/errors.ts';
 import { Registry, isValidId } from '../core/registry.ts';
 import { boxQuads, crossQuads, type Box, type ModelQuad } from './faces.ts';
-import { SHAPE_PROPERTIES, SHAPE_TEXTURES, shapeGeometry } from './shapes.ts';
+import { FACING6, SHAPE_PROPERTIES, SHAPE_TEXTURES, WIRE_BRIGHTNESS, frontFaces, pistonBaseGeometry, shapeGeometry } from './shapes.ts';
 
 export const RenderLayer = { None: 0, Opaque: 1, Cutout: 2, Translucent: 3 } as const;
 export const TintType = { None: 0, Grass: 1, Foliage: 2, Water: 3, GrassMasked: 4 } as const;
@@ -34,6 +34,14 @@ const FACE_KEYS = ['bottom', 'top', 'north', 'south', 'west', 'east'] as const;
 /** Property schemas implied by each model type. Order and value order are part of the state encoding. */
 const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   ...SHAPE_PROPERTIES,
+  /** A cube that lights up while powered: `off` and `on` textures, glowing at litLuminance. */
+  lamp: [{ name: 'lit', values: ['false', 'true'] }],
+  /** Pushes blocks in front of it when powered; the head is a separate block while extended. */
+  piston: [FACING6, { name: 'extended', values: ['false', 'true'] }],
+  /** Watches the block in front of it and gives a short pulse out of its back when that changes. */
+  observer: [FACING6, { name: 'powered', values: ['false', 'true'] }],
+  /** A six-way facing cube that acts once per signal it receives (dispensers, droppers). */
+  facing6: [FACING6, { name: 'triggered', values: ['false', 'true'] }],
   none: [],
   cube: [],
   cross: [],
@@ -217,7 +225,7 @@ export class BlockRegistry {
       }
       if (r.render !== undefined && !(r.render in LAYER_NAMES)) report.error(`${where}: unknown render layer "${r.render}"`);
       if (r.luminance !== undefined && (r.luminance < 0 || r.luminance > 15)) report.error(`${where}: luminance must be 0..15`);
-      if (r.litLuminance !== undefined && (r.model.type !== 'machine' || r.litLuminance < 0 || r.litLuminance > 15)) report.error(`${where}: litLuminance must be 0..15 and needs model "machine"`);
+      if (r.litLuminance !== undefined && ((r.model.type !== 'machine' && r.model.type !== 'lamp' && r.model.type !== 'signal_torch') || r.litLuminance < 0 || r.litLuminance > 15)) report.error(`${where}: litLuminance must be 0..15 and needs model "machine"`);
       if (r.opacity !== undefined && (r.opacity < 0 || r.opacity > 15)) report.error(`${where}: opacity must be 0..15`);
       for (const t of this.modelTextures(r, report, where)) textures.add(t);
     }
@@ -248,7 +256,7 @@ export class BlockRegistry {
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
         renderLayer: isNone ? RenderLayer.None : LAYER_NAMES[r.render ?? 'opaque']!,
-        collision: r.collision ?? (type in SHAPE_PROPERTIES || type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed' || type === 'farmland'),
+        collision: r.collision ?? (type === 'lamp' || type === 'piston' || type === 'observer' || type === 'facing6' || type in SHAPE_PROPERTIES || type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed' || type === 'farmland'),
         replaceable: r.replaceable ?? (isNone || type === 'fluid'),
         cullSame: r.cullSame ?? type === 'fluid',
         supportBelow: r.supportBelow ?? [],
@@ -350,10 +358,19 @@ export class BlockRegistry {
       case 'torch':
       case 'fluid':
         return need(['texture']);
+      case 'lamp':
+        return need(['off', 'on']);
+      case 'piston':
+        return need(['front', 'back', 'side', 'inner']);
+      case 'observer':
+        return need(['front', 'back', 'back_on', 'side']);
+      case 'facing6':
+        return need(['front', 'front_vertical', 'side', 'top']);
       default: {
         const keys = SHAPE_TEXTURES[m.type];
         if (!keys) return [];
-        const out = need([...keys]);
+        let out = need([...keys]);
+        if (m.type === 'wire') out = out.flatMap((t) => Array.from({ length: WIRE_BRIGHTNESS }, (_, i) => `${t}_${i}`));
         if (m.textures?.item) out.push(m.textures.item);
         return out;
       }
@@ -386,7 +403,8 @@ export class BlockRegistry {
     this.renderLayer[state] = def.renderLayer;
     this.replaceable[state] = def.replaceable ? 1 : 0;
     this.cullSame[state] = def.cullSame ? 1 : 0;
-    this.emission[state] = def.modelType === 'machine' && props.lit === 'true' ? (r.litLuminance ?? 13) : (r.luminance ?? 0);
+    const switchesLight = def.modelType === 'machine' || def.modelType === 'lamp' || def.modelType === 'signal_torch';
+    this.emission[state] = switchesLight ? (props.lit === 'true' ? (r.litLuminance ?? 13) : (r.luminance ?? 0)) : (r.luminance ?? 0);
 
     let kind: number = ModelKind.None;
     let boxes: readonly number[] = NO_BOXES;
@@ -410,6 +428,43 @@ export class BlockRegistry {
         const frontTex = props.lit === 'true' ? t.front_lit! : t.front!;
         const layers = [0, 1, 2, 3, 4, 5].map((d) => layerOf.get(d === 0 ? t.bottom! : d === 1 ? t.top! : d === front ? frontTex : t.side!)!);
         this.cubeModels[state] = { layers, tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
+        kind = ModelKind.Cube;
+        boxes = FULL_BOX;
+        isFull = true;
+        break;
+      }
+      case 'piston':
+      case 'observer':
+      case 'facing6': {
+        const t = r.model.textures!;
+        const L = (k: string): number => layerOf.get(t[k]!)!;
+        const facing = props.facing!;
+        let layers: number[];
+        if (def.modelType === 'piston') layers = frontFaces(facing, L('front'), L('back'), L('side'));
+        else if (def.modelType === 'observer') layers = frontFaces(facing, L('front'), L(props.powered === 'true' ? 'back_on' : 'back'), L('side'));
+        else {
+          const vertical = facing === 'up' || facing === 'down';
+          layers = frontFaces(facing, L(vertical ? 'front_vertical' : 'front'), L('top'), L('side'));
+          // Horizontal ones keep a plain top and bottom.
+          if (!vertical) layers[0] = layers[1] = L('top');
+        }
+        this.cubeModels[state] = { layers, tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
+        if (def.modelType === 'piston' && props.extended === 'true') {
+          const g = pistonBaseGeometry(facing, L('inner'), L('back'), L('side'));
+          this.quadModels[state] = g.quads;
+          kind = ModelKind.Quads;
+          boxes = g.collision;
+          break;
+        }
+        kind = ModelKind.Cube;
+        boxes = FULL_BOX;
+        isFull = true;
+        break;
+      }
+      case 'lamp': {
+        const t = r.model.textures!;
+        const l = layerOf.get(props.lit === 'true' ? t.on! : t.off!)!;
+        this.cubeModels[state] = { layers: [l, l, l, l, l, l], tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
         kind = ModelKind.Cube;
         boxes = FULL_BOX;
         isFull = true;
@@ -517,7 +572,10 @@ export class BlockRegistry {
       default: {
         if (!(def.modelType in SHAPE_PROPERTIES)) break;
         const layers: Record<string, number> = {};
-        for (const [k, t] of Object.entries(r.model.textures ?? {})) layers[k] = layerOf.get(t)!;
+        for (const [k, t] of Object.entries(r.model.textures ?? {})) {
+          if (def.modelType === 'wire' && k !== 'item') for (let i = 0; i < WIRE_BRIGHTNESS; i++) layers[`${k}_${i}`] = layerOf.get(`${t}_${i}`)!;
+          else layers[k] = layerOf.get(t)!;
+        }
         if (r.model.texture) layers.texture = layerOf.get(r.model.texture)!;
         const g = shapeGeometry(def.modelType, props, layers);
         this.quadModels[state] = g.quads;

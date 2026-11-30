@@ -29,6 +29,9 @@ const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
   player: [['armor', 1, 'inventory.armor'], ['grid', 2, 'inventory.crafting'], ['output', 1, 'inventory.result'], ['offhand', 1, 'inventory.offhand'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   workbench: [['grid', 3, 'inventory.crafting'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   chest: [['container', 9, 'inventory.chest'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  dispenser: [['container', 3, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  dropper: [['container', 3, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  hopper: [['container', 5, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   furnace: [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
 };
 

@@ -1706,5 +1706,289 @@
    "count": 1
   },
   "category": "tools"
+ },
+ {
+  "id": "lw:copper_wire",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:copper_ingot"
+  ],
+  "result": {
+   "item": "lw:copper_wire",
+   "count": 6
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:lever",
+  "type": "shaped",
+  "pattern": [
+   "S",
+   "C"
+  ],
+  "key": {
+   "S": "lw:stick",
+   "C": "lw:cobble"
+  },
+  "result": {
+   "item": "lw:lever",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:stone_button",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:stone"
+  ],
+  "result": {
+   "item": "lw:stone_button",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:alder_button",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:alder_planks"
+  ],
+  "result": {
+   "item": "lw:alder_button",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:stone_plate",
+  "type": "shaped",
+  "pattern": [
+   "SS"
+  ],
+  "key": {
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:stone_plate",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:alder_plate",
+  "type": "shaped",
+  "pattern": [
+   "PP"
+  ],
+  "key": {
+   "P": "lw:alder_planks"
+  },
+  "result": {
+   "item": "lw:alder_plate",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:signal_torch",
+  "type": "shaped",
+  "pattern": [
+   "W",
+   "S"
+  ],
+  "key": {
+   "W": "lw:copper_wire",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:signal_torch",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:signal_block",
+  "type": "shaped",
+  "pattern": [
+   "WWW",
+   "WWW",
+   "WWW"
+  ],
+  "key": {
+   "W": "lw:copper_wire"
+  },
+  "result": {
+   "item": "lw:signal_block",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:signal_lamp",
+  "type": "shaped",
+  "pattern": [
+   " W ",
+   "WTW",
+   " W "
+  ],
+  "key": {
+   "W": "lw:copper_wire",
+   "T": "lw:torch"
+  },
+  "result": {
+   "item": "lw:signal_lamp",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:relay",
+  "type": "shaped",
+  "pattern": [
+   "TWT",
+   "SSS"
+  ],
+  "key": {
+   "T": "lw:signal_torch",
+   "W": "lw:copper_wire",
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:relay",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:comparator",
+  "type": "shaped",
+  "pattern": [
+   " T ",
+   "TCT",
+   "SSS"
+  ],
+  "key": {
+   "T": "lw:signal_torch",
+   "C": "lw:copper_ingot",
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:comparator",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:latch",
+  "type": "shaped",
+  "pattern": [
+   "WTW",
+   "SSS"
+  ],
+  "key": {
+   "T": "lw:signal_torch",
+   "W": "lw:copper_wire",
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:latch",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:timer",
+  "type": "shaped",
+  "pattern": [
+   "WCW",
+   "SSS"
+  ],
+  "key": {
+   "C": "lw:copper_ingot",
+   "W": "lw:copper_wire",
+   "S": "lw:stone"
+  },
+  "result": {
+   "item": "lw:timer",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:sun_sensor",
+  "type": "shaped",
+  "pattern": [
+   "GGG",
+   "WWW",
+   "PPP"
+  ],
+  "key": {
+   "G": "lw:glass",
+   "W": "lw:copper_wire",
+   "P": "lw:alder_slab"
+  },
+  "result": {
+   "item": "lw:sun_sensor",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:boost_rail",
+  "type": "shaped",
+  "pattern": [
+   "G G",
+   "GSG",
+   "GWG"
+  ],
+  "key": {
+   "G": "lw:gold_ingot",
+   "S": "lw:stick",
+   "W": "lw:copper_wire"
+  },
+  "result": {
+   "item": "lw:boost_rail",
+   "count": 6
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:detector_rail",
+  "type": "shaped",
+  "pattern": [
+   "I I",
+   "IPI",
+   "IWI"
+  ],
+  "key": {
+   "I": "lw:iron_ingot",
+   "P": "lw:stone_plate",
+   "W": "lw:copper_wire"
+  },
+  "result": {
+   "item": "lw:detector_rail",
+   "count": 6
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:trip_rail",
+  "type": "shaped",
+  "pattern": [
+   "ISI",
+   "ITI",
+   "ISI"
+  ],
+  "key": {
+   "I": "lw:iron_ingot",
+   "S": "lw:stick",
+   "T": "lw:signal_torch"
+  },
+  "result": {
+   "item": "lw:trip_rail",
+   "count": 6
+  },
+  "category": "building"
  }
 ]

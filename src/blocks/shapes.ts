@@ -12,6 +12,11 @@ import { boxQuads, type Box, type ModelQuad } from './faces.ts';
 const B = (v: string[]): readonly string[] => v;
 const FACING: BlockProperty = { name: 'facing', values: B(['north', 'south', 'west', 'east']) };
 const bool = (name: string): BlockProperty => ({ name, values: B(['false', 'true']) });
+const WIRE_SIDE = (name: string): BlockProperty => ({ name, values: B(['none', 'side', 'up']) });
+const LEVEL = (name: string): BlockProperty => ({ name, values: B(Array.from({ length: 16 }, (_, i) => String(i))) });
+/** Six-way facing, in face-direction order (down, up, north, south, west, east). */
+export const FACING6: BlockProperty = { name: 'facing', values: B(['down', 'up', 'north', 'south', 'west', 'east']) };
+const ATTACH: BlockProperty = { name: 'attach', values: B(['down', 'up', 'north', 'south', 'west', 'east']) };
 
 export const RAIL_SHAPES = ['north_south', 'east_west', 'ascending_north', 'ascending_south', 'ascending_west', 'ascending_east', 'south_east', 'south_west', 'north_west', 'north_east'] as const;
 
@@ -21,10 +26,28 @@ export const SHAPE_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   fence: [bool('north'), bool('south'), bool('west'), bool('east')],
   wall: [bool('north'), bool('south'), bool('west'), bool('east')],
   pane: [bool('north'), bool('south'), bool('west'), bool('east')],
-  door: [FACING, { name: 'half', values: B(['lower', 'upper']) }, bool('open'), { name: 'hinge', values: B(['left', 'right']) }],
-  trapdoor: [FACING, { name: 'half', values: B(['bottom', 'top']) }, bool('open')],
+  door: [FACING, { name: 'half', values: B(['lower', 'upper']) }, bool('open'), { name: 'hinge', values: B(['left', 'right']) }, bool('powered')],
+  trapdoor: [FACING, { name: 'half', values: B(['bottom', 'top']) }, bool('open'), bool('powered')],
   ladder: [FACING],
   rail: [{ name: 'shape', values: RAIL_SHAPES }],
+  /** Straight-only rails that can be switched by a signal (boost, detector and trip rails). */
+  rail_powered: [{ name: 'shape', values: RAIL_SHAPES.slice(0, 6) }, bool('powered')],
+  /* ---- signal components (M6) ---- */
+  /** Copper wire on the floor: each side runs nowhere, to the side, or up the face of a block. */
+  wire: [WIRE_SIDE('north'), WIRE_SIDE('south'), WIRE_SIDE('west'), WIRE_SIDE('east'), LEVEL('power')],
+  /** `attach` is the direction from the component to the block it is fixed to. */
+  lever: [ATTACH, bool('powered')],
+  button: [ATTACH, bool('powered')],
+  plate: [bool('powered')],
+  signal_torch: [{ name: 'attach', values: B(['down', 'north', 'south', 'west', 'east']) }, bool('lit')],
+  /** Relays and their kin output toward `facing` and take their input from behind. */
+  relay: [FACING, { name: 'delay', values: B(['1', '2', '3', '4']) }, bool('powered'), bool('locked')],
+  comparator: [FACING, { name: 'mode', values: B(['compare', 'subtract']) }, LEVEL('output')],
+  latch: [FACING, bool('powered'), bool('input')],
+  timer: [{ name: 'period', values: B(['1', '2', '3', '4', '5', '6', '7', '8']) }, bool('powered')],
+  sensor: [bool('inverted'), LEVEL('power')],
+  /** The pushing plate and arm of an extended piston (no item; part of the piston). */
+  piston_head: [FACING6, bool('sticky')],
 };
 
 /** Texture keys each shape model needs in data/blocks.json. */
@@ -37,9 +60,27 @@ export const SHAPE_TEXTURES: Record<string, readonly string[]> = {
   trapdoor: ['texture'],
   ladder: ['texture'],
   rail: ['straight', 'curve'],
+  rail_powered: ['off', 'on'],
+  /** Wire textures come in four brightnesses: `<name>_0` (dead) .. `<name>_3` (full). */
+  wire: ['line', 'dot'],
+  lever: ['base', 'stick'],
+  button: ['texture'],
+  plate: ['texture'],
+  signal_torch: ['on', 'off'],
+  relay: ['top', 'side', 'torch_on', 'torch_off'],
+  comparator: ['top', 'side', 'torch_on', 'torch_off'],
+  latch: ['top', 'side', 'torch_on', 'torch_off'],
+  timer: ['top', 'side', 'torch_on', 'torch_off'],
+  sensor: ['top', 'top_inverted', 'side'],
+  piston_head: ['front', 'front_sticky', 'side'],
 };
 
+/** Texture keys that stand for four brightness variants (see SHAPE_TEXTURES.wire). */
+export const WIRE_BRIGHTNESS = 4;
+export const wireBrightness = (power: number): number => (power <= 0 ? 0 : power <= 5 ? 1 : power <= 10 ? 2 : 3);
+
 const P = 1 / 16;
+const OPPOSITE_DIR: Record<string, string> = { north: 'south', south: 'north', west: 'east', east: 'west', up: 'down', down: 'up' };
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Box => ({ x0, y0, z0, x1, y1, z1 });
 
 /** Turns block-local x,z a quarter turn per step toward `facing` (seen from above). */
@@ -61,6 +102,80 @@ const rotate = (b: Box, facing: string): Box => {
   const [ax, az] = turnXZ(b.x0, b.z0, facing);
   const [bx, bz] = turnXZ(b.x1, b.z1, facing);
   return box(Math.min(ax, bx), b.y0, Math.min(az, bz), Math.max(ax, bx), b.y1, Math.max(az, bz));
+};
+
+/**
+ * Maps a box built as if fixed to the floor (support below) onto the face it is attached to:
+ * up (ceiling) or a wall in that direction. Floor height becomes distance from the wall.
+ */
+const attachBox = (b: Box, attach: string): Box => {
+  const map = (x: number, y: number, z: number): [number, number, number] => {
+    switch (attach) {
+      case 'up':
+        return [x, 1 - y, z];
+      case 'north':
+        return [x, 1 - z, y];
+      case 'south':
+        return [1 - x, 1 - z, 1 - y];
+      case 'west':
+        return [y, 1 - z, 1 - x];
+      case 'east':
+        return [1 - y, 1 - z, x];
+      default:
+        return [x, y, z];
+    }
+  };
+  const a = map(b.x0, b.y0, b.z0);
+  const c = map(b.x1, b.y1, b.z1);
+  return box(Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.min(a[2], c[2]), Math.max(a[0], c[0]), Math.max(a[1], c[1]), Math.max(a[2], c[2]));
+};
+
+/** A flat quad lying on the floor over [x0,x1]x[z0,z1], textured from the same part of the tile (both sides). */
+const floorQuad = (layer: number, x0: number, z0: number, x1: number, z1: number, y = P / 4): ModelQuad[] => {
+  const pos = [x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0];
+  const uvs = [x0, z1, x1, z1, x1, z0, x0, z0];
+  return [
+    { positions: pos, uvs, layer, face: 1, cull: -1, tint: 0, sway: 0 },
+    { positions: [x1, y, z1, x0, y, z1, x0, y, z0, x1, y, z0], uvs: [x1, z1, x0, z1, x0, z0, x1, z0], layer, face: 0, cull: -1, tint: 0, sway: 0 },
+  ];
+};
+
+/** A wire line climbing the inside of the north face of a cell, turned to `side` (both sides). */
+const wallLine = (layer: number, side: string): ModelQuad[] => {
+  const d = P / 4;
+  const corners = [[0, 0, d], [1, 0, d], [1, 1, d], [0, 1, d]].map(([x, y, z]) => {
+    const [tx, tz] = turnXZ(x!, z!, side);
+    return [tx, y!, tz];
+  });
+  const uvs = [0, 1, 1, 1, 1, 0, 0, 0];
+  return [
+    { positions: corners.flat(), uvs, layer, face: 3, cull: -1, tint: 0, sway: 0 },
+    { positions: [corners[1]!, corners[0]!, corners[3]!, corners[2]!].flat(), uvs: [1, 1, 0, 1, 0, 0, 1, 0], layer, face: 3, cull: -1, tint: 0, sway: 0 },
+  ];
+};
+
+/** Turns a north-facing box to any of six facings (up and down tip the north face skyward or to the ground). */
+export const rotate6 = (b: Box, facing: string): Box => {
+  if (facing !== 'up' && facing !== 'down') return rotate(b, facing);
+  const map = (x: number, y: number, z: number): [number, number, number] => (facing === 'up' ? [x, 1 - z, y] : [x, z, 1 - y]);
+  const a = map(b.x0, b.y0, b.z0);
+  const c = map(b.x1, b.y1, b.z1);
+  return box(Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.min(a[2], c[2]), Math.max(a[0], c[0]), Math.max(a[1], c[1]), Math.max(a[2], c[2]));
+};
+
+const FACE_INDEX: Record<string, number> = { down: 0, up: 1, north: 2, south: 3, west: 4, east: 5 };
+const OPP_INDEX = [1, 0, 3, 2, 5, 4];
+
+/** Per-face layers for a part with a front: front on the facing side, back opposite, the rest side. */
+export const frontFaces = (facing: string, front: number, back: number, side: number): number[] => {
+  const f = FACE_INDEX[facing] ?? 2;
+  return [0, 1, 2, 3, 4, 5].map((d) => (d === f ? front : d === OPP_INDEX[f] ? back : side));
+};
+
+/** An extended piston's base: the back three quarters of the cell, showing its inner face at the front. */
+export const pistonBaseGeometry = (facing: string, inner: number, back: number, side: number): ShapeGeometry => {
+  const b = rotate6(box(0, 0, 4 * P, 1, 1, 1), facing);
+  return { quads: boxQuads(b, frontFaces(facing, inner, back, side), [0, 0, 0, 0, 0, 0]), selection: flat([b]), collision: flat([b]) };
 };
 
 const flat = (boxes: readonly Box[]): number[] => boxes.flatMap((b) => [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1]);
@@ -162,6 +277,118 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
       const b = rotate(box(0, 0, 14 * P, 1, 1, 1), facing);
       return fromBoxes([b], all('texture'));
     }
+    case 'rail_powered': {
+      const shape = props.shape ?? 'north_south';
+      const l = tex(props.powered === 'true' ? 'on' : 'off');
+      if (shape.startsWith('ascending_')) return { quads: railQuads(l, shape.slice('ascending_'.length), true), selection: [0, 0, 0, 1, 0.5, 1], collision: [] };
+      return { quads: railQuads(l, shape === 'east_west' ? 'east' : 'north', false), selection: [0, 0, 0, 1, 2 * P, 1], collision: [] };
+    }
+    case 'wire': {
+      const b = wireBrightness(Number(props.power ?? 0));
+      const line = tex(`line_${b}`), dot = tex(`dot_${b}`);
+      const sides = (['north', 'south', 'west', 'east'] as const).filter((d) => props[d] !== 'none');
+      const quads: ModelQuad[] = [];
+      const ns = sides.filter((d) => d === 'north' || d === 'south').length;
+      const ew = sides.length - ns;
+      // A lone line runs straight through its cell; otherwise each connected side gets a half line.
+      if (sides.length > 0 && ew === 0) quads.push(...floorQuad(line, 0, 0, 1, 1));
+      else if (sides.length > 0 && ns === 0) {
+        // The line texture runs north-south; turn the quad for east-west.
+        const q = floorQuad(line, 0, 0, 1, 1);
+        quads.push(...q.map((m) => ({ ...m, uvs: [m.uvs[2]!, m.uvs[3]!, m.uvs[4]!, m.uvs[5]!, m.uvs[6]!, m.uvs[7]!, m.uvs[0]!, m.uvs[1]!] })));
+      } else {
+        quads.push(...floorQuad(dot, 0, 0, 1, 1));
+        for (const d of sides) {
+          const half = d === 'north' ? floorQuad(line, 0, 0, 1, 0.5) : d === 'south' ? floorQuad(line, 0, 0.5, 1, 1) : null;
+          if (half) quads.push(...half);
+          else {
+            const q = d === 'west' ? floorQuad(line, 0, 0, 0.5, 1) : floorQuad(line, 0.5, 0, 1, 1);
+            // East-west halves take the north-south texture turned a quarter.
+            quads.push(...q.map((m) => ({ ...m, uvs: [m.uvs[1]!, 1 - m.uvs[0]!, m.uvs[3]!, 1 - m.uvs[2]!, m.uvs[5]!, 1 - m.uvs[4]!, m.uvs[7]!, 1 - m.uvs[6]!] })));
+          }
+        }
+      }
+      for (const d of sides) if (props[d] === 'up') quads.push(...wallLine(line, d));
+      return { quads, selection: [0, 0, 0, 1, P, 1], collision: [] };
+    }
+    case 'lever': {
+      const attach = props.attach ?? 'down';
+      const on = props.powered === 'true';
+      const base = attachBox(box(5 * P, 0, 4 * P, 11 * P, 3 * P, 12 * P), attach);
+      // The handle leans toward one end of the base when thrown.
+      const stick = attachBox(on ? box(7 * P, 3 * P, 3 * P, 9 * P, 10 * P, 5 * P) : box(7 * P, 3 * P, 11 * P, 9 * P, 10 * P, 13 * P), attach);
+      const st = tex('stick'), bs = tex('base');
+      return {
+        quads: [...boxQuads(base, [bs, bs, bs, bs, bs, bs], none), ...boxQuads(stick, [st, st, st, st, st, st], none)],
+        selection: flat([attachBox(box(4 * P, 0, 3 * P, 12 * P, 10 * P, 13 * P), attach)]),
+        collision: [],
+      };
+    }
+    case 'button': {
+      const b = attachBox(box(5 * P, 0, 6 * P, 11 * P, props.powered === 'true' ? P : 2 * P, 10 * P), props.attach ?? 'down');
+      return { quads: boxQuads(b, all('texture'), none), selection: flat([b]), collision: [] };
+    }
+    case 'plate': {
+      const b = box(P, 0, P, 15 * P, props.powered === 'true' ? P / 2 : P, 15 * P);
+      return { quads: boxQuads(b, all('texture'), none), selection: flat([b]), collision: [] };
+    }
+    case 'signal_torch': {
+      const attach = props.attach ?? 'down';
+      const l = tex(props.lit === 'true' ? 'on' : 'off');
+      const b = attach === 'down' ? box(7 * P, 0, 7 * P, 9 * P, 10 * P, 9 * P) : rotate(box(7 * P, 3 * P, 13 * P, 9 * P, 13 * P, 15 * P), OPPOSITE_DIR[attach]!);
+      return { quads: boxQuads(b, [l, l, l, l, l, l], none), selection: flat([attach === 'down' ? box(6 * P, 0, 6 * P, 10 * P, 11 * P, 10 * P) : b]), collision: [] };
+    }
+    case 'relay':
+    case 'comparator':
+    case 'latch':
+    case 'timer': {
+      const top = tex('top'), side = tex('side');
+      const slab = box(0, 0, 0, 1, 2 * P, 1);
+      const quads = boxQuads(slab, [side, top, side, side, side, side], none);
+      // Torch pins are built over the middle of the tile (where the torch texture is drawn) and
+      // then slid into place, so their faces show the torch rather than empty texture.
+      const pin = (x: number, z: number, lit: boolean, h = 7 * P): void => {
+        const l = tex(lit ? 'torch_on' : 'torch_off');
+        const [cx, cz] = turnXZ(x, z, facing);
+        const q = boxQuads(box(7 * P, 2 * P, 7 * P, 9 * P, h, 9 * P), [l, l, l, l, l, l], none);
+        const dx = cx - 0.5, dz = cz - 0.5;
+        quads.push(...q.map((m) => ({ ...m, cull: -1, positions: m.positions.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 2 ? v + dz : v)) })));
+      };
+      if (type === 'relay') {
+        const on = props.powered === 'true';
+        pin(0.5, 3 * P, on);
+        pin(0.5, (5 + 2 * Number(props.delay ?? 1)) * P, on);
+        if (props.locked === 'true') {
+          const s2 = tex('side');
+          quads.push(...boxQuads(rotate(box(2 * P, 2 * P, 9 * P, 14 * P, 4 * P, 11 * P), facing), [s2, s2, s2, s2, s2, s2], none));
+        }
+      } else if (type === 'comparator') {
+        const out = Number(props.output ?? 0) > 0;
+        pin(4 * P, 12 * P, out, 6 * P);
+        pin(12 * P, 12 * P, out, 6 * P);
+        pin(0.5, 3 * P, props.mode === 'subtract', 5 * P);
+      } else if (type === 'latch') {
+        pin(0.5, 0.5, props.powered === 'true');
+      } else {
+        pin(0.5, 0.5, props.powered === 'true', 5 * P);
+      }
+      return { quads, selection: flat([slab]), collision: flat([slab]) };
+    }
+    case 'piston_head': {
+      const plate = rotate6(box(0, 0, 0, 1, 1, 4 * P), facing);
+      const rod = rotate6(box(6 * P, 6 * P, 4 * P, 10 * P, 10 * P, 1), facing);
+      const front = tex(props.sticky === 'true' ? 'front_sticky' : 'front'), side = tex('side');
+      return {
+        quads: [...boxQuads(plate, frontFaces(facing, front, front, side), none), ...boxQuads(rod, [side, side, side, side, side, side], none)],
+        selection: flat([plate, rod]),
+        collision: flat([plate, rod]),
+      };
+    }
+    case 'sensor': {
+      const b = box(0, 0, 0, 1, 6 * P, 1);
+      const top = tex(props.inverted === 'true' ? 'top_inverted' : 'top'), side = tex('side');
+      return { quads: boxQuads(b, [side, top, side, side, side, side], none), selection: flat([b]), collision: flat([b]) };
+    }
     case 'rail': {
       const shape = props.shape ?? 'north_south';
       if (shape.startsWith('ascending_')) {
@@ -198,12 +425,44 @@ export const connectedState = (blocks: BlockRegistry, world: BlockReader, x: num
     return s;
   }
   if (def.modelType === 'stairs') return blocks.withProperty(state, 'shape', stairShape(blocks, world, x, y, z, state));
-  if (def.modelType === 'rail') return blocks.withProperty(state, 'shape', railShape(blocks, world, x, y, z, blocks.getProperty(state, 'shape') ?? 'north_south'));
+  if (def.modelType === 'rail' || def.modelType === 'rail_powered') {
+    const shape = railShape(blocks, world, x, y, z, blocks.getProperty(state, 'shape') ?? 'north_south', def.modelType === 'rail');
+    return blocks.withProperty(state, 'shape', shape);
+  }
+  if (def.modelType === 'wire') {
+    let s = state;
+    for (const [name, dx, dz] of SIDES) s = blocks.withProperty(s, name, wireSide(blocks, world, x, y, z, dx, dz));
+    return s;
+  }
   return state;
 };
 
 /** Block types whose state is re-derived from their neighbours. */
-export const isConnectingType = (type: string): boolean => CONNECTING.has(type) || type === 'rail' || type === 'stairs';
+export const isConnectingType = (type: string): boolean => CONNECTING.has(type) || type === 'rail' || type === 'rail_powered' || type === 'stairs' || type === 'wire';
+
+/** Signal parts that wire runs to (as well as other wire). Relays only connect end-on. */
+const WIRE_TARGETS = new Set(['lever', 'button', 'plate', 'signal_torch', 'comparator', 'latch', 'timer', 'sensor', 'observer']);
+
+/**
+ * How a wire reaches toward one side: to wire beside it (or one block lower, over an edge), to a
+ * signal part, or up the face of a block to wire on top of it (when nothing above blocks the way).
+ */
+const wireSide = (blocks: BlockRegistry, world: BlockReader, x: number, y: number, z: number, dx: number, dz: number): string => {
+  const n = world.getState(x + dx, y, z + dz);
+  const t = blocks.defOf(n).modelType;
+  if (t === 'wire' || WIRE_TARGETS.has(t) || blocks.hasTag(n, 'signal_source')) return 'side';
+  if (t === 'relay' || t === 'latch') {
+    const f = blocks.getProperty(n, 'facing') ?? 'north';
+    const [fx, fz] = STEP[f]!;
+    if (fx === dx && fz === dz) return 'side';
+    if (fx === -dx && fz === -dz) return 'side';
+    return 'none';
+  }
+  const aboveOpen = blocks.opaque[world.getState(x, y + 1, z)] !== 1;
+  if (aboveOpen && blocks.opaque[n] === 1 && blocks.defOf(world.getState(x + dx, y + 1, z + dz)).modelType === 'wire') return 'up';
+  if (blocks.opaque[n] !== 1 && blocks.defOf(world.getState(x + dx, y - 1, z + dz)).modelType === 'wire') return 'side';
+  return 'none';
+};
 
 const STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 
@@ -230,13 +489,16 @@ const stairShape = (blocks: BlockRegistry, world: BlockReader, x: number, y: num
   return 'straight';
 };
 
-const isRail = (blocks: BlockRegistry, s: number): boolean => blocks.defOf(s).modelType === 'rail';
+const isRail = (blocks: BlockRegistry, s: number): boolean => {
+  const t = blocks.defOf(s).modelType;
+  return t === 'rail' || t === 'rail_powered';
+};
 
 /**
  * Rail shape from the rails around it: straight toward one or two neighbours on the same axis,
  * curving when the two are at a right angle, and sloping up toward a rail one block higher.
  */
-const railShape = (blocks: BlockRegistry, world: BlockReader, x: number, y: number, z: number, current: string): string => {
+const railShape = (blocks: BlockRegistry, world: BlockReader, x: number, y: number, z: number, current: string, curves = true): string => {
   const found: { dir: string; up: boolean }[] = [];
   for (const [dir, dx, dz] of SIDES) {
     if (isRail(blocks, world.getState(x + dx, y, z + dz)) || isRail(blocks, world.getState(x + dx, y - 1, z + dz))) found.push({ dir, up: false });
@@ -248,7 +510,7 @@ const railShape = (blocks: BlockRegistry, world: BlockReader, x: number, y: numb
   if (up) return `ascending_${up.dir}`;
   const ns = has('north') || has('south');
   const ew = has('east') || has('west');
-  if (ns && ew && found.length === 2) {
+  if (curves && ns && ew && found.length === 2) {
     const v = has('north') ? 'north' : 'south';
     const h = has('east') ? 'east' : 'west';
     return `${v}_${h}`;

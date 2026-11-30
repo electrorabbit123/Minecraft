@@ -308,7 +308,7 @@ export interface InventoryMsg {
 export interface WindowMsg {
   t: 'window';
   window: number;
-  kind: 'player' | 'workbench' | 'chest' | 'furnace';
+  kind: 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper';
   slots: (WireStack | null)[];
   cursor: WireStack | null;
   ranges: Record<string, [number, number]>;

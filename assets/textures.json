@@ -2436,5 +2436,348 @@
   ],
   "seed": 910,
   "feature": "chest"
+ },
+ "wire_line_0": {
+  "gen": "wire",
+  "feature": "line",
+  "scale": 0,
+  "colors": [
+   "#3a2010",
+   "#5a3418"
+  ],
+  "seed": 920
+ },
+ "wire_dot_0": {
+  "gen": "wire",
+  "feature": "dot",
+  "scale": 0,
+  "colors": [
+   "#3a2010",
+   "#5a3418"
+  ],
+  "seed": 930
+ },
+ "wire_line_1": {
+  "gen": "wire",
+  "feature": "line",
+  "scale": 1,
+  "colors": [
+   "#6a3414",
+   "#8a4a20"
+  ],
+  "seed": 921
+ },
+ "wire_dot_1": {
+  "gen": "wire",
+  "feature": "dot",
+  "scale": 1,
+  "colors": [
+   "#6a3414",
+   "#8a4a20"
+  ],
+  "seed": 931
+ },
+ "wire_line_2": {
+  "gen": "wire",
+  "feature": "line",
+  "scale": 2,
+  "colors": [
+   "#a84e1c",
+   "#d0702c",
+   "#ffb070"
+  ],
+  "seed": 922
+ },
+ "wire_dot_2": {
+  "gen": "wire",
+  "feature": "dot",
+  "scale": 2,
+  "colors": [
+   "#a84e1c",
+   "#d0702c",
+   "#ffb070"
+  ],
+  "seed": 932
+ },
+ "wire_line_3": {
+  "gen": "wire",
+  "feature": "line",
+  "scale": 3,
+  "colors": [
+   "#e07028",
+   "#ffa050",
+   "#fff0c0"
+  ],
+  "seed": 923
+ },
+ "wire_dot_3": {
+  "gen": "wire",
+  "feature": "dot",
+  "scale": 3,
+  "colors": [
+   "#e07028",
+   "#ffa050",
+   "#fff0c0"
+  ],
+  "seed": 933
+ },
+ "item_copper_wire": {
+  "gen": "seeds",
+  "colors": [
+   "#7a3e14",
+   "#c0622a",
+   "#f09048"
+  ],
+  "seed": 940
+ },
+ "item_lever": {
+  "gen": "stick",
+  "colors": [
+   "#5a4024",
+   "#8a6a3c",
+   "#b08a54"
+  ],
+  "seed": 941
+ },
+ "signal_torch_on": {
+  "gen": "torch",
+  "colors": [
+   "#4a2e16",
+   "#7a5a30",
+   "#8a1410",
+   "#ff3a24",
+   "#ffc0a8"
+  ],
+  "seed": 942
+ },
+ "signal_torch_off": {
+  "gen": "torch",
+  "colors": [
+   "#4a2e16",
+   "#7a5a30",
+   "#3a1010",
+   "#5a1814",
+   "#6a201a"
+  ],
+  "seed": 943
+ },
+ "signal_block": {
+  "gen": "circuit",
+  "feature": "block",
+  "colors": [
+   "#7a3a14",
+   "#a85224",
+   "#c8703a",
+   "#ffb060"
+  ],
+  "seed": 944
+ },
+ "lamp_off": {
+  "gen": "lamp",
+  "colors": [
+   "#3a2a1a",
+   "#4a3a24",
+   "#5e4a2e",
+   "#6e5836"
+  ],
+  "seed": 945
+ },
+ "lamp_on": {
+  "gen": "lamp",
+  "colors": [
+   "#6a4a20",
+   "#e8a040",
+   "#ffd070",
+   "#fff2c0"
+  ],
+  "seed": 946
+ },
+ "relay_top": {
+  "gen": "circuit",
+  "feature": "relay",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 947
+ },
+ "comparator_top": {
+  "gen": "circuit",
+  "feature": "comparator",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 948
+ },
+ "latch_top": {
+  "gen": "circuit",
+  "feature": "latch",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 949
+ },
+ "timer_top": {
+  "gen": "circuit",
+  "feature": "timer",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 950
+ },
+ "sensor_top": {
+  "gen": "circuit",
+  "feature": "sensor",
+  "colors": [
+   "#5a4026",
+   "#7a5a34",
+   "#9a7442",
+   "#000000"
+  ],
+  "seed": 951
+ },
+ "sensor_top_inverted": {
+  "gen": "circuit",
+  "feature": "sensor_inverted",
+  "colors": [
+   "#5a4026",
+   "#7a5a34",
+   "#9a7442",
+   "#000000"
+  ],
+  "seed": 952
+ },
+ "item_relay": {
+  "gen": "circuit",
+  "feature": "relay",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 953
+ },
+ "item_comparator": {
+  "gen": "circuit",
+  "feature": "comparator",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 954
+ },
+ "item_latch": {
+  "gen": "circuit",
+  "feature": "latch",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 955
+ },
+ "item_timer": {
+  "gen": "circuit",
+  "feature": "timer",
+  "colors": [
+   "#6e6e6e",
+   "#828282",
+   "#969696",
+   "#a01c14"
+  ],
+  "seed": 956
+ },
+ "boost_rail_off": {
+  "gen": "track",
+  "feature": "straight",
+  "colors": [
+   "#4a3520",
+   "#6e5230",
+   "#5a5a60",
+   "#b4b4bc",
+   "#6a5a1a",
+   "#7a6a24"
+  ],
+  "seed": 960
+ },
+ "boost_rail_on": {
+  "gen": "track",
+  "feature": "straight",
+  "colors": [
+   "#4a3520",
+   "#6e5230",
+   "#5a5a60",
+   "#b4b4bc",
+   "#f0c030",
+   "#ffe070"
+  ],
+  "seed": 961
+ },
+ "detector_rail_off": {
+  "gen": "track",
+  "feature": "straight",
+  "colors": [
+   "#4a3520",
+   "#6e5230",
+   "#5a5a60",
+   "#b4b4bc",
+   "#4a2020",
+   "#5a2a2a"
+  ],
+  "seed": 962
+ },
+ "detector_rail_on": {
+  "gen": "track",
+  "feature": "straight",
+  "colors": [
+   "#4a3520",
+   "#6e5230",
+   "#5a5a60",
+   "#b4b4bc",
+   "#ff3a24",
+   "#ff7050"
+  ],
+  "seed": 963
+ },
+ "trip_rail_off": {
+  "gen": "track",
+  "feature": "straight",
+  "colors": [
+   "#4a3520",
+   "#6e5230",
+   "#5a5a60",
+   "#b4b4bc",
+   "#2a2a40",
+   "#33334a"
+  ],
+  "seed": 964
+ },
+ "trip_rail_on": {
+  "gen": "track",
+  "feature": "straight",
+  "colors": [
+   "#4a3520",
+   "#6e5230",
+   "#5a5a60",
+   "#b4b4bc",
+   "#5a7aff",
+   "#90a8ff"
+  ],
+  "seed": 965
  }
 }

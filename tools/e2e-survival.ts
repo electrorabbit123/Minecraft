@@ -393,8 +393,7 @@ try {
   await page.waitForFunction(`${g}.creatures.size > 0`, undefined, { timeout: 15_000 });
   await page.waitForTimeout(400);
   // The new mossback next to where we summoned it (not a wild animal that appeared meanwhile).
-  await page.waitForFunction(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return true; return false; })()`, undefined, { timeout: 15_000 });
-  const victim = await page.evaluate(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return { id: c.id, x: c.rx, y: c.ry, z: c.rz }; return null; })()`);
+  const victim = await (await page.waitForFunction(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return { id: c.id, x: c.rx, y: c.ry, z: c.rz }; return null; })()`, undefined, { timeout: 15_000 })).jsonValue();
   // Stand two blocks from it on the side toward the middle of the pen, never behind a wall.
   const standBy = (v: { x: number; y: number; z: number }, dist: number): { x: number; y: number; z: number } => {
     const cx = base.x + 0.5 - v.x, cz = base.z + 0.5 - v.z;
@@ -484,6 +483,55 @@ try {
     check((await shape(1, 0, 2)).includes('west=true'), 'panes join the stone beside them');
     check((await page.evaluate(`[...${g}.creatures.values()].some((c) => c.def.id === 'lw:cart')`)) === true, 'the cart is on the rails');
     await page.screenshot({ path: `${shots}/16-block-shapes.png` });
+  }
+
+  /* ---- signals: a lever drives wire, a relay, a torch, lamps and a door ---- */
+  step = 'signals';
+  {
+    const o = { x: base.x + 48, y: base.y, z: base.z };
+    const at = (dx: number, dy: number, dz: number): string => `${o.x + dx} ${o.y + dy} ${o.z + dz}`;
+    const put = (dx: number, dy: number, dz: number, block: string, dx2 = dx, dy2 = dy, dz2 = dz): Promise<void> => run(`/fill ${at(dx, dy, dz)} ${at(dx2, dy2, dz2)} ${block}`);
+    await put(-7, -1, -7, 'stone', 9, -1, 9);
+    await put(-7, 0, -7, 'air', 9, 5, 9);
+    await put(-5, 0, 0, 'stone');
+    await put(-5, 1, 0, 'lever[attach=down]');
+    await put(-4, 0, 0, 'copper_wire', 0, 0, 0);
+    await put(1, 0, 0, 'relay[facing=east,delay=2]');
+    await put(2, 0, 0, 'copper_wire', 4, 0, 0);
+    await put(5, 0, 0, 'signal_lamp');
+    await put(-2, 0, 1, 'copper_wire', -2, 0, 3);
+    await put(-2, 0, 4, 'signal_lamp');
+    await put(3, 0, 1, 'stone');
+    await put(3, 0, 2, 'signal_torch[attach=north]');
+    await put(3, 0, 3, 'signal_lamp');
+    await put(-4, 0, -2, 'copper_wire', 2, 0, -2);
+    await put(3, 0, -2, 'alder_door[facing=west,half=lower]');
+    await put(3, 1, -2, 'alder_door[facing=west,half=upper]');
+    await put(-4, 0, -1, 'copper_wire');
+    await put(-1, 0, 6, 'stone', 0, 1, 6);
+    await put(0, 2, 6, 'copper_wire');
+    await put(-1, 2, 6, 'comparator[facing=west]');
+    await put(5, 0, 5, 'timer[period=2]');
+    await put(6, 0, 5, 'signal_lamp');
+    await put(-3, 0, 5, 'sun_sensor');
+    // Throw the lever from beside it, then watch from a pillar.
+    await run(`/tp ${o.x - 4.5} ${o.y} ${o.z + 1.5}`);
+    await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z + 1.5}) < 0.3 && Math.abs(${g}.body.y - ${o.y}) < 0.3`, undefined, { timeout: 15_000 });
+    await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+    const state = (dx: number, dy: number, dz: number): Promise<string> => page.evaluate(`${g}.content.blocks.stateToString(${g}.world.getState(${o.x + dx}, ${o.y + dy}, ${o.z + dz}))`);
+    check((await state(3, 0, 3)).includes('lit=true'), 'a signal torch keeps the lamp beside it lit');
+    await page.evaluate(`${g}.endpoint.send({ t: 'use', x: ${o.x - 5}, y: ${o.y + 1}, z: ${o.z} })`);
+    await page.waitForFunction(`${g}.content.blocks.stateToString(${g}.world.getState(${o.x + 5}, ${o.y}, ${o.z})).includes('lit=true')`, undefined, { timeout: 10_000 });
+    check(true, 'throwing the lever lights the lamp through the wire and relay');
+    check((await state(-2, 0, 4)).includes('lit=true'), 'a branch of wire lights another lamp');
+    check((await state(3, 0, -2)).includes('open=true'), 'powered wire opens the door');
+    await put(0, 0, 10, 'stone', 0, 3, 10);
+    await run(`/tp ${o.x + 0.5} ${o.y + 4} ${o.z + 10.5}`);
+    await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z + 10.5}) < 0.3`, undefined, { timeout: 15_000 });
+    await look(0, -0.7);
+    await page.waitForTimeout(1200);
+    await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+    await page.screenshot({ path: `${shots}/17-signals.png` });
   }
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {

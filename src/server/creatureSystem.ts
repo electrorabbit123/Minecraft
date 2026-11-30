@@ -809,13 +809,14 @@ export class CreatureSystem {
   }
 
   /** The rail under a cart: the cell at its wheels, or the one below while it runs down a slope. */
-  railUnder(c: Creature): { x: number; y: number; z: number; shape: string } | null {
+  railUnder(c: Creature): { x: number; y: number; z: number; shape: string; state: number } | null {
     const b = this.content.blocks;
     const bx = Math.floor(c.x), bz = Math.floor(c.z);
     const feet = Math.floor(c.y + 0.1);
     for (const by of [feet, feet - 1]) {
       const s = this.world.getState(bx, by, bz);
-      if (b.defOf(s).modelType === 'rail') return { x: bx, y: by, z: bz, shape: b.getProperty(s, 'shape') ?? 'north_south' };
+      const t = b.defOf(s).modelType;
+      if (t === 'rail' || t === 'rail_powered') return { x: bx, y: by, z: bz, shape: b.getProperty(s, 'shape') ?? 'north_south', state: s };
     }
     return null;
   }
@@ -825,7 +826,7 @@ export class CreatureSystem {
    * through curves, it rolls back down slopes, it slowly coasts to a stop, and a rider pushes it
    * the way they look. It stops dead against a solid block.
    */
-  private railMove(c: Creature, rail: { x: number; y: number; z: number; shape: string }): void {
+  private railMove(c: Creature, rail: { x: number; y: number; z: number; shape: string; state: number }): void {
     const [e0, e1] = RAIL_EXITS[rail.shape] ?? RAIL_EXITS.north_south!;
     const ax = rail.x + 0.5 + e0[0] * 0.5, az = rail.z + 0.5 + e0[1] * 0.5;
     const bx = rail.x + 0.5 + e1[0] * 0.5, bz = rail.z + 0.5 + e1[1] * 0.5;
@@ -839,6 +840,23 @@ export class CreatureSystem {
     }
     const sloped = rail.shape.startsWith('ascending_');
     if (sloped) sp -= 0.0078; // u points uphill
+    const b = this.content.blocks;
+    const powered = b.getProperty(rail.state, 'powered') === 'true';
+    if (b.hasTag(rail.state, 'boost')) {
+      if (powered) {
+        if (Math.abs(sp) > 0.01) sp += Math.sign(sp) * 0.06;
+        else {
+          // Standing still: kick off away from a solid block at one end, if there is one.
+          const solidAt = (dx: number, dz: number): boolean => b.solid[this.world.getState(rail.x + dx, rail.y, rail.z + dz)] === 1;
+          if (solidAt(-Math.round(ux), -Math.round(uz))) sp = 0.1;
+          else if (solidAt(Math.round(ux), Math.round(uz))) sp = -0.1;
+        }
+      } else sp *= 0.5; // unpowered boost rails brake
+    }
+    if (powered && b.hasTag(rail.state, 'trip') && c.rider) {
+      this.onDismount?.(c.rider);
+      this.dismount(c);
+    }
     sp *= c.rider ? 0.997 : 0.99;
     const max = c.def.ride?.speed ?? 0.4;
     sp = Math.max(-max, Math.min(max, sp));
