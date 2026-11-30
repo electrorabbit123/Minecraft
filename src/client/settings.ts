@@ -19,6 +19,8 @@ export interface Settings {
   renderDistance: number;
   fov: number;
   gamma: number;
+  /** Sound volume, 0 (silent) to 1. */
+  volume: number;
   pixelRatio: number;
   anisotropy: number;
   // Controls
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   renderDistance: 8,
   fov: 75,
   gamma: 1.0,
+  volume: 0.7,
   pixelRatio: 1,
   anisotropy: 1,
   sensitivity: 1,
@@ -69,6 +72,7 @@ export const SETTING_RANGES = {
   renderDistance: { min: 2, max: 16, step: 1 },
   fov: { min: 50, max: 110, step: 1 },
   gamma: { min: 0.7, max: 1.6, step: 0.05 },
+  volume: { min: 0, max: 1, step: 0.05 },
   pixelRatio: { min: 0.5, max: 2, step: 0.25 },
   anisotropy: { min: 1, max: 16, step: 1 },
   sensitivity: { min: 0.2, max: 3, step: 0.05 },
@@ -96,6 +100,7 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     renderDistance: Math.round(num(r.renderDistance, 'renderDistance', d.renderDistance)),
     fov: num(r.fov, 'fov', d.fov),
     gamma: num(r.gamma, 'gamma', d.gamma),
+    volume: num(r.volume, 'volume', d.volume),
     pixelRatio: num(r.pixelRatio, 'pixelRatio', d.pixelRatio),
     anisotropy: num(r.anisotropy, 'anisotropy', d.anisotropy),
     sensitivity: num(r.sensitivity, 'sensitivity', d.sensitivity),

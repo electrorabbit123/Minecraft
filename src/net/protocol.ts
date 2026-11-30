@@ -14,7 +14,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -378,6 +378,14 @@ export interface ExplosionMsg {
   z: number;
   power: number;
 }
+/** A sound at a place in the world (door opening, ...). Names are the client's sound list. */
+export interface SoundMsg {
+  t: 'sound';
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+}
 /** The player started riding a creature (id) or got off (null). */
 export interface RidingMsg {
   t: 'riding';
@@ -481,6 +489,7 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | SoundMsg
   | ExplosionMsg
   | RidingMsg
   | ProjectilesMsg

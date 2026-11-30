@@ -14,7 +14,7 @@ import { getLogger } from '../core/log.ts';
 import { AABB } from '../core/math.ts';
 import { parseSeed } from '../core/rng.ts';
 import { FACING_STEP, canSurvive, resolvePlacement } from '../blocks/placement.ts';
-import { CONNECTING, connectedState } from '../blocks/shapes.ts';
+import { connectedState, isConnectingType } from '../blocks/shapes.ts';
 import { addToPlayer } from '../items/inventory.ts';
 import { applyWear, breakTicks, canHarvest, wearFor } from '../items/mining.ts';
 import { Random, streamSeed } from '../core/rng.ts';
@@ -290,6 +290,9 @@ export class GameServer {
       if (!p) return;
       p.items.xp += 1 + Math.floor(this.random.float() * 4);
       p.stats.add('animals_bred');
+    };
+    this.creatures.onRemoved = (c) => {
+      if (c.container) this.itemSystem.closeContainer(this.players, c.container);
     };
     this.creatures.onDismount = (playerId) => {
       const p = this.players.find((q) => q.id === playerId);
@@ -1108,6 +1111,12 @@ export class GameServer {
     const held = player.items.held();
     const r = this.creatures.interact(c, player.id, held?.item ?? null, player.mode === 'build');
     if (r.consume && held) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (r.open && c.container) {
+      this.survival.stopEating(player);
+      const where = { get x() { return Math.floor(c.x); }, get y() { return Math.floor(c.y); }, get z() { return Math.floor(c.z); } };
+      this.itemSystem.openContainer(player, c.container, where);
+      return;
+    }
     if (r.mount) {
       this.itemSystem.closeAll(player);
       this.survival.stopEating(player);
@@ -1249,14 +1258,14 @@ export class GameServer {
           if (blocks.solid[s] === 1) return true;
           continue;
         }
-        const c = this.creatures.spawn('lw:cart', Math.floor(x) + 0.5, Math.floor(y), Math.floor(z) + 0.5, { persistent: true, yaw: player.yaw });
+        const c = this.creatures.spawn(heldDef.spawns || 'lw:cart', Math.floor(x) + 0.5, Math.floor(y), Math.floor(z) + 0.5, { persistent: true, yaw: player.yaw });
         if (c && player.mode !== 'build') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
         return true;
       }
       const water = blocks.fluid[s] === 1 && !blocks.hasTag(s, 'hot');
       if (!water && blocks.solid[s] !== 1) continue;
       const top = water ? Math.floor(y) + 0.6 : Math.floor(y) + 1;
-      const c = this.creatures.spawn('lw:raft', x, top, z, { persistent: true, yaw: player.yaw });
+      const c = this.creatures.spawn(heldDef.spawns || 'lw:raft', x, top, z, { persistent: true, yaw: player.yaw });
       if (c && player.mode !== 'build') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
       return true;
     }
@@ -1475,6 +1484,14 @@ export class GameServer {
     if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
+  /** Tells players near a place to play a sound there. */
+  playSound(name: string, x: number, y: number, z: number): void {
+    for (const p of this.players) {
+      if (p.phase !== 'playing') continue;
+      if (Math.abs(p.x - x) <= 24 && Math.abs(p.y - y) <= 24 && Math.abs(p.z - z) <= 24) p.endpoint.send({ t: 'sound', name, x, y, z });
+    }
+  }
+
   /** Opens or closes a door (both halves) or a trapdoor. */
   private toggleOpening(x: number, y: number, z: number, state: number, player: ServerPlayer): void {
     const blocks = this.content.blocks;
@@ -1485,6 +1502,8 @@ export class GameServer {
       const other = this.world.getState(x, oy, z);
       if (blocks.blockIndex[other] === blocks.blockIndex[state]) this.setBlock(x, oy, z, blocks.withProperty(other, 'open', open), player);
     }
+    const kind = blocks.defOf(state).modelType === 'door' ? 'door' : 'trapdoor';
+    this.playSound(`${kind}_${open === 'true' ? 'open' : 'close'}`, x + 0.5, y + 0.5, z + 0.5);
   }
 
   /** A bed takes two cells: the foot where it was placed and the head one step further on. */
@@ -1549,8 +1568,7 @@ export class GameServer {
       const nx = x + dx, ny = y + dy, nz = z + dz;
       if (!this.world.inYRange(ny)) continue;
       const ns = this.world.getState(nx, ny, nz);
-      const t = blocks.defOf(ns).modelType;
-      if (!CONNECTING.has(t) && t !== 'rail') continue;
+      if (!isConnectingType(blocks.defOf(ns).modelType)) continue;
       const want = connectedState(blocks, this.world, nx, ny, nz, ns);
       if (want !== ns) this.setBlock(nx, ny, nz, want);
     }

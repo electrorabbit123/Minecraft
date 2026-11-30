@@ -1555,5 +1555,110 @@
     "tex": "cart_metal"
    }
   ]
+ },
+ {
+  "id": "lw:chest_cart",
+  "category": "vehicle",
+  "health": 6,
+  "width": 0.98,
+  "height": 0.7,
+  "speed": 0.01,
+  "loot": "creatures/chest_cart",
+  "xp": [
+   0,
+   0
+  ],
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -7,
+     1,
+     -8
+    ],
+    "to": [
+     7,
+     2,
+     8
+    ],
+    "tex": "cart_metal"
+   },
+   {
+    "role": "body",
+    "from": [
+     -8,
+     2,
+     -8
+    ],
+    "to": [
+     -7,
+     10,
+     8
+    ],
+    "tex": "cart_metal"
+   },
+   {
+    "role": "body",
+    "from": [
+     7,
+     2,
+     -8
+    ],
+    "to": [
+     8,
+     10,
+     8
+    ],
+    "tex": "cart_metal"
+   },
+   {
+    "role": "body",
+    "from": [
+     -7,
+     2,
+     -8
+    ],
+    "to": [
+     7,
+     10,
+     -7
+    ],
+    "tex": "cart_metal"
+   },
+   {
+    "role": "body",
+    "from": [
+     -7,
+     2,
+     7
+    ],
+    "to": [
+     7,
+     10,
+     8
+    ],
+    "tex": "cart_metal"
+   },
+   {
+    "role": "body",
+    "from": [
+     -6,
+     2,
+     -6
+    ],
+    "to": [
+     6,
+     13,
+     6
+    ],
+    "tex": "chest_side"
+   }
+  ],
+  "storage": 27,
+  "ride": {
+   "speed": 0.4,
+   "seat": 0.6,
+   "rails": true
+  }
  }
 ]

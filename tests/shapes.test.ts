@@ -48,11 +48,21 @@ test('shapes: placement turns stairs and ladders, fences and panes join their ne
   };
   // Stairs climb in the direction the player looks; clicking high on a side flips them.
   place('lw:cobble_stairs', 0, y, 0, Dir.Up, Math.PI / 2);
-  assert.equal(at(0, y + 1, 0), 'lw:cobble_stairs[facing=east,half=bottom]');
+  assert.equal(at(0, y + 1, 0), 'lw:cobble_stairs[facing=east,half=bottom,shape=straight]');
   place('lw:cobble_stairs', 2, y, 0, Dir.Up, 0);
   world.setState(4, y + 1, 0, blocks.stateOf('lw:stone'));
   place('lw:cobble_stairs', 4, y + 1, 0, Dir.North, 0, 0.8);
-  assert.equal(at(4, y + 1, -1), 'lw:cobble_stairs[facing=north,half=top]');
+  assert.equal(at(4, y + 1, -1), 'lw:cobble_stairs[facing=north,half=top,shape=straight]');
+  // Corners: a stair whose back meets the side of another becomes an outer corner, one whose
+  // front meets it an inner corner.
+  place('lw:cobble_stairs', 1, y, -6, Dir.Up, 0); // facing north
+  place('lw:cobble_stairs', 0, y, -6, Dir.Up, Math.PI / 2); // facing east, its back against that one's side
+  assert.equal(at(0, y + 1, -6), 'lw:cobble_stairs[facing=east,half=bottom,shape=outer_left]');
+  place('lw:cobble_stairs', -2, y, -6, Dir.Up, 0); // facing north, west of a fresh east-facing stair
+  place('lw:cobble_stairs', -1, y, -6, Dir.Up, Math.PI / 2);
+  assert.equal(at(-1, y + 1, -6), 'lw:cobble_stairs[facing=east,half=bottom,shape=inner_left]');
+  assert.equal(blocks.collisionBoxes(world.getState(-1, y + 1, -6)).length, 18, 'an inner corner has two step boxes');
+  assert.equal(blocks.collisionBoxes(world.getState(0, y + 1, -6)).length, 12);
   // Ladders need a block side and face out of it; they fall when it goes.
   assert.equal(place('lw:ladder', 4, y + 1, 0, Dir.Up), null, 'not on top of a block');
   place('lw:ladder', 4, y + 1, 0, Dir.East);
@@ -169,5 +179,59 @@ test('shapes in the game: doors take two cells and open together, fences re-join
   assert.ok(cart!.x > x + 5.5, `pushed east along the rails (${cart!.x.toFixed(2)})`);
   assert.ok(cart!.z > z - 3.4, `and round the corner to the south (${cart!.z.toFixed(2)})`);
   assert.ok(Math.abs(me(h).x - cart!.x) < 0.6, 'the rider moves with it');
+  await h.server.shutdown();
+});
+
+test('carts: a chest cart stores items and spills them when broken; empty carts are pushed; doors make sounds', async () => {
+  const store = new MemoryStore();
+  const h = await openHarness(store, await newWorld(store, 'carts', 'S', 'survive'));
+  const c = await h.join();
+  await h.run(20);
+  h.server.meta.rules.creatureSpawning = false;
+  c.send({ t: 'command', text: '/kill creatures' });
+  await h.run(2);
+  const { blocks } = content();
+  const p = me(h);
+  const x = Math.floor(p.x), z = Math.floor(p.z);
+  const y = h.server.world.getHeight(x, z) + 1;
+  for (let dx = -10; dx <= 10; dx++) for (let dz = -6; dz <= 6; dz++) {
+    h.server.setBlock(x + dx, y - 1, z + dz, blocks.stateOf('lw:stone'));
+    for (let dy = 0; dy < 4; dy++) h.server.setBlock(x + dx, y + dy, z + dz, blocks.airState);
+  }
+  for (let dx = -8; dx <= 8; dx++) h.server.setBlock(x + dx, y, z - 3, blocks.stateOf('lw:rail'));
+  const cs = h.server.creatures;
+  const chest = cs.spawn('lw:chest_cart', x + 0.5, y, z - 2.5, { persistent: true })!;
+  c.send({ t: 'command', text: `/tp ${x + 0.5} ${y} ${z - 0.5}` });
+  c.send({ t: 'command', text: '/give cobble 10' });
+  await h.run(4);
+  c.send({ t: 'interact', id: chest.id });
+  await h.run(2);
+  const win = [...c.received].reverse().find((m) => m.t === 'window');
+  assert.ok(win && win.t === 'window' && win.kind === 'chest', 'using a chest cart opens its storage');
+  // Shift-click the cobble from the hotbar into the cart.
+  const slot = (win as { ranges: Record<string, [number, number]>; slots: ({ item: string } | null)[] }).slots.findIndex((s, i) => i >= 27 && s?.item === 'lw:cobble');
+  c.send({ t: 'windowOp', window: (win as { window: number }).window, op: 'shift', slot, button: 0, hotbar: 0, all: false });
+  await h.run(2);
+  assert.equal(chest.container!.slots.filter(Boolean).reduce((n, s) => n + s!.count, 0), 10, 'the cart holds the cobble');
+  // Breaking it drops the cart and what it held, and closes the window.
+  cs.damage(chest, 100, {});
+  await h.run(3);
+  assert.ok(c.received.some((m) => m.t === 'windowClosed'), 'the window closed');
+  const drops = [...h.server.itemEntities.all.values()].map((e) => e.stack.item);
+  assert.ok(drops.includes('lw:cobble') && drops.includes('lw:chest_cart'), `contents spilled (${drops.join(', ')})`);
+  // An empty cart on the rail is shoved along it by a player walking into it.
+  const cart = cs.spawn('lw:cart', x + 0.5, y, z - 2.5, { persistent: true })!;
+  await h.run(2);
+  c.send({ t: 'command', text: `/tp ${(x + 0.1).toFixed(2)} ${y} ${(z - 2.5).toFixed(2)}` });
+  await h.run(10);
+  assert.ok(cart.x > x + 1, `the cart rolled away from the player (${cart.x.toFixed(2)})`);
+  // Doors play a sound for players nearby.
+  h.server.setBlock(x + 3, y, z + 3, blocks.stateOf('lw:alder_door', { half: 'lower' }));
+  h.server.setBlock(x + 3, y + 1, z + 3, blocks.stateOf('lw:alder_door', { half: 'upper' }));
+  c.send({ t: 'command', text: `/tp ${x + 3.5} ${y} ${z + 5.5}` });
+  await h.run(3);
+  c.send({ t: 'use', x: x + 3, y, z: z + 3 });
+  await h.run(2);
+  assert.ok(c.received.some((m) => m.t === 'sound' && m.name === 'door_open'), 'a door-opening sound');
   await h.server.shutdown();
 });

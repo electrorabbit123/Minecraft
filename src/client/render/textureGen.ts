@@ -1098,7 +1098,13 @@ const GENERATORS: Record<string, Generator> = {
   },
 
   /** A mine cart icon: an open tub on two wheels. colors: [dark, metal, light, wheel]. */
-  cart_icon: (t, p) => {
+  cart_icon: (t, p, r) => {
+    if (r.feature === 'chest') {
+      // A little wooden chest riding in the tub.
+      for (let y = 1; y <= 6; y++) for (let x = 4; x <= 11; x++) t.set(x, y, y === 1 || x === 4 || x === 11 ? [70, 48, 24] : y === 3 ? [60, 40, 20] : [150, 105, 55]);
+      t.set(7, 3, [200, 200, 210]);
+      t.set(8, 3, [200, 200, 210]);
+    }
     for (let y = 5; y <= 11; y++) {
       const inset = y >= 10 ? 1 : 0;
       for (let x = 2 + inset; x <= 13 - inset; x++) t.set(x, y, tone(p.slice(0, 3), y === 5 ? 0.9 : x === 2 + inset || x === 13 - inset ? 0.1 : 0.5));

@@ -4,7 +4,7 @@
  */
 import { DIR_AXIS, DIR_NAMES, DIR_OPPOSITE, DIR_X, DIR_Y, DIR_Z, Dir, dirFromYaw, type Direction } from '../core/coords.ts';
 import type { BlockDef, BlockReader, BlockRegistry } from './registry.ts';
-import { CONNECTING, connectedState } from './shapes.ts';
+import { connectedState, isConnectingType } from './shapes.ts';
 
 export interface PlacementInput {
   /** The block the player is pointing at. */
@@ -98,13 +98,14 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
       const look = DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!;
       const top = face === Dir.Down || (face !== Dir.Up && input.hitY > 0.5);
       state = blocks.withProps(state, { facing: look, half: top ? 'top' : 'bottom' });
+      if (def.modelType === 'stairs') state = connectedState(blocks, world, x, y, z, state);
     } else if (def.modelType === 'door') {
       state = blocks.withProps(state, { facing: DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!, half: 'lower' });
     } else if (def.modelType === 'ladder') {
       // Only on the side of a block, facing out from it.
       if (face === Dir.Up || face === Dir.Down) return null;
       state = blocks.withProperty(state, 'facing', DIR_NAMES[face]!);
-    } else if (CONNECTING.has(def.modelType) || def.modelType === 'rail') {
+    } else if (isConnectingType(def.modelType)) {
       state = connectedState(blocks, world, x, y, z, state);
     }
   }

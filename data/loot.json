@@ -1248,5 +1248,18 @@
     ]
    }
   ]
+ },
+ "creatures/chest_cart": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:chest_cart"
+     }
+    ]
+   }
+  ]
  }
 }

@@ -23,9 +23,11 @@ interface OpenWindow {
   window: Window;
   layout: WindowLayout;
   be: BlockEntity | null;
-  /** Workbench position, for the distance check. */
+  /** Workbench position, for the distance check (live for things that move, like carts). */
   pos: { x: number; y: number; z: number } | null;
   dirty: boolean;
+  /** Storage not owned by a block entity (a chest cart's), so it can be closed when that goes. */
+  source?: Container;
 }
 
 /** Item state owned by one connected player. */
@@ -192,6 +194,27 @@ export class ItemSystem {
     if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
     else this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
     return true;
+  }
+
+  /**
+   * Opens a chest window onto storage that is not a block (a chest cart). `where` is read on every
+   * distance check, so it can follow something that moves.
+   */
+  openContainer(p: ItemPlayer, container: Container, where: { x: number; y: number; z: number }): void {
+    const { items } = this.content;
+    this.open(p, (id) => chestWindow(id, items, p.items.inventory, container), null, where);
+    const w = [...p.items.windows.values()].at(-1);
+    if (w) w.source = container;
+  }
+
+  /** Closes every window showing this storage (its cart was destroyed or unloaded). */
+  closeContainer(players: readonly ItemPlayer[], container: Container): void {
+    for (const p of players) for (const [id, w] of [...p.items.windows]) if (w.source === container) this.close(p, id);
+  }
+
+  /** Marks windows onto this storage as changed (something else moved items in or out). */
+  containerChanged(players: readonly ItemPlayer[], container: Container): void {
+    for (const p of players) for (const w of p.items.windows.values()) if (w.source === container) w.dirty = true;
   }
 
   /** Applies one window op from the client. Unknown windows and failed ops change nothing. */

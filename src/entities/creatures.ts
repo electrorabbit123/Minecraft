@@ -66,6 +66,8 @@ export interface RawCreatureDef {
   tame?: { items: string[]; chance: number; companion?: boolean };
   /** Can be ridden (tamed creatures, or vehicles): speed in blocks per tick, seat height. */
   ride?: { speed: number; seat: number; water?: boolean; rails?: boolean };
+  /** Slots of storage carried (chest carts); using the creature opens it. */
+  storage?: number;
   model: ModelPart[];
 }
 

@@ -16,6 +16,7 @@ import type { GameContent } from '../content/content.ts';
 import type { CreatureDef, CreatureRegistry } from '../entities/creatures.ts';
 import { Pathfinder, type PathNode } from '../entities/pathfinding.ts';
 import type { ItemStack } from '../items/items.ts';
+import { Container } from '../items/inventory.ts';
 import type { ServerMessage } from '../net/protocol.ts';
 import { moveWithCollisions, raycastBlocks } from '../physics/collision.ts';
 import { currentStrength, flowForBox } from '../physics/fluidFlow.ts';
@@ -94,6 +95,8 @@ export interface Creature {
   owner: string;
   /** Player riding it ('' when nobody), with their latest steering. */
   rider: string;
+  /** Carried storage (chest carts), or null. */
+  container: Container | null;
   steer: { forward: number; strafe: number; jump: boolean; yaw: number };
   /** Ticks left on fire. */
   burning: number;
@@ -246,6 +249,7 @@ export class CreatureSystem {
       lovedBy: '',
       owner: '',
       rider: '',
+      container: def.storage ? new Container(def.storage) : null,
       steer: { forward: 0, strafe: 0, jump: false, yaw: 0 },
       targetCreature: 0,
       burning: 0,
@@ -259,8 +263,15 @@ export class CreatureSystem {
   }
 
   remove(id: number, died = false): void {
-    if (this.all.delete(id)) this.removed.push({ id, died });
+    const c = this.all.get(id);
+    if (this.all.delete(id)) {
+      this.removed.push({ id, died });
+      if (c) this.onRemoved?.(c);
+    }
   }
+
+  /** Called when a creature leaves the world (killed, despawned or unloaded). */
+  onRemoved: ((c: Creature) => void) | null = null;
 
   /** The creature's collision box. */
   box(c: Creature): AABB {
@@ -317,6 +328,10 @@ export class CreatureSystem {
 
   private die(c: Creature, killer?: string): void {
     if (c.rider) this.onDismount?.(c.rider);
+    if (c.container) {
+      for (const s of c.container.slots) if (s) this.items.spawn(s, c.x, c.y + 0.5, c.z, this.random.spread() * 0.15, 0.2, this.random.spread() * 0.15);
+      c.container.slots.fill(null);
+    }
     for (const s of this.content.loot.roll(c.def.loot, { random: this.random })) {
       this.items.spawn(s, c.x, c.y + c.def.height * 0.5, c.z, this.random.spread() * 0.1, 0.2, this.random.spread() * 0.1);
     }
@@ -729,10 +744,11 @@ export class CreatureSystem {
    * A player uses (right clicks) a creature with an item in hand. Returns whether one of the held
    * items was used up and whether the player should now ride it.
    */
-  interact(c: Creature, playerId: string, held: string | null, creative: boolean): { consume: boolean; mount: boolean } {
+  interact(c: Creature, playerId: string, held: string | null, creative: boolean): { consume: boolean; mount: boolean; open?: boolean } {
     const none = { consume: false, mount: false };
     if (!this.all.has(c.id)) return none;
     const def = c.def;
+    if (c.container) return { consume: false, mount: false, open: true };
     if (def.category === 'vehicle') return c.rider ? none : { consume: false, mount: true };
     const name = `@creature.${def.id.replace(':', '.')}`;
     // Taming.
@@ -776,6 +792,20 @@ export class CreatureSystem {
   dismount(c: Creature): void {
     c.rider = '';
     c.steer = { forward: 0, strafe: 0, jump: false, yaw: c.yaw };
+  }
+
+  /** Players walking into an empty vehicle shove it away from them. */
+  private pushedByPlayers(c: Creature, players: readonly CreaturePlayer[]): void {
+    const reach = c.def.width / 2 + 0.3;
+    for (const p of players) {
+      if (p.dead || p.mode === 'spectate' || p.y > c.y + c.def.height || p.y + 1.8 < c.y) continue;
+      const dx = c.x - p.x, dz = c.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= reach || d < 1e-4) continue;
+      const k = 0.03 * (1 - d / reach) + 0.01;
+      c.vx += (dx / d) * k;
+      c.vz += (dz / d) * k;
+    }
   }
 
   /** The rail under a cart: the cell at its wheels, or the one below while it runs down a slope. */
@@ -903,6 +933,7 @@ export class CreatureSystem {
       if (c.love > 0) c.love--;
       if (c.breedCooldown > 0) c.breedCooldown--;
       if (c.rider && !players.some((p) => p.id === c.rider && !p.dead)) this.dismount(c);
+      if (c.def.category === 'vehicle' && !c.rider) this.pushedByPlayers(c, players);
       const rail = c.def.ride?.rails ? this.railUnder(c) : null;
       if (rail) this.railMove(c, rail);
       else if (c.rider) {
@@ -1275,7 +1306,7 @@ export class CreatureSystem {
     const out: EntityRecord[] = [];
     for (const c of this.all.values()) {
       if (!this.inChunk(c, cx, cz) || !c.persistent) continue;
-      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown } });
+      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown, ...(c.container ? { slots: c.container.slots.map((x) => x ?? null) } : {}) } });
     }
     return out;
   }
@@ -1283,7 +1314,11 @@ export class CreatureSystem {
   /** Removes the creatures in an unloading chunk; persistent ones are returned for saving. */
   captureChunk(cx: number, cz: number): EntityRecord[] {
     const out = this.snapshotChunk(cx, cz);
-    for (const c of [...this.all.values()]) if (this.inChunk(c, cx, cz)) this.all.delete(c.id);
+    for (const c of [...this.all.values()]) {
+      if (!this.inChunk(c, cx, cz)) continue;
+      this.all.delete(c.id);
+      this.onRemoved?.(c);
+    }
     return out;
   }
 
@@ -1307,6 +1342,10 @@ export class CreatureSystem {
       if (typeof r.data.growth === 'number' && r.data.growth > 0) c.growth = Math.min(BABY_TICKS, Math.floor(r.data.growth));
       if (typeof r.data.owner === 'string' && /^[a-z0-9_-]{1,24}$/.test(r.data.owner)) c.owner = r.data.owner;
       if (typeof r.data.breedCooldown === 'number' && r.data.breedCooldown > 0) c.breedCooldown = Math.min(BREED_COOLDOWN, Math.floor(r.data.breedCooldown));
+      if (c.container && Array.isArray(r.data.slots)) {
+        const slots = r.data.slots as unknown[];
+        for (let i = 0; i < c.container.size; i++) c.container.slots[i] = slots[i] == null ? null : this.content.items.sanitize(slots[i]);
+      }
       restored++;
     }
     return { restored, skipped };

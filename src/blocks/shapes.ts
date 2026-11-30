@@ -17,7 +17,7 @@ export const RAIL_SHAPES = ['north_south', 'east_west', 'ascending_north', 'asce
 
 /** Property schemas of the shape models (order and value order are part of the state encoding). */
 export const SHAPE_PROPERTIES: Record<string, readonly BlockProperty[]> = {
-  stairs: [FACING, { name: 'half', values: B(['bottom', 'top']) }],
+  stairs: [FACING, { name: 'half', values: B(['bottom', 'top']) }, { name: 'shape', values: B(['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right']) }],
   fence: [bool('north'), bool('south'), bool('west'), bool('east')],
   wall: [bool('north'), bool('south'), bool('west'), bool('east')],
   pane: [bool('north'), bool('south'), bool('west'), bool('east')],
@@ -113,8 +113,17 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
     case 'stairs': {
       const top = props.half === 'top';
       const slab = top ? box(0, 0.5, 0, 1, 1, 1) : box(0, 0, 0, 1, 0.5, 1);
-      const step = rotate(top ? box(0, 0, 0, 1, 0.5, 0.5) : box(0, 0.5, 0, 1, 1, 0.5), facing);
-      return fromBoxes([slab, step], all('texture'));
+      // The step, facing north: the back half, a back corner only (outer) or the back half plus a
+      // front corner (inner). Left is west when facing north.
+      const y0 = top ? 0 : 0.5, y1 = top ? 0.5 : 1;
+      const shape = props.shape ?? 'straight';
+      const steps =
+        shape === 'outer_left' ? [box(0, y0, 0, 0.5, y1, 0.5)]
+        : shape === 'outer_right' ? [box(0.5, y0, 0, 1, y1, 0.5)]
+        : shape === 'inner_left' ? [box(0, y0, 0, 1, y1, 0.5), box(0, y0, 0.5, 0.5, y1, 1)]
+        : shape === 'inner_right' ? [box(0, y0, 0, 1, y1, 0.5), box(0.5, y0, 0.5, 1, y1, 1)]
+        : [box(0, y0, 0, 1, y1, 0.5)];
+      return fromBoxes([slab, ...steps.map((b) => rotate(b, facing))], all('texture'));
     }
     case 'fence': {
       const post = box(6 * P, 0, 6 * P, 10 * P, 1, 10 * P);
@@ -188,8 +197,37 @@ export const connectedState = (blocks: BlockRegistry, world: BlockReader, x: num
     for (const [name, dx, dz] of SIDES) s = blocks.withProperty(s, name, String(connectsTo(blocks, def.modelType, world.getState(x + dx, y, z + dz))));
     return s;
   }
+  if (def.modelType === 'stairs') return blocks.withProperty(state, 'shape', stairShape(blocks, world, x, y, z, state));
   if (def.modelType === 'rail') return blocks.withProperty(state, 'shape', railShape(blocks, world, x, y, z, blocks.getProperty(state, 'shape') ?? 'north_south'));
   return state;
+};
+
+/** Block types whose state is re-derived from their neighbours. */
+export const isConnectingType = (type: string): boolean => CONNECTING.has(type) || type === 'rail' || type === 'stairs';
+
+const STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
+
+/**
+ * Corner stairs: a stair whose back meets the side of another stair (same half, at right angles)
+ * becomes an outer corner; one whose front meets such a stair becomes an inner corner. The corner
+ * turns toward whichever side the other stair faces.
+ */
+const stairShape = (blocks: BlockRegistry, world: BlockReader, x: number, y: number, z: number, state: number): string => {
+  const facing = blocks.getProperty(state, 'facing') ?? 'north';
+  const half = blocks.getProperty(state, 'half');
+  const [fx, fz] = STEP[facing]!;
+  const side = (s: number): string | null => {
+    if (blocks.defOf(s).modelType !== 'stairs' || blocks.getProperty(s, 'half') !== half) return null;
+    const [ox, oz] = STEP[blocks.getProperty(s, 'facing') ?? 'north']!;
+    if (ox * fx + oz * fz !== 0) return null;
+    // Left of (fx, fz) is (fz, -fx).
+    return ox === fz && oz === -fx ? 'left' : 'right';
+  };
+  const behind = side(world.getState(x + fx, y, z + fz));
+  if (behind) return `outer_${behind}`;
+  const before = side(world.getState(x - fx, y, z - fz));
+  if (before) return `inner_${before}`;
+  return 'straight';
 };
 
 const isRail = (blocks: BlockRegistry, s: number): boolean => blocks.defOf(s).modelType === 'rail';

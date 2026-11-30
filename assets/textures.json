@@ -2425,5 +2425,16 @@
    "#7e7e86"
   ],
   "seed": 909
+ },
+ "item_chest_cart": {
+  "gen": "cart_icon",
+  "colors": [
+   "#2e2e32",
+   "#6a6a72",
+   "#a8a8b0",
+   "#1a1a1a"
+  ],
+  "seed": 910,
+  "feature": "chest"
  }
 }

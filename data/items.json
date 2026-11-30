@@ -973,7 +973,8 @@
   "maxStack": 1,
   "tags": [
    "vehicle"
-  ]
+  ],
+  "spawns": "lw:raft"
  },
  {
   "id": "lw:fishing_pole",
@@ -1114,6 +1115,17 @@
   "tags": [
    "vehicle",
    "rail_vehicle"
-  ]
+  ],
+  "spawns": "lw:cart"
+ },
+ {
+  "id": "lw:chest_cart",
+  "texture": "item_chest_cart",
+  "maxStack": 1,
+  "tags": [
+   "vehicle",
+   "rail_vehicle"
+  ],
+  "spawns": "lw:chest_cart"
  }
 ]

@@ -463,6 +463,7 @@ export class Screens {
             numeric('renderDistance', 'settings.render_distance', (v) => t('settings.chunks', { count: v }), 'settings.render_distance_hint'),
             numeric('fov', 'settings.fov', (v) => `${v}°`),
             numeric('gamma', 'settings.gamma', (v) => v.toFixed(2)),
+            numeric('volume', 'settings.volume', percent),
             numeric('pixelRatio', 'settings.resolution', percent, 'settings.resolution_hint'),
             numeric('anisotropy', 'settings.anisotropy', (v) => `${v}x`),
           ),

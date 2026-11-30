@@ -1693,5 +1693,18 @@
    "count": 1
   },
   "category": "tools"
+ },
+ {
+  "id": "lw:chest_cart",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:chest",
+   "lw:cart"
+  ],
+  "result": {
+   "item": "lw:chest_cart",
+   "count": 1
+  },
+  "category": "tools"
  }
 ]

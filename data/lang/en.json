@@ -528,5 +528,8 @@
   "block.lw.ladder": "Ladder",
   "block.lw.rail": "Rail",
   "item.lw.cart": "Rail Cart",
-  "creature.lw.cart": "Rail Cart"
+  "creature.lw.cart": "Rail Cart",
+  "item.lw.chest_cart": "Chest Cart",
+  "creature.lw.chest_cart": "Chest Cart",
+  "settings.volume": "Sound volume"
 }

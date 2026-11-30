@@ -9,6 +9,7 @@
  * Timing: player physics runs at the fixed simulation rate; rendering interpolates between the
  * previous and current physics state. Camera smoothing never feeds back into physics.
  */
+import { Sounds } from './sounds.ts';
 import { dirFromYaw, lookVector, DIR_NAMES, type Direction } from '../core/coords.ts';
 import { describeError } from '../core/errors.ts';
 import { getLogger, logHub } from '../core/log.ts';
@@ -231,11 +232,14 @@ export class ClientGame {
   corrections = 0;
   private renderStats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
 
+  readonly sounds = new Sounds();
+
   constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks) {
     this.canvas = canvas;
     this.layerOf = layerOf;
     this.content = content;
     this.settings = settings;
+    this.sounds.setVolume(settings.volume);
     this.input = input;
     this.callbacks = callbacks;
     const dim = content.dimensions.get('lw:overworld')!;
@@ -317,6 +321,7 @@ export class ClientGame {
   applySettings(settings: Settings): void {
     const distanceChanged = settings.renderDistance !== this.settings.renderDistance;
     this.settings = settings;
+    this.sounds.setVolume(settings.volume);
     this.renderer.setAnisotropy(settings.anisotropy);
     this.input.options.toggleCrouch = settings.toggleCrouch;
     this.input.options.toggleSprint = settings.toggleSprint;
@@ -544,6 +549,9 @@ export class ClientGame {
       case 'riding':
         this.riding = msg.id === null ? null : { id: msg.id, seat: msg.seat };
         this.body.vx = this.body.vy = this.body.vz = 0;
+        break;
+      case 'sound':
+        this.sounds.play(msg.name, msg.x, msg.y, msg.z, this.body.x, this.body.y + 1.6, this.body.z, this.body.yaw);
         break;
       case 'explosion': {
         const d = Math.hypot(msg.x - this.body.x, msg.y - this.body.y, msg.z - this.body.z);

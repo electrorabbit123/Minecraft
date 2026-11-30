@@ -213,9 +213,14 @@ Known limitations
   - Rail cart (five iron): set it on a rail and ride it. It runs along the track keeping its speed
     through curves, rolls back down slopes, coasts to a stop, and the rider pushes it the way
     they look. It stops against a solid block.
-- Not done in M5: corner stairs (inner and outer shapes), powered rails and other rail kinds,
-  carts with chests, door and trapdoor sounds, and letting players push empty carts by walking
-  into them.
+- Corner stairs: a stair whose back meets the side of another stair becomes an outer corner,
+  one whose front meets it an inner corner.
+- Chest cart (chest and cart): rides the rails like a cart; using it opens 27 slots of storage,
+  which are saved with it and spill out when it is broken.
+- Empty carts and rafts are shoved along by players walking into them.
+- Sounds: a small synthesized sound set (no audio files) heard by distance and side, with a
+  volume setting. So far doors, trapdoors and the switches and pistons of M6 use it; the full
+  audio pass is M11.
 
 ## M6-M12: not started
 See docs/PLAN.md.
