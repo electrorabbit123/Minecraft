@@ -36,6 +36,8 @@ export const SURVIVAL = {
   voidInterval: 10,
   voidDamage: 4,
   magmaInterval: 10,
+  /** Ticks a player keeps burning after leaving the fire. */
+  burnTicks: 160,
   magmaDamage: 4,
   /** Fall height that is free; each block beyond it costs 1 health. */
   safeFall: 3,
@@ -69,6 +71,8 @@ export const DAMAGE_SOURCES = {
   poison: { bypassArmor: true, bypassMode: false, death: 'poison' },
   magma: { bypassArmor: false, bypassMode: false, death: 'magma' },
   creature: { bypassArmor: false, bypassMode: false, death: 'creature' },
+  burn: { bypassArmor: true, bypassMode: false, death: 'burn' },
+  explosion: { bypassArmor: false, bypassMode: false, death: 'explosion' },
   projectile: { bypassArmor: false, bypassMode: false, death: 'projectile' },
   generic: { bypassArmor: false, bypassMode: false, death: 'generic' },
   kill: { bypassArmor: true, bypassMode: true, death: 'kill' },
@@ -87,6 +91,8 @@ export interface Vitals {
   regenTimer: number;
   starveTimer: number;
   hazardTimer: number;
+  /** Ticks left on fire. */
+  burning: number;
   /** Highest point of the current fall (null while standing, swimming or flying). */
   fallFrom: number | null;
 }
@@ -102,6 +108,7 @@ export const newVitals = (): Vitals => ({
   regenTimer: 0,
   starveTimer: 0,
   hazardTimer: 0,
+  burning: 0,
   fallFrom: null,
 });
 
@@ -231,6 +238,12 @@ export interface Surroundings {
   waterBreathing?: boolean;
   /** In a burning fluid (magma) without fire protection. */
   inMagma?: boolean;
+  /** Touching fire or magma (sets the player alight). */
+  inFire?: boolean;
+  /** In water or out in the rain (puts fire out). */
+  doused?: boolean;
+  /** Fire resistance: no burning damage. */
+  fireResistant?: boolean;
 }
 
 /**
@@ -290,6 +303,14 @@ export const tickVitals = (v: Vitals, s: Surroundings): { source: DamageSource; 
     if (v.hazardTimer % SURVIVAL.suffocateInterval === 0) hazard = { source: 'suffocate', amount: SURVIVAL.suffocateDamage };
   } else if (s.eyesInFluid && v.air <= 0 && !s.waterBreathing) {
     if (v.hazardTimer % SURVIVAL.drownInterval === 0) hazard = { source: 'drown', amount: SURVIVAL.drownDamage };
+  }
+  // Catching fire, burning, being put out.
+  if (s.inFire && !s.fireResistant) v.burning = Math.max(v.burning, SURVIVAL.burnTicks);
+  if (s.doused) v.burning = 0;
+  if (v.burning > 0) {
+    v.burning--;
+    // Once a second while on fire, however often the fire is topped up.
+    if (!s.fireResistant && v.hazardTimer % 20 === 0) hazard = hazard ?? { source: 'burn', amount: 1 };
   }
   // Magma burns on top of anything else.
   if (s.inMagma && v.hazardTimer % SURVIVAL.magmaInterval === 0) hazard = { source: 'magma', amount: SURVIVAL.magmaDamage };

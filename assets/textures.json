@@ -2259,5 +2259,66 @@
    "#5a4a28"
   ],
   "seed": 534
+ },
+ "fire_0": {
+  "gen": "flames",
+  "colors": [
+   "#a8200a",
+   "#e85a12",
+   "#f8a828",
+   "#fff0a0"
+  ],
+  "seed": 540
+ },
+ "fire_1": {
+  "gen": "flames",
+  "colors": [
+   "#a8200a",
+   "#e85a12",
+   "#f8a828",
+   "#fff0a0"
+  ],
+  "seed": 541
+ },
+ "blast_keg_side": {
+  "gen": "keg",
+  "colors": [
+   "#5a3a1e",
+   "#7a5028",
+   "#9a6a36",
+   "#2a2a2a",
+   "#c83a22"
+  ],
+  "seed": 542
+ },
+ "blast_keg_top": {
+  "gen": "keg_top",
+  "colors": [
+   "#5a3a1e",
+   "#7a5028",
+   "#9a6a36",
+   "#1a1a1a",
+   "#e8d090"
+  ],
+  "seed": 543
+ },
+ "item_firestriker": {
+  "gen": "striker",
+  "colors": [
+   "#3a3a3e",
+   "#8a8a90",
+   "#c8c8ce",
+   "#2a2a2a"
+  ],
+  "seed": 544
+ },
+ "item_blast_powder": {
+  "gen": "seeds",
+  "colors": [
+   "#1a1a1a",
+   "#3a3a3a",
+   "#6a6a6a"
+  ],
+  "seed": 545
  }
 }

@@ -216,7 +216,8 @@ export class Hud {
    * Health (hearts), food, air (only while it is not full) and the experience bar. Each row is a
    * meter with a text label, and icons change shape as well as colour when they empty.
    */
-  updateVitals(v: { health: number; food: number; air: number; maxAir: number; xp: number; eating: number; eatTotal: number } | null, visible: boolean): void {
+  updateVitals(v: { health: number; food: number; air: number; maxAir: number; xp: number; eating: number; eatTotal: number; burning?: boolean } | null, visible: boolean): void {
+    this.hurtFlash.classList.toggle('burning', !!v?.burning);
     const show = visible && v !== null;
     const { level, progress } = levelOf(v?.xp ?? 0);
     const air10 = v ? Math.ceil((v.air / v.maxAir) * 10) : 10;

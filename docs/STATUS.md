@@ -185,6 +185,18 @@ Known limitations
 - Compost (from three plant items) advances crops two to four stages, may grow a sapling at once,
   and sprouts grass and flowers around a grass block.
 - /fill accepts block states, e.g. grain_crop[age=7].
+- Fire: a scheduled block that needs a solid floor or fuel beside it, burns flammable neighbours
+  away (plants and beds at once, leaves quickly, planks steadily, logs slowly), spreads to empty
+  cells beside fuel (more upward), dies out when old with nothing to burn, and goes out in the
+  rain. Lit with a firestriker (flint and iron); magma sometimes lights flammables near it.
+- Burning: players and creatures in fire or magma catch fire and take damage once a second until
+  water or rain puts it out (fire resistance protects); creatures of the dark catch fire in
+  sunlight. The screen shows flames while you burn.
+- Explosions: rays sampled in every direction lose strength with distance and block resistance,
+  so hard blocks shelter what is behind them; bodies are hurt and pushed by how much of them the
+  blast can see, falling off with distance. Destroyed blocks drop less the bigger the blast.
+- Blast keg (planks and blast powder): a firestriker, fire or another blast primes it; it falls
+  as a flashing body and explodes after its fuse. Nearby blasts shake the camera.
 
 ## M6-M12: not started
 See docs/PLAN.md.

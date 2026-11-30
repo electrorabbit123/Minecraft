@@ -1084,5 +1084,21 @@
     ]
    }
   ]
+ },
+ "blocks/fire": {
+  "pools": []
+ },
+ "blocks/blast_keg": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:blast_keg"
+     }
+    ]
+   }
+  ]
  }
 }

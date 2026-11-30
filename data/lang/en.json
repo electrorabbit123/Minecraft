@@ -487,7 +487,7 @@
   "creature.lw.cave_skitter": "Cave Skitter",
   "deaths.creature": "{name} was slain by a {creature}",
   "deaths.projectile": "{name} was shot by a {creature}",
-  "deaths.burn": "{name} burned",
+  "deaths.burn": "{name} burned to death",
   "bed.monsters": "You cannot rest now: there are hostile creatures nearby.",
   "item.lw.raft": "Raft",
   "item.lw.fishing_pole": "Fishing Pole",
@@ -511,5 +511,10 @@
   "item.lw.compost": "Compost",
   "block.lw.farmland": "Farmland",
   "block.lw.grain_crop": "Grain",
-  "block.lw.sweetroot_crop": "Sweetroot"
+  "block.lw.sweetroot_crop": "Sweetroot",
+  "item.lw.firestriker": "Firestriker",
+  "item.lw.blast_powder": "Blast Powder",
+  "block.lw.fire": "Fire",
+  "block.lw.blast_keg": "Blast Keg",
+  "deaths.explosion": "{name} was caught in a blast"
 }

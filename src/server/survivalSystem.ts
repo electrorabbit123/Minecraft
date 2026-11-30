@@ -284,6 +284,9 @@ export class SurvivalSystem {
             difficulty: this.difficulty,
             waterBreathing: p.effects.has('water_breathing'),
             inMagma: this.inMagma(p),
+            inFire: this.touchingFire(p),
+            doused: this.doused(p),
+            fireResistant: p.effects.has('fire_resistance'),
           });
           if (hazard) this.damage(p, hazard.amount, hazard.source);
         } else {
@@ -291,6 +294,7 @@ export class SurvivalSystem {
           const v = p.vitals;
           v.health = SURVIVAL.maxHealth;
           v.air = SURVIVAL.maxAir;
+          v.burning = 0;
           v.fallFrom = null;
         }
       }
@@ -316,6 +320,27 @@ export class SurvivalSystem {
     return false;
   }
 
+  /** Rain on a column (set by the server, which knows the weather). */
+  rainingAt: ((x: number, y: number, z: number) => boolean) | null = null;
+
+  private touchingFire(p: SurvivalPlayer): boolean {
+    const b = this.content.blocks;
+    for (const dy of [0.1, 1]) {
+      const s = this.world.getState(Math.floor(p.x), Math.floor(p.y + dy), Math.floor(p.z));
+      if (b.hasTag(s, 'fire') || b.hasTag(s, 'hot')) return true;
+    }
+    return false;
+  }
+
+  private doused(p: SurvivalPlayer): boolean {
+    const b = this.content.blocks;
+    for (const dy of [0.1, 1]) {
+      const s = this.world.getState(Math.floor(p.x), Math.floor(p.y + dy), Math.floor(p.z));
+      if (b.fluid[s] === 1 && !b.hasTag(s, 'hot')) return true;
+    }
+    return this.rainingAt?.(Math.floor(p.x), Math.floor(p.y + 1.8), Math.floor(p.z)) ?? false;
+  }
+
   /** Sends active effects and the attributes they change, when they change. */
   sendEffects(p: SurvivalPlayer): void {
     const list = p.effects.serialize();
@@ -329,9 +354,9 @@ export class SurvivalSystem {
   sendVitals(p: SurvivalPlayer): void {
     const v = p.vitals;
     const eatingLeft = p.eating ? Math.max(0, p.eating.done - this.tickCount) : 0;
-    const stamp = `${Math.ceil(v.health * 2)}|${v.food}|${Math.round(v.saturation)}|${Math.ceil(v.air / 15)}|${p.items.xp}|${eatingLeft > 0 ? Math.ceil(eatingLeft / 4) : 0}`;
+    const stamp = `${Math.ceil(v.health * 2)}|${v.food}|${Math.round(v.saturation)}|${Math.ceil(v.air / 15)}|${p.items.xp}|${eatingLeft > 0 ? Math.ceil(eatingLeft / 4) : 0}|${v.burning > 0}`;
     if (stamp === p.vitalsStamp) return;
     p.vitalsStamp = stamp;
-    p.send({ t: 'vitals', health: v.health, food: v.food, saturation: v.saturation, air: v.air, maxAir: SURVIVAL.maxAir, xp: p.items.xp, eating: eatingLeft, eatTotal: p.eating?.total ?? 0 });
+    p.send({ t: 'vitals', health: v.health, food: v.food, saturation: v.saturation, air: v.air, maxAir: SURVIVAL.maxAir, xp: p.items.xp, eating: eatingLeft, eatTotal: p.eating?.total ?? 0, burning: v.burning > 0 });
   }
 }

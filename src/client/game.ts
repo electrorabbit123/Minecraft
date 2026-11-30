@@ -28,7 +28,7 @@ import { LightEngine } from '../world/light.ts';
 import { World } from '../world/world.ts';
 import type { Input } from './input.ts';
 import { MeshScheduler } from './mesh/meshScheduler.ts';
-import { addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
+import { addBox, addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
 import { cameraBasis } from './render/mat4.ts';
 import { ChestTracker } from './render/chests.ts';
 import { addBobber, addCreature, addLine, addProjectile, rayHitsBox } from './render/creatureModel.ts';
@@ -170,6 +170,9 @@ export class ClientGame {
   readonly creatures = new Map<number, ClientCreature>();
   /** Projectiles in flight: last server state, extrapolated until the next. */
   readonly projectiles = new Map<number, { kind: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; at: number }>();
+  /** Camera shake from a nearby blast. */
+  private shakeUntil = 0;
+  private shakePower = 0;
   /** Creature being ridden and the seat height, or null. */
   riding: { id: number; seat: number } | null = null;
   /** When the held bow started being drawn (ms), or null. */
@@ -542,6 +545,15 @@ export class ClientGame {
         this.riding = msg.id === null ? null : { id: msg.id, seat: msg.seat };
         this.body.vx = this.body.vy = this.body.vz = 0;
         break;
+      case 'explosion': {
+        const d = Math.hypot(msg.x - this.body.x, msg.y - this.body.y, msg.z - this.body.z);
+        const strength = Math.max(0, 1 - d / (msg.power * 5));
+        if (strength > 0) {
+          this.shakeUntil = performance.now() + 450;
+          this.shakePower = this.settings.reducedMotion ? 0 : strength * 0.25;
+        }
+        break;
+      }
       case 'knockback':
         this.body.vx += msg.vx;
         this.body.vy = Math.max(this.body.vy, msg.vy);
@@ -665,7 +677,7 @@ export class ClientGame {
     const heldTags = items.get(this.heldStack()?.item ?? '')?.tags;
     // Hoes and compost act on the block looked at.
     const heldTool = items.get(this.heldStack()?.item ?? '')?.tool;
-    if (usePressed && hit && ((heldTool && heldTool.type === 'hoe') || heldTags?.has('fertilizer'))) {
+    if (usePressed && hit && ((heldTool && heldTool.type === 'hoe') || heldTags?.has('fertilizer') || heldTags?.has('igniter'))) {
       this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z });
       return;
     }
@@ -941,8 +953,11 @@ export class ClientGame {
         camY = mount.ry + this.riding.seat + this.curEye;
       }
     }
-    const camX = ridingCam ? ridingCam.x : camXBase;
-    const camZ = ridingCam ? ridingCam.z : camZBase;
+    // A blast nearby shakes the view for a moment.
+    const shake = now < this.shakeUntil ? this.shakePower * ((this.shakeUntil - now) / 450) : 0;
+    const camX = (ridingCam ? ridingCam.x : camXBase) + (shake ? (Math.random() - 0.5) * shake : 0);
+    const camZ = (ridingCam ? ridingCam.z : camZBase) + (shake ? (Math.random() - 0.5) * shake : 0);
+    if (shake) camY += (Math.random() - 0.5) * shake;
 
     this.updateLoadStage();
     if (this.stage === 'ready') this.interact(now, camX, camY, camZ);
@@ -1085,6 +1100,15 @@ export class ClientGame {
       const y = pr.y + pr.vy * t;
       const z = pr.z + pr.vz * t;
       const light = this.world.getLight(Math.floor(x), Math.floor(y), Math.floor(z));
+      if (pr.kind === 'keg' || pr.kind === 'keg_flash') {
+        const kegState = this.content.blocks.stateOf('lw:blast_keg');
+        const cube = this.content.blocks.cubeModel(kegState);
+        if (!cube) continue;
+        // The fuse makes it flash bright.
+        const flash = pr.kind === 'keg_flash';
+        addBox(em, pr.x, pr.y, pr.z, 0.49, 0.98, 0, cube.layers, cube.tints, flash ? 15 : light >> 4, flash ? 15 : light & 15);
+        continue;
+      }
       if (pr.kind === 'bobber' || pr.kind === 'bobber_bite') {
         const bl = this.layerOf.get('projectile_bobber');
         const line = this.layerOf.get('item_silk');

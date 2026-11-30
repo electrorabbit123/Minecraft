@@ -48,6 +48,8 @@ import { SurvivalSystem } from './survivalSystem.ts';
 import { CreatureSystem } from './creatureSystem.ts';
 import { FluidSystem } from './fluids.ts';
 import { GrowthSystem } from './growth.ts';
+import { FireSystem } from './fire.ts';
+import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -196,6 +198,8 @@ export class GameServer {
   readonly creatures: CreatureSystem;
   readonly fluids: FluidSystem;
   readonly growth: GrowthSystem;
+  readonly fire: FireSystem;
+  readonly explosions: ExplosionSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
   readonly survival: SurvivalSystem;
@@ -234,7 +238,43 @@ export class GameServer {
     this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
     this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
     this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
-    this.growth = new GrowthSystem(this.world, content, this.random, { setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state) });
+    this.fire = new FireSystem(this.world, content.blocks, this.random, {
+      setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
+      rainingAt: (x, y, z) => this.rainingAt(x, y, z),
+      // Fire reaching a blast keg lights its fuse instead of burning it.
+      burned: (x, y, z, state) => {
+        if (!this.content.blocks.hasTag(state, 'explosive')) return false;
+        this.setBlock(x, y, z, this.content.blocks.airState);
+        this.creatures.primeKeg(x, y, z, 80);
+        return true;
+      },
+    });
+    this.explosions = new ExplosionSystem(this.world, content.blocks, this.random, {
+      setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
+      destroyed: (x, y, z, state, power) => {
+        const blocks = this.content.blocks;
+        // Kegs caught in a blast go off a moment later rather than dropping.
+        if (blocks.hasTag(state, 'explosive')) {
+          this.setBlock(x, y, z, blocks.airState);
+          this.creatures.primeKeg(x, y, z, 10 + Math.floor(this.random.float() * 20));
+          return;
+        }
+        for (const drop of this.content.loot.blockDrops(state, { random: this.random, explosionRadius: power }, true)) this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
+      },
+    });
+    this.growth = new GrowthSystem(this.world, content, this.random, {
+      setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
+      magmaTick: (x, y, z) => {
+        // Magma now and then lights something flammable near it.
+        for (let n = 0; n < 2; n++) {
+          const fx = x + Math.floor(this.random.float() * 3) - 1;
+          const fy = y + 1 + Math.floor(this.random.float() * 2);
+          const fz = z + Math.floor(this.random.float() * 3) - 1;
+          const near = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => this.fire.flammability(this.world.getState(fx + dx!, fy + dy!, fz + dz!)) > 0);
+          if (near) this.fire.ignite(fx, fy, fz);
+        }
+      },
+    });
     this.fluids = new FluidSystem(this.world, content.blocks, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       washedAway: (x, y, z, state) => {
@@ -252,6 +292,7 @@ export class GameServer {
       const p = this.players.find((q) => q.id === playerId);
       if (p) this.dismount(p);
     };
+    this.creatures.onExplode = (x, y, z, power) => this.explode(x, y, z, power);
     this.creatures.onHitPlayer = (playerId, damage, by, kind, fromX, fromZ) => {
       const p = this.players.find((q) => q.id === playerId);
       if (!p || p.phase !== 'playing') return;
@@ -284,6 +325,7 @@ export class GameServer {
         log.info('Player died', { player: p.id, cause });
       },
     });
+    this.survival.rainingAt = (x, y, z) => this.rainingAt(x, y, z);
     this.itemSystem.onCrafted = (p, stacks) => {
       for (const st of stacks) (p as ServerPlayer).stats.addFor('crafted', st.item, st.count);
     };
@@ -930,6 +972,24 @@ export class GameServer {
       if (this.growth.till(x, y, z) && player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
       return;
     }
+    if (held && heldDef?.tags.has('igniter')) {
+      const blocks = this.content.blocks;
+      if (blocks.hasTag(state, 'explosive')) {
+        this.setBlock(x, y, z, blocks.airState, player);
+        this.creatures.primeKeg(x, y, z, 80);
+      } else {
+        // Light the open side of the block that faces the player.
+        const eye = { x: player.x, y: player.y + this.content.physics.player.eyeHeight, z: player.z };
+        const sides = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] as const;
+        const best = sides
+          .map(([dx, dy, dz]) => ({ x: x + dx, y: y + dy, z: z + dz, d: Math.hypot(x + dx + 0.5 - eye.x, y + dy + 0.5 - eye.y, z + dz + 0.5 - eye.z) }))
+          .filter((c) => this.world.getState(c.x, c.y, c.z) === blocks.airState)
+          .sort((a, b) => a.d - b.d)[0];
+        if (!best || !this.fire.ignite(best.x, best.y, best.z)) return;
+      }
+      if (player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
+      return;
+    }
     if (held && heldDef?.tags.has('fertilizer')) {
       if (this.growth.fertilize(x, y, z) && player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
       return;
@@ -948,6 +1008,48 @@ export class GameServer {
     const [dx, dz] = ({ north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] } as Record<string, [number, number]>)[facing]!;
     const sign = blocks.getProperty(state, 'part') === 'head' ? -1 : 1;
     return { x: x + dx * sign, y, z: z + dz * sign };
+  }
+
+  /** Rain is falling on this cell: wet weather, a rainy biome, and open sky above. */
+  rainingAt(x: number, y: number, z: number): boolean {
+    if (this.meta.weather.kind === 'clear' || !this.world.isLoaded(x, z)) return false;
+    const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
+    if (!chunk || this.content.biomes.get(chunk.biomes[((z & 15) << 4) | (x & 15)]!).precipitation !== 'rain') return false;
+    return this.world.getHeight(x, z) < y;
+  }
+
+  /**
+   * A blast: breaks the blocks its rays reach, then hurts and pushes every body by how exposed it
+   * is to the centre (players through the damage pipeline, creatures, and dropped items).
+   */
+  explode(x: number, y: number, z: number, power: number): void {
+    this.explosions.explode(x, y, z, power);
+    for (const p of this.players) {
+      if (p.phase !== 'playing' || p.dead || p.mode === 'spectate') continue;
+      if (Math.abs(p.x - x) < 24 && Math.abs(p.z - z) < 24) p.endpoint.send({ t: 'explosion', x, y, z, power });
+      const hit = this.explosions.bodyHit(x, y, z, power, p.x, p.y, p.z, 0.6, 1.8);
+      if (!hit) continue;
+      this.survival.damage(p, blastDamage(hit.impact, power), 'explosion');
+      if (!p.dead) p.endpoint.send({ t: 'knockback', vx: hit.dx * hit.impact * 1.2, vy: Math.max(0.2, hit.dy * hit.impact * 1.2), vz: hit.dz * hit.impact * 1.2 });
+    }
+    for (const c of [...this.creatures.all.values()]) {
+      const hit = this.explosions.bodyHit(x, y, z, power, c.x, c.y, c.z, c.def.width, c.def.height);
+      if (!hit) continue;
+      c.hurt = 0;
+      this.creatures.damage(c, blastDamage(hit.impact, power));
+      c.vx += hit.dx * hit.impact * 1.2;
+      c.vy += Math.max(0.2, hit.dy * hit.impact);
+      c.vz += hit.dz * hit.impact * 1.2;
+    }
+    for (const e of this.itemEntities.all.values()) {
+      const d = Math.hypot(e.x - x, e.y - y, e.z - z);
+      if (d > power * 2) continue;
+      const k = (1 - d / (power * 2)) * 0.8;
+      e.vx += ((e.x - x) / (d || 1)) * k;
+      e.vy += 0.2 + k * 0.5;
+      e.vz += ((e.z - z) / (d || 1)) * k;
+      e.onGround = false;
+    }
   }
 
   /** The sun is up (creatures that need daylight, spawning). */
@@ -1371,6 +1473,7 @@ export class GameServer {
     this.light.onBlockChanged(x, y, z, oldState, newState);
     this.creatures.onBlockChange();
     this.fluids.onBlockChange(x, y, z);
+    this.fire.onBlockChange(x, y, z);
     this.blockUpdates.push(x, y, z, newState);
     // A removed container spills its contents into the world.
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
@@ -1436,6 +1539,7 @@ export class GameServer {
 
     this.processNeighbourUpdates();
     this.fluids.tick();
+    this.fire.tick();
     this.growth.tick(this.players.filter((p) => p.phase === 'playing'));
     this.blockEntities.tick();
     const playing = this.players.filter((p) => p.phase === 'playing');

@@ -18,6 +18,8 @@ export const RANDOM_TICK_RADIUS = 4;
 
 export interface GrowthHooks {
   setBlock(x: number, y: number, z: number, state: number): void;
+  /** Magma's random tick: it may set something flammable nearby alight. */
+  magmaTick?(x: number, y: number, z: number): void;
 }
 
 interface TreeKind {
@@ -93,7 +95,8 @@ export class GrowthSystem {
     if (state === blocks.airState) return;
     this.ticks++;
     const def = blocks.defOf(state);
-    if (def.modelType === 'crop') this.growCrop(x, y, z, state, 1);
+    if (def.tags.has('crop')) this.growCrop(x, y, z, state, 1);
+    else if (def.tags.has('hot') && blocks.fluid[state] === 1) this.hooks.magmaTick?.(x, y, z);
     else if (def.tags.has('sapling')) {
       if (this.light(x, y + 1, z) >= 9 && this.random.float() < 1 / 7) this.growTree(x, y, z);
     } else if (def.id === 'lw:grass_block') this.grassTick(x, y, z);
@@ -158,7 +161,7 @@ export class GrowthSystem {
     const moist = blocks.getProperty(state, 'moist') === 'true';
     if (wet && !moist) this.hooks.setBlock(x, y, z, blocks.withProperty(state, 'moist', 'true'));
     else if (!wet && moist) this.hooks.setBlock(x, y, z, blocks.withProperty(state, 'moist', 'false'));
-    else if (!wet && !moist && blocks.defOf(above).modelType !== 'crop' && this.random.float() < 0.25) this.hooks.setBlock(x, y, z, blocks.stateOf('lw:dirt'));
+    else if (!wet && !moist && !blocks.defOf(above).tags.has('crop') && this.random.float() < 0.25) this.hooks.setBlock(x, y, z, blocks.stateOf('lw:dirt'));
   }
 
   /* ------------------------------------------- actions ------------------------------------------- */
@@ -189,7 +192,7 @@ export class GrowthSystem {
     const blocks = this.blocks;
     const s = this.world.getState(x, y, z);
     const def = blocks.defOf(s);
-    if (def.modelType === 'crop') {
+    if (def.tags.has('crop')) {
       if (Number(blocks.getProperty(s, 'age') ?? 0) >= 7) return false;
       this.growCrop(x, y, z, s, 2 + Math.floor(this.random.float() * 3), true);
       return true;

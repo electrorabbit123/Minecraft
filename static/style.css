@@ -142,6 +142,10 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .eat-bar span { display: block; height: 100%; width: 0; background: #f3c07a; }
 .hurt-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 12vmin 4vmin rgba(200, 0, 0, 0.75); }
 .hurt-flash.on { animation: hurtflash 0.45s ease-out; }
+/* On fire: flickering orange flames rising from the bottom edge. */
+.hurt-flash.burning { opacity: 1; box-shadow: none; background: linear-gradient(0deg, rgba(255, 110, 20, 0.55), rgba(255, 170, 40, 0.2) 22%, transparent 45%); animation: flicker 0.25s steps(2) infinite; }
+@keyframes flicker { 50% { filter: brightness(1.25); } }
+.reduced-motion .hurt-flash.burning { animation: none; }
 @keyframes hurtflash { 0% { opacity: 1; } 100% { opacity: 0; } }
 .reduced-motion .hurt-flash.on { animation-duration: 0.8s; animation-timing-function: linear; }
 .effects { position: absolute; left: 0.6rem; top: 2.6rem; margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; pointer-events: none; }

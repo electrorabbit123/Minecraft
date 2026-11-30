@@ -1093,5 +1093,18 @@
   "tags": [
    "fertilizer"
   ]
+ },
+ {
+  "id": "lw:firestriker",
+  "texture": "item_firestriker",
+  "maxStack": 1,
+  "durability": 64,
+  "tags": [
+   "igniter"
+  ]
+ },
+ {
+  "id": "lw:blast_powder",
+  "texture": "item_blast_powder"
  }
 ]

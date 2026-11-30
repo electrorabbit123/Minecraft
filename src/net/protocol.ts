@@ -14,7 +14,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -328,6 +328,8 @@ export interface VitalsMsg {
   /** Ticks left of the current meal (0 when not eating) and its total, for the eating indicator. */
   eating: number;
   eatTotal: number;
+  /** On fire (the screen shows flames at the edges). */
+  burning: boolean;
 }
 /** A creature came into view. */
 export interface CreatureSpawnMsg {
@@ -367,6 +369,14 @@ export interface ProjectilesMsg {
 export interface ProjectileRemoveMsg {
   t: 'projectileRemove';
   ids: number[];
+}
+/** Something exploded: clients shake the camera and flash. */
+export interface ExplosionMsg {
+  t: 'explosion';
+  x: number;
+  y: number;
+  z: number;
+  power: number;
 }
 /** The player started riding a creature (id) or got off (null). */
 export interface RidingMsg {
@@ -471,6 +481,7 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | ExplosionMsg
   | RidingMsg
   | ProjectilesMsg
   | ProjectileRemoveMsg

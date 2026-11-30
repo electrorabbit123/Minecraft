@@ -1464,5 +1464,50 @@
    "count": 2
   },
   "category": "misc"
+ },
+ {
+  "id": "lw:firestriker",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:flint",
+   "lw:iron_ingot"
+  ],
+  "result": {
+   "item": "lw:firestriker",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:blast_powder",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:coal",
+   "lw:sand",
+   "lw:flint"
+  ],
+  "result": {
+   "item": "lw:blast_powder",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:blast_keg",
+  "type": "shaped",
+  "pattern": [
+   "WPW",
+   "PPP",
+   "WPW"
+  ],
+  "key": {
+   "W": "#planks",
+   "P": "lw:blast_powder"
+  },
+  "result": {
+   "item": "lw:blast_keg",
+   "count": 1
+  },
+  "category": "misc"
  }
 ]

@@ -82,6 +82,8 @@ export interface Creature {
   /** Player riding it ('' when nobody), with their latest steering. */
   rider: string;
   steer: { forward: number; strafe: number; jump: boolean; yaw: number };
+  /** Ticks left on fire. */
+  burning: number;
   /** Creature this one is fighting (companions defending their owner). */
   targetCreature: number;
   sentX: number;
@@ -92,7 +94,7 @@ export interface Creature {
 
 export interface Projectile {
   id: number;
-  kind: 'thorn' | 'arrow' | 'bobber';
+  kind: 'thorn' | 'arrow' | 'bobber' | 'keg';
   x: number;
   y: number;
   z: number;
@@ -106,6 +108,8 @@ export interface Projectile {
   fromPlayer: string;
   /** Stuck in a block (stops moving, then fades). */
   stuck: boolean;
+  /** Primed kegs: ticks until they go off. */
+  fuse: number;
   /** Bobbers: tick a fish will bite, and ticks left of the current bite. */
   biteAt: number;
   biting: number;
@@ -231,6 +235,7 @@ export class CreatureSystem {
       rider: '',
       steer: { forward: 0, strafe: 0, jump: false, yaw: 0 },
       targetCreature: 0,
+      burning: 0,
       sentX: x,
       sentY: y,
       sentZ: z,
@@ -804,11 +809,25 @@ export class CreatureSystem {
       c.age++;
       if (c.hurt > 0) c.hurt--;
       if (c.attackCooldown > 0) c.attackCooldown--;
-      // Creatures of the dark burn in direct sunlight.
-      if (c.def.burnsInDaylight && daylight && !c.inWater && c.age % 20 === 0) {
+      // Creatures of the dark catch fire in direct sunlight; fire and magma set anything alight;
+      // water puts it out.
+      if (c.def.burnsInDaylight && daylight && !c.inWater) {
         const head = this.world.getLight(Math.floor(c.x), Math.floor(c.y + c.def.height * 0.9), Math.floor(c.z)) >> 4;
-        if (head >= 15) this.damage(c, 2);
-        if (!this.all.has(c.id)) continue;
+        if (head >= 15) c.burning = Math.max(c.burning, 60);
+      }
+      {
+        const b = this.content.blocks;
+        const feet = this.world.getState(Math.floor(c.x), Math.floor(c.y + 0.1), Math.floor(c.z));
+        if (b.hasTag(feet, 'fire') || b.hasTag(feet, 'hot')) c.burning = Math.max(c.burning, 160);
+        if (c.inWater && !b.hasTag(feet, 'hot')) c.burning = 0;
+      }
+      if (c.burning > 0) {
+        c.burning--;
+        if (c.age % 20 === 0) {
+          c.hurt = 0;
+          this.damage(c, c.def.burnsInDaylight ? 2 : 1);
+          if (!this.all.has(c.id)) continue;
+        }
       }
       c.lastX = c.x;
       c.lastZ = c.z;
@@ -985,7 +1004,7 @@ export class CreatureSystem {
   }
 
   private addProjectile(kind: Projectile['kind'], x: number, y: number, z: number, vx: number, vy: number, vz: number, damage: number, fromCreature: string, fromPlayer: string): Projectile {
-    const pr: Projectile = { id: this.nextProjectileId++, kind, x, y, z, vx, vy, vz, damage, age: 0, fromCreature, fromPlayer, stuck: false, biteAt: 0, biting: 0 };
+    const pr: Projectile = { id: this.nextProjectileId++, kind, x, y, z, vx, vy, vz, damage, age: 0, fromCreature, fromPlayer, stuck: false, biteAt: 0, biting: 0, fuse: 0 };
     this.projectiles.set(pr.id, pr);
     this.projectilesSpawned.push(pr.id);
     return pr;
@@ -996,6 +1015,10 @@ export class CreatureSystem {
       pr.age++;
       if (pr.kind === 'bobber') {
         this.tickBobber(pr, players);
+        continue;
+      }
+      if (pr.kind === 'keg') {
+        this.tickKeg(pr);
         continue;
       }
       if (pr.stuck) {
@@ -1058,6 +1081,38 @@ export class CreatureSystem {
       pr.vx *= 0.99;
       pr.vy *= 0.99;
       pr.vz *= 0.99;
+    }
+  }
+
+  /* ----------------------------------------- primed kegs ----------------------------------------- */
+
+  /** A lit blast keg: a falling block-sized body with a fuse. */
+  primeKeg(x: number, y: number, z: number, fuse: number): Projectile {
+    const pr = this.addProjectile('keg', x + 0.5, y, z + 0.5, this.random.spread() * 0.02, 0.2, this.random.spread() * 0.02, 0, '', '');
+    pr.fuse = fuse;
+    return pr;
+  }
+
+  /** A keg's fuse ran out (the server makes the blast). */
+  onExplode: ((x: number, y: number, z: number, power: number) => void) | null = null;
+
+  private tickKeg(pr: Projectile): void {
+    pr.vy -= 0.04;
+    pr.vx *= 0.98;
+    pr.vz *= 0.98;
+    const box = AABB.fromFeet(pr.x, pr.y, pr.z, 0.98, 0.98);
+    const r = moveWithCollisions(this.world, this.content.blocks, box, pr.vx, pr.vy, pr.vz, 0, false);
+    pr.x += r.dx;
+    pr.y += r.dy;
+    pr.z += r.dz;
+    if (r.collidedY) {
+      pr.vy = 0;
+      pr.vx *= 0.7;
+      pr.vz *= 0.7;
+    }
+    if (--pr.fuse <= 0) {
+      this.removeProjectile(pr.id);
+      this.onExplode?.(pr.x, pr.y + 0.49, pr.z, KEG_POWER);
     }
   }
 
@@ -1218,9 +1273,9 @@ export class CreatureSystem {
       const kinds: string[] = [];
       for (const pr of this.projectiles.values()) {
         if (!p.sent.has(chunkKey(blockToChunk(Math.floor(pr.x)), blockToChunk(Math.floor(pr.z))))) continue;
-        if (pr.stuck && pr.kind !== 'bobber' && !this.projectilesSpawned.includes(pr.id) && pr.age > 1) continue;
+        if (pr.stuck && pr.kind !== 'bobber' && pr.kind !== 'keg' && !this.projectilesSpawned.includes(pr.id) && pr.age > 1) continue;
         shots.push(pr.id, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz);
-        kinds.push(pr.kind === 'bobber' && pr.biting > 0 ? 'bobber_bite' : pr.kind);
+        kinds.push(pr.kind === 'bobber' && pr.biting > 0 ? 'bobber_bite' : pr.kind === 'keg' && pr.fuse % 16 < 8 ? 'keg_flash' : pr.kind);
       }
       if (shots.length > 0) p.send({ t: 'projectiles', data: Float64Array.from(shots), kinds });
       if (this.projectilesRemoved.length > 0) p.send({ t: 'projectileRemove', ids: [...this.projectilesRemoved] });
@@ -1258,6 +1313,8 @@ export const HOSTILE_CAP = 16;
 export const BABY_TICKS = 12000;
 /** How long a fish keeps the bait (the window to reel in). */
 export const BITE_TICKS = 30;
+/** Power of a blast keg's explosion. */
+export const KEG_POWER = 4;
 export const BABY_SCALE = 0.55;
 /** Ticks a fed animal looks for a mate, and before it can breed again. */
 export const LOVE_TICKS = 600;

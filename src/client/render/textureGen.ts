@@ -648,6 +648,45 @@ const GENERATORS: Record<string, Generator> = {
     for (const [x, y] of [[2, 12], [3, 13], [2, 13], [1, 12], [3, 14], [1, 13]] as const) t.set(x, y, p[3]!);
   },
 
+  /** Flames licking upward on transparent. colors: dark red -> pale yellow. */
+  flames: (t, p, _r, seed) => {
+    for (let i = 0; i < TILE * TILE; i++) t.set(i % TILE, Math.floor(i / TILE), p[0]!, 0);
+    for (let x = 0; x < TILE; x++) {
+      const h = 6 + Math.floor(valueNoise(seed, x, 0, 3) * 9);
+      for (let k = 0; k < h; k++) {
+        const y = TILE - 1 - k;
+        const v = 1 - k / h;
+        // Hotter (paler) at the core of each tongue.
+        const core = Math.abs(((x + seed) % 5) - 2) < 1 ? 0.25 : 0;
+        t.set(x, y, tone(p, Math.min(0.99, v * 0.85 + core)));
+      }
+    }
+  },
+
+  /** A keg: wooden staves with dark hoops and a warning band. colors: [wood dark, wood, wood light, hoop, band]. */
+  keg: (t, p) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, tone(p.slice(0, 3), x % 4 === 0 ? 0.1 : 0.5 + (x % 4) * 0.12));
+    for (const y of [2, 13]) for (let x = 0; x < TILE; x++) t.set(x, y, p[3]!);
+    for (let y = 6; y <= 9; y++) for (let x = 0; x < TILE; x++) t.set(x, y, y === 6 || y === 9 ? p[3]! : p[4]!);
+  },
+
+  /** The keg's lid: rings of wood with a fuse in the middle. colors: [wood dark, wood, wood light, hoop, fuse]. */
+  keg_top: (t, p) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const r = Math.hypot(x - 7.5, y - 7.5);
+      t.set(x, y, r > 7 ? p[3]! : tone(p.slice(0, 3), (Math.floor(r) % 3) / 3 + 0.2));
+    }
+    for (let y = 5; y <= 8; y++) t.set(8, y, p[4]!);
+    t.set(8, 4, [255, 160, 40]);
+  },
+
+  /** A steel striker with a flint chip. colors: [dark, steel, light, flint]. */
+  striker: (t, p) => {
+    for (let x = 3; x <= 12; x++) for (let y = 9; y <= 11; y++) t.set(x, y, tone(p.slice(0, 3), y === 9 ? 0.9 : y === 11 ? 0.1 : 0.5));
+    for (let y = 5; y <= 8; y++) for (let x = 3; x <= 4; x++) t.set(x, y, p[1]!);
+    for (const [x, y] of [[8, 5], [9, 5], [8, 6], [9, 6], [10, 6], [9, 7]] as const) t.set(x, y, p[3]!);
+  },
+
   /** Tilled soil: dark furrow lines across mottled earth. colors: dark -> light. */
   furrows: (t, p, _r, seed) => {
     mottle(t, p, seed, 3, 0.4);
