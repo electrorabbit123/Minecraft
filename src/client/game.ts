@@ -751,8 +751,8 @@ export class ClientGame {
     const def = held ? blocks.defs.get(items.get(held.item)?.block ?? '') : undefined;
     if (!def) return;
     const hitY = clamp(hit.hitY - hit.y, 0, 1);
-    // A bed covers two cells chosen by the server; ask without predicting.
-    if (def.modelType === 'bed') {
+    // Beds and doors cover two cells chosen by the server; ask without predicting.
+    if (def.modelType === 'bed' || def.modelType === 'door') {
       this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
       return;
     }

@@ -4,6 +4,7 @@
  */
 import { DIR_AXIS, DIR_NAMES, DIR_OPPOSITE, DIR_X, DIR_Y, DIR_Z, Dir, dirFromYaw, type Direction } from '../core/coords.ts';
 import type { BlockDef, BlockReader, BlockRegistry } from './registry.ts';
+import { CONNECTING, connectedState } from './shapes.ts';
 
 export interface PlacementInput {
   /** The block the player is pointing at. */
@@ -26,12 +27,22 @@ export interface PlacementResult {
   readonly state: number;
 }
 
+/** Horizontal step [dx, dz] toward each facing. */
+export const FACING_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
+
 /** Support token meaning "any full opaque cube"; everything else in supportBelow is a tag name. */
 export const SUPPORT_SOLID = '#solid';
 
 /** Whether a state may remain at a position given what is underneath it. */
 export const canSurvive = (blocks: BlockRegistry, world: BlockReader, x: number, y: number, z: number, state: number): boolean => {
   const def = blocks.defOf(state);
+  // A ladder hangs on the solid block behind it.
+  if (def.modelType === 'ladder') {
+    const [dx, dz] = FACING_STEP[blocks.getProperty(state, 'facing') ?? 'north']!;
+    if (blocks.opaque[world.getState(x - dx, y, z - dz)] !== 1) return false;
+  }
+  // The top half of a door stands on its bottom half (which needs the ground).
+  if (def.modelType === 'door' && blocks.getProperty(state, 'half') === 'upper') return blocks.blockIndex[world.getState(x, y - 1, z)] === def.index;
   if (def.supportBelow.length === 0) return true;
   const below = world.getState(x, y - 1, z);
   for (const token of def.supportBelow) {
@@ -82,6 +93,19 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
     } else if (isSlab) {
       const top = face === Dir.Down || (face !== Dir.Up && input.hitY > 0.5);
       state = blocks.withProperty(state, 'half', top ? 'top' : 'bottom');
+    } else if (def.modelType === 'stairs' || def.modelType === 'trapdoor') {
+      // Stairs climb away from the player; either can be flipped by clicking high on a side or under a ceiling.
+      const look = DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!;
+      const top = face === Dir.Down || (face !== Dir.Up && input.hitY > 0.5);
+      state = blocks.withProps(state, { facing: look, half: top ? 'top' : 'bottom' });
+    } else if (def.modelType === 'door') {
+      state = blocks.withProps(state, { facing: DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!, half: 'lower' });
+    } else if (def.modelType === 'ladder') {
+      // Only on the side of a block, facing out from it.
+      if (face === Dir.Up || face === Dir.Down) return null;
+      state = blocks.withProperty(state, 'facing', DIR_NAMES[face]!);
+    } else if (CONNECTING.has(def.modelType) || def.modelType === 'rail') {
+      state = connectedState(blocks, world, x, y, z, state);
     }
   }
   if (!canSurvive(blocks, world, x, y, z, state)) return null;

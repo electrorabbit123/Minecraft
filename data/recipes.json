@@ -1509,5 +1509,189 @@
    "count": 1
   },
   "category": "misc"
+ },
+ {
+  "id": "lw:cobble_stairs",
+  "type": "shaped",
+  "pattern": [
+   "S  ",
+   "SS ",
+   "SSS"
+  ],
+  "key": {
+   "S": "lw:cobble"
+  },
+  "result": {
+   "item": "lw:cobble_stairs",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:stone_brick_stairs",
+  "type": "shaped",
+  "pattern": [
+   "S  ",
+   "SS ",
+   "SSS"
+  ],
+  "key": {
+   "S": "lw:stone_bricks"
+  },
+  "result": {
+   "item": "lw:stone_brick_stairs",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:alder_stairs",
+  "type": "shaped",
+  "pattern": [
+   "S  ",
+   "SS ",
+   "SSS"
+  ],
+  "key": {
+   "S": "lw:alder_planks"
+  },
+  "result": {
+   "item": "lw:alder_stairs",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:alder_fence",
+  "type": "shaped",
+  "pattern": [
+   "PSP",
+   "PSP"
+  ],
+  "key": {
+   "P": "lw:alder_planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:alder_fence",
+   "count": 3
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:cobble_wall",
+  "type": "shaped",
+  "pattern": [
+   "CCC",
+   "CCC"
+  ],
+  "key": {
+   "C": "lw:cobble"
+  },
+  "result": {
+   "item": "lw:cobble_wall",
+   "count": 6
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:glass_pane",
+  "type": "shaped",
+  "pattern": [
+   "GGG",
+   "GGG"
+  ],
+  "key": {
+   "G": "lw:glass"
+  },
+  "result": {
+   "item": "lw:glass_pane",
+   "count": 16
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:alder_door",
+  "type": "shaped",
+  "pattern": [
+   "PP",
+   "PP",
+   "PP"
+  ],
+  "key": {
+   "P": "lw:alder_planks"
+  },
+  "result": {
+   "item": "lw:alder_door",
+   "count": 3
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:alder_trapdoor",
+  "type": "shaped",
+  "pattern": [
+   "PPP",
+   "PPP"
+  ],
+  "key": {
+   "P": "lw:alder_planks"
+  },
+  "result": {
+   "item": "lw:alder_trapdoor",
+   "count": 2
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:ladder",
+  "type": "shaped",
+  "pattern": [
+   "S S",
+   "SSS",
+   "S S"
+  ],
+  "key": {
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:ladder",
+   "count": 3
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:rail",
+  "type": "shaped",
+  "pattern": [
+   "I I",
+   "ISI",
+   "I I"
+  ],
+  "key": {
+   "I": "lw:iron_ingot",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:rail",
+   "count": 16
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:cart",
+  "type": "shaped",
+  "pattern": [
+   "I I",
+   "III"
+  ],
+  "key": {
+   "I": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:cart",
+   "count": 1
+  },
+  "category": "tools"
  }
 ]

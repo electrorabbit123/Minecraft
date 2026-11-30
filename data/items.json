@@ -1106,5 +1106,14 @@
  {
   "id": "lw:blast_powder",
   "texture": "item_blast_powder"
+ },
+ {
+  "id": "lw:cart",
+  "texture": "item_cart",
+  "maxStack": 1,
+  "tags": [
+   "vehicle",
+   "rail_vehicle"
+  ]
  }
 ]

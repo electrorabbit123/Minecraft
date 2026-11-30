@@ -11,6 +11,7 @@
 import { GameError, ValidationReport } from '../core/errors.ts';
 import { Registry, isValidId } from '../core/registry.ts';
 import { boxQuads, crossQuads, type Box, type ModelQuad } from './faces.ts';
+import { SHAPE_PROPERTIES, SHAPE_TEXTURES, shapeGeometry } from './shapes.ts';
 
 export const RenderLayer = { None: 0, Opaque: 1, Cutout: 2, Translucent: 3 } as const;
 export const TintType = { None: 0, Grass: 1, Foliage: 2, Water: 3, GrassMasked: 4 } as const;
@@ -32,6 +33,7 @@ const FACE_KEYS = ['bottom', 'top', 'north', 'south', 'west', 'east'] as const;
 
 /** Property schemas implied by each model type. Order and value order are part of the state encoding. */
 const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
+  ...SHAPE_PROPERTIES,
   none: [],
   cube: [],
   cross: [],
@@ -153,6 +155,8 @@ export class BlockRegistry {
   readonly defs = new Registry<BlockDef>('block');
   /** Chest states: texture layer of the inside of the box, seen when the lid is open. */
   readonly chestInsideLayer: number[] = [];
+  /** Texture layer drawn as the item icon, when the block names one (doors, rails, ladders). */
+  readonly iconLayers: number[] = [];
   /** Sorted list of every texture name referenced by a block model. Index = texture layer. */
   textureNames: string[] = [];
 
@@ -244,7 +248,7 @@ export class BlockRegistry {
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
         renderLayer: isNone ? RenderLayer.None : LAYER_NAMES[r.render ?? 'opaque']!,
-        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed' || type === 'farmland'),
+        collision: r.collision ?? (type in SHAPE_PROPERTIES || type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed' || type === 'farmland'),
         replaceable: r.replaceable ?? (isNone || type === 'fluid'),
         cullSame: r.cullSame ?? type === 'fluid',
         supportBelow: r.supportBelow ?? [],
@@ -346,8 +350,13 @@ export class BlockRegistry {
       case 'torch':
       case 'fluid':
         return need(['texture']);
-      default:
-        return [];
+      default: {
+        const keys = SHAPE_TEXTURES[m.type];
+        if (!keys) return [];
+        const out = need([...keys]);
+        if (m.textures?.item) out.push(m.textures.item);
+        return out;
+      }
     }
   }
 
@@ -381,6 +390,7 @@ export class BlockRegistry {
 
     let kind: number = ModelKind.None;
     let boxes: readonly number[] = NO_BOXES;
+    let outline: readonly number[] | null = null;
     let isFull = false;
     const singleTint = typeof r.model.tint === 'string' ? (TINT_NAMES[r.model.tint] ?? 0) : 0;
 
@@ -504,8 +514,24 @@ export class BlockRegistry {
         this.fluid[state] = 1;
         break;
       }
-      default:
+      default: {
+        if (!(def.modelType in SHAPE_PROPERTIES)) break;
+        const layers: Record<string, number> = {};
+        for (const [k, t] of Object.entries(r.model.textures ?? {})) layers[k] = layerOf.get(t)!;
+        if (r.model.texture) layers.texture = layerOf.get(r.model.texture)!;
+        const g = shapeGeometry(def.modelType, props, layers);
+        this.quadModels[state] = g.quads;
+        // Solid-looking shapes show as a little cube in the inventory; flat ones as a sprite.
+        if (def.modelType === 'stairs' || def.modelType === 'fence' || def.modelType === 'wall' || def.modelType === 'trapdoor') {
+          const l = layers.texture!;
+          this.cubeModels[state] = { layers: [l, l, l, l, l, l], tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
+        }
+        if (layers.item !== undefined) this.iconLayers[state] = layers.item;
+        kind = ModelKind.Quads;
+        boxes = g.collision;
+        outline = g.selection;
         break;
+      }
     }
 
     this.modelKind[state] = kind;
@@ -514,8 +540,9 @@ export class BlockRegistry {
     this.solid[state] = collides ? 1 : 0;
     this.fullCube[state] = collides && isFull ? 1 : 0;
     // Things you can target but not collide with (plants, torches) still need a selection box.
-    this.selection[state] =
-      boxes.length > 0
+    this.selection[state] = outline
+      ? outline
+      : boxes.length > 0
         ? boxes
         : def.modelType === 'cross'
           ? [0.15, 0, 0.15, 0.85, 0.8, 0.85]

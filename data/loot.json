@@ -1100,5 +1100,153 @@
     ]
    }
   ]
+ },
+ "blocks/cobble_stairs": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:cobble_stairs"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/stone_brick_stairs": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stone_brick_stairs"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_stairs": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_stairs"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_fence": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_fence"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/cobble_wall": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:cobble_wall"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_door": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_door"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/alder_trapdoor": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_trapdoor"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/ladder": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:ladder"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/rail": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:rail"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/glass_pane": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:glass_pane",
+      "conditions": [
+       {
+        "condition": "silk_touch"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "creatures/cart": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:cart"
+     }
+    ]
+   }
+  ]
  }
 }

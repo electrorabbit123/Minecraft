@@ -65,7 +65,7 @@ export interface RawCreatureDef {
   /** Feeding these items may tame it; companions follow and defend their owner. */
   tame?: { items: string[]; chance: number; companion?: boolean };
   /** Can be ridden (tamed creatures, or vehicles): speed in blocks per tick, seat height. */
-  ride?: { speed: number; seat: number; water?: boolean };
+  ride?: { speed: number; seat: number; water?: boolean; rails?: boolean };
   model: ModelPart[];
 }
 

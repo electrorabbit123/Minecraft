@@ -145,7 +145,7 @@ export const addItemEntity = (
       addBox(m, x + ox, y + bob + oy, z + oz, 0.125, 0.25, spin, cube.layers, cube.tints, sky, block);
     } else {
       // Sprite: a quad facing the camera horizontally, using the item (or plant) texture.
-      const layer = def.texture ? layerOf.get(def.texture) : blockDef ? blocks.quadModel(blockDef.defaultState)?.[0]?.layer : undefined;
+      const layer = def.texture ? layerOf.get(def.texture) : blockDef ? (blocks.iconLayers[blockDef.defaultState] ?? blocks.quadModel(blockDef.defaultState)?.[0]?.layer) : undefined;
       if (layer === undefined) continue;
       const s = 0.2;
       const cx = x + ox;

@@ -13,7 +13,8 @@ import { GameError, describeError } from '../core/errors.ts';
 import { getLogger } from '../core/log.ts';
 import { AABB } from '../core/math.ts';
 import { parseSeed } from '../core/rng.ts';
-import { canSurvive, resolvePlacement } from '../blocks/placement.ts';
+import { FACING_STEP, canSurvive, resolvePlacement } from '../blocks/placement.ts';
+import { CONNECTING, connectedState } from '../blocks/shapes.ts';
 import { addToPlayer } from '../items/inventory.ts';
 import { applyWear, breakTicks, canHarvest, wearFor } from '../items/mining.ts';
 import { Random, streamSeed } from '../core/rng.ts';
@@ -74,6 +75,8 @@ const BUILD_STARTER = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw
 const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
 const CHUNK_SENDS_PER_TICK = 8;
+/** Cells whose connections may change when a block changes: itself, the four sides, and rails one up or down. */
+const CONNECT_NEIGHBOURS = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1]] as const;
 const NEIGHBOUR_UPDATE_BUDGET = 4096;
 /** Creature damage to players by difficulty. */
 const DIFFICULTY_DAMAGE: Record<Difficulty, number> = { peaceful: 0.5, easy: 0.6, normal: 1, hard: 1.5 };
@@ -965,6 +968,7 @@ export class GameServer {
     }
     const state = this.world.getState(x, y, z);
     if (this.content.blocks.defOf(state).interaction === 'bed') return this.useBed(player, x, y, z, state);
+    if (this.content.blocks.defOf(state).interaction === 'door') return this.toggleOpening(x, y, z, state, player);
     // Tools used on blocks: a hoe tills soil, compost feeds plants.
     const held = player.items.held();
     const heldDef = held ? this.content.items.get(held.item) : undefined;
@@ -1231,13 +1235,24 @@ export class GameServer {
   /** A held raft is put down on the water (or ground) the player looks at, within reach. */
   private placeRaft(player: ServerPlayer): boolean {
     const held = player.items.held();
-    if (!held || !this.content.items.get(held.item)?.tags.has('vehicle')) return false;
+    const heldDef = held ? this.content.items.get(held.item) : undefined;
+    if (!held || !heldDef?.tags.has('vehicle')) return false;
     const look = lookVector(player.yaw, player.pitch);
     const blocks = this.content.blocks;
     const eye = { x: player.x, y: player.y + this.content.physics.player.eyeHeight, z: player.z };
     for (let d = 0.5; d <= 5; d += 0.2) {
       const x = eye.x + look.x * d, y = eye.y + look.y * d, z = eye.z + look.z * d;
       const s = this.world.getState(Math.floor(x), Math.floor(y), Math.floor(z));
+      // Carts go on rails only, set down on the rail's centre.
+      if (heldDef.tags.has('rail_vehicle')) {
+        if (blocks.defOf(s).modelType !== 'rail') {
+          if (blocks.solid[s] === 1) return true;
+          continue;
+        }
+        const c = this.creatures.spawn('lw:cart', Math.floor(x) + 0.5, Math.floor(y), Math.floor(z) + 0.5, { persistent: true, yaw: player.yaw });
+        if (c && player.mode !== 'build') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+        return true;
+      }
       const water = blocks.fluid[s] === 1 && !blocks.hasTag(s, 'hot');
       if (!water && blocks.solid[s] !== 1) continue;
       const top = water ? Math.floor(y) + 0.6 : Math.floor(y) + 1;
@@ -1414,6 +1429,7 @@ export class GameServer {
     const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def, yaw: player.yaw });
     if (!result || !this.world.inYRange(result.y)) return fail();
     if (def.modelType === 'bed') return this.placeBed(player, result.x, result.y, result.z, held, fail);
+    if (def.modelType === 'door') return this.placeDoor(player, result.x, result.y, result.z, result.state, held, fail);
     const targetChunk = this.world.getChunk(blockToChunk(result.x), blockToChunk(result.z));
     if (!targetChunk || targetChunk.status !== ChunkStatus.Ready) return fail();
     // A solid block may not be placed inside any player.
@@ -1432,6 +1448,43 @@ export class GameServer {
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', def.id);
     if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+  }
+
+  /** A door takes two cells: the lower half where it was placed and the upper half above. */
+  private placeDoor(player: ServerPlayer, x: number, y: number, z: number, lower: number, held: ItemStack, fail: () => void): void {
+    const blocks = this.content.blocks;
+    if (!this.world.inYRange(y + 1) || blocks.replaceable[this.world.getState(x, y + 1, z)] !== 1) return fail();
+    // The hinge goes on the side away from a door already beside it, so pairs open outward.
+    const facing = blocks.getProperty(lower, 'facing') ?? 'north';
+    const [fx, fz] = FACING_STEP[facing]!;
+    // Left of someone facing (fx, fz) is (fz, -fx).
+    const left = this.world.getState(x + fz, y, z - fx);
+    const hinge = blocks.defOf(left).modelType === 'door' && blocks.getProperty(left, 'hinge') === 'left' ? 'right' : 'left';
+    lower = blocks.withProperty(lower, 'hinge', hinge);
+    const upper = blocks.withProperty(lower, 'half', 'upper');
+    for (const other of this.players) {
+      if (other.phase !== 'playing' || other.mode === 'spectate') continue;
+      const body = this.playerBox(other.x, other.y, other.z);
+      if (body.intersectsBox(x, y, z, x + 1, y + 2, z + 1)) return fail();
+    }
+    player.editTokens--;
+    this.setBlock(x, y, z, lower, player);
+    this.setBlock(x, y + 1, z, upper, player);
+    player.stats.add('blocks_placed');
+    player.stats.addFor('placed', blocks.defOf(lower).id);
+    if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+  }
+
+  /** Opens or closes a door (both halves) or a trapdoor. */
+  private toggleOpening(x: number, y: number, z: number, state: number, player: ServerPlayer): void {
+    const blocks = this.content.blocks;
+    const open = blocks.getProperty(state, 'open') === 'true' ? 'false' : 'true';
+    this.setBlock(x, y, z, blocks.withProperty(state, 'open', open), player);
+    if (blocks.defOf(state).modelType === 'door') {
+      const oy = blocks.getProperty(state, 'half') === 'upper' ? y - 1 : y + 1;
+      const other = this.world.getState(x, oy, z);
+      if (blocks.blockIndex[other] === blocks.blockIndex[state]) this.setBlock(x, oy, z, blocks.withProperty(other, 'open', open), player);
+    }
   }
 
   /** A bed takes two cells: the foot where it was placed and the head one step further on. */
@@ -1486,8 +1539,24 @@ export class GameServer {
       const other = this.world.getState(o.x, o.y, o.z);
       if (blocks.defOf(other).modelType === 'bed' && blocks.getProperty(other, 'part') !== blocks.getProperty(oldState, 'part')) this.setBlock(o.x, o.y, o.z, blocks.airState);
     }
+    // Breaking either half of a door removes the other (the broken half gives the drop).
+    if (blocks.defOf(oldState).modelType === 'door' && blocks.blockIndex[newState] !== blocks.blockIndex[oldState]) {
+      const oy = blocks.getProperty(oldState, 'half') === 'upper' ? y - 1 : y + 1;
+      if (blocks.blockIndex[this.world.getState(x, oy, z)] === blocks.blockIndex[oldState]) this.setBlock(x, oy, z, blocks.airState);
+    }
+    // Fences, walls, panes and rails next to the change re-connect to their neighbours.
+    for (const [dx, dy, dz] of CONNECT_NEIGHBOURS) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      if (!this.world.inYRange(ny)) continue;
+      const ns = this.world.getState(nx, ny, nz);
+      const t = blocks.defOf(ns).modelType;
+      if (!CONNECTING.has(t) && t !== 'rail') continue;
+      const want = connectedState(blocks, this.world, nx, ny, nz, ns);
+      if (want !== ns) this.setBlock(nx, ny, nz, want);
+    }
     // Blocks that depend on this one are re-checked later in the tick, never recursively.
     this.neighbourQueue.push(x, y + 1, z);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.neighbourQueue.push(x + dx, y, z + dz);
   }
 
   private processNeighbourUpdates(): void {

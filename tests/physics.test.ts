@@ -353,3 +353,31 @@ test('physics: many bodies over many ticks stay inside the world and within budg
   }
   assert.ok(perStep < 60, `${perStep.toFixed(1)} microseconds per body step`);
 });
+
+test('physics: walking into a ladder climbs it; crouching holds still on it; stairs are walked up', () => {
+  const { world, set } = setup();
+  for (let y = FLOOR; y < FLOOR + 5; y++) {
+    set(3, y, 0, 'lw:stone');
+    set(2, y, 0, 'lw:ladder', { facing: 'west' });
+  }
+  const body = createBody(1.5, FLOOR, 0.5);
+  body.yaw = Math.PI / 2; // facing east, toward the wall
+  run(body, world, 40, { forward: 1 }, 'survive' as never);
+  assert.ok(body.y > FLOOR + 3, `climbed the ladder (${body.y.toFixed(2)})`);
+  assert.ok(body.x < 2 + 14 / 16, 'stayed in front of the rungs');
+  const held = body.y;
+  run(body, world, 20, { crouch: true }, 'survive' as never);
+  assert.ok(Math.abs(body.y - held) < 0.2, 'crouching on a ladder does not slide down');
+  // A step of stairs is a half block at a time, so it is walked up without jumping.
+  const { world: w2, set: set2 } = setup();
+  set2(2, FLOOR, 0, 'lw:cobble_stairs', { facing: 'east', half: 'bottom' });
+  set2(3, FLOOR, 0, 'lw:stone');
+  const b2 = createBody(0.5, FLOOR, 0.5);
+  b2.yaw = Math.PI / 2;
+  let top = 0;
+  for (let i = 0; i < 40 && b2.x < 4; i++) {
+    run(b2, w2, 1, { forward: 1 }, 'survive' as never);
+    top = Math.max(top, b2.y);
+  }
+  assert.ok(top >= FLOOR + 1 - 1e-6 && b2.x > 3, `up the stairs onto the block (${b2.x.toFixed(2)}, top ${top.toFixed(2)})`);
+});

@@ -27,6 +27,19 @@ export const CREATURE_RECORD_VERSION = 1;
 /** Hard limit on simultaneous creatures in a world. */
 export const MAX_CREATURES = 400;
 const GRAVITY = 0.08;
+/** The two ends of each rail shape as [dx, dz] steps; for slopes the second end is uphill. */
+const RAIL_EXITS: Record<string, [[number, number], [number, number]]> = {
+  north_south: [[0, -1], [0, 1]],
+  east_west: [[-1, 0], [1, 0]],
+  ascending_north: [[0, 1], [0, -1]],
+  ascending_south: [[0, -1], [0, 1]],
+  ascending_west: [[1, 0], [-1, 0]],
+  ascending_east: [[-1, 0], [1, 0]],
+  south_east: [[0, 1], [1, 0]],
+  south_west: [[0, 1], [-1, 0]],
+  north_west: [[0, -1], [-1, 0]],
+  north_east: [[0, -1], [1, 0]],
+};
 const JUMP = 0.42;
 const HURT_TICKS = 10;
 const DESPAWN_DISTANCE = 128;
@@ -765,6 +778,61 @@ export class CreatureSystem {
     c.steer = { forward: 0, strafe: 0, jump: false, yaw: c.yaw };
   }
 
+  /** The rail under a cart: the cell at its wheels, or the one below while it runs down a slope. */
+  railUnder(c: Creature): { x: number; y: number; z: number; shape: string } | null {
+    const b = this.content.blocks;
+    const bx = Math.floor(c.x), bz = Math.floor(c.z);
+    const feet = Math.floor(c.y + 0.1);
+    for (const by of [feet, feet - 1]) {
+      const s = this.world.getState(bx, by, bz);
+      if (b.defOf(s).modelType === 'rail') return { x: bx, y: by, z: bz, shape: b.getProperty(s, 'shape') ?? 'north_south' };
+    }
+    return null;
+  }
+
+  /**
+   * A cart on a rail runs along the line joining the rail's two ends: its speed is kept as it turns
+   * through curves, it rolls back down slopes, it slowly coasts to a stop, and a rider pushes it
+   * the way they look. It stops dead against a solid block.
+   */
+  private railMove(c: Creature, rail: { x: number; y: number; z: number; shape: string }): void {
+    const [e0, e1] = RAIL_EXITS[rail.shape] ?? RAIL_EXITS.north_south!;
+    const ax = rail.x + 0.5 + e0[0] * 0.5, az = rail.z + 0.5 + e0[1] * 0.5;
+    const bx = rail.x + 0.5 + e1[0] * 0.5, bz = rail.z + 0.5 + e1[1] * 0.5;
+    const len = Math.hypot(bx - ax, bz - az);
+    const ux = (bx - ax) / len, uz = (bz - az) / len;
+    const along = c.vx * ux + c.vz * uz;
+    let sp = along === 0 ? 0 : Math.sign(along) * Math.hypot(c.vx, c.vz);
+    if (c.rider && c.steer.forward !== 0) {
+      const lx = Math.sin(c.steer.yaw) * c.steer.forward, lz = -Math.cos(c.steer.yaw) * c.steer.forward;
+      sp += (lx * ux + lz * uz) * 0.012;
+    }
+    const sloped = rail.shape.startsWith('ascending_');
+    if (sloped) sp -= 0.0078; // u points uphill
+    sp *= c.rider ? 0.997 : 0.99;
+    const max = c.def.ride?.speed ?? 0.4;
+    sp = Math.max(-max, Math.min(max, sp));
+    if (Math.abs(sp) < 0.0005) sp = 0;
+    // Onto the rail's centre line.
+    const t = (c.x - ax) * ux + (c.z - az) * uz;
+    c.x = ax + ux * t;
+    c.z = az + uz * t;
+    c.y = rail.y + (sloped ? Math.max(0, Math.min(1, t / len)) : 0);
+    const nx = c.x + ux * sp, nz = c.z + uz * sp;
+    const ahead = this.world.getState(Math.floor(nx), Math.floor(c.y + 0.5), Math.floor(nz));
+    if (this.content.blocks.solid[ahead] === 1 && this.content.blocks.defOf(ahead).modelType !== 'rail') sp = 0;
+    else {
+      c.x = nx;
+      c.z = nz;
+    }
+    c.vx = ux * sp;
+    c.vz = uz * sp;
+    c.vy = 0;
+    c.onGround = true;
+    c.fallFrom = null;
+    if (sp !== 0) c.yaw = Math.atan2(ux * Math.sign(sp), -uz * Math.sign(sp));
+  }
+
   /** A rider's steering: the creature moves where the rider looks. */
   private rideTick(c: Creature): void {
     const r = c.def.ride;
@@ -834,9 +902,11 @@ export class CreatureSystem {
       if (c.growth > 0 && --c.growth === 0) this.events.push({ id: c.id, event: 'grown' });
       if (c.love > 0) c.love--;
       if (c.breedCooldown > 0) c.breedCooldown--;
-      if (c.rider) {
-        if (!players.some((p) => p.id === c.rider && !p.dead)) this.dismount(c);
-        else this.rideTick(c);
+      if (c.rider && !players.some((p) => p.id === c.rider && !p.dead)) this.dismount(c);
+      const rail = c.def.ride?.rails ? this.railUnder(c) : null;
+      if (rail) this.railMove(c, rail);
+      else if (c.rider) {
+        this.rideTick(c);
       } else if (c.def.category === 'vehicle') {
         c.vx *= c.inWater ? 0.9 : 0.5;
         c.vz *= c.inWater ? 0.9 : 0.5;
@@ -844,7 +914,7 @@ export class CreatureSystem {
         this.think(c, players);
         this.steer(c);
       }
-      this.physics(c);
+      if (!rail) this.physics(c);
       // Hostiles far from every player are removed; passives stay.
       if (!c.persistent) {
         let nearest = Infinity;

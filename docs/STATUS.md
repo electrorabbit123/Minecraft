@@ -32,7 +32,7 @@ Known limitations
   it has not yet been measured on real GPU hardware. The 60 fps target is not yet verified.
 - No survival yet (health, hunger, inventory, crafting are M2/M3). Build and spectate modes only.
 - No clouds, held-item view, audio, particles, or third-person camera yet (M11).
-- Stairs, fences, doors and other shaped blocks are M5.
+- Stairs, fences, doors and other shaped blocks: added in M5.
 
 ## M2 Items, inventory, crafting: done except where noted
 - Items: 111 (block items generated from blocks, plus materials, 26 tools in 5 tiers and 16
@@ -158,7 +158,7 @@ Known limitations
   hard-framed hotbar selection, tooltips, notices and fields in the same style; a tiled soil
   background behind the title menus. All scoped so high-contrast mode keeps its plain styling.
 
-## M5 Living world: in progress
+## M5 Living world: done except where noted
 - Fluids follow the classic block-game rules: sources (level 0) and flowing levels 1-7 for water
   (magma 1-3, slower ticks); flowing cells re-derive their level from feeders and dry up when cut
   off; a cell between two water sources over solid ground becomes a source; fluid falls first and
@@ -197,6 +197,25 @@ Known limitations
   blast can see, falling off with distance. Destroyed blocks drop less the bigger the blast.
 - Blast keg (planks and blast powder): a firestriker, fire or another blast primes it; it falls
   as a flashing body and explodes after its fuse. Nearby blasts shake the camera.
+- Block shapes:
+  - Stairs (cobble, stone brick, alder) face the way you look when placed; click high on a side or
+    under a ceiling for upside-down ones. They are walked up without jumping.
+  - Fences and walls join each other and solid blocks; you bump into them 1.5 blocks high, so
+    they cannot be jumped, though the outline is one block. Glass panes join panes, walls and solid
+    blocks. Connections update whenever anything beside them changes, however it changed.
+  - Doors take two cells, open and close both halves with right click, put the hinge on the side
+    away from a door already beside them (so pairs open outward), break together and drop once.
+    Trapdoors sit high or low and swing up when opened.
+  - Ladders go on the side of a block and fall when it goes; walking into one climbs it and
+    crouching holds you still.
+  - Rails need ground under them and pick their shape from the rails around them: straight,
+    curved at a corner, or sloping up to a rail one block higher.
+  - Rail cart (five iron): set it on a rail and ride it. It runs along the track keeping its speed
+    through curves, rolls back down slopes, coasts to a stop, and the rider pushes it the way
+    they look. It stops against a solid block.
+- Not done in M5: corner stairs (inner and outer shapes), powered rails and other rail kinds,
+  carts with chests, door and trapdoor sounds, and letting players push empty carts by walking
+  into them.
 
 ## M6-M12: not started
 See docs/PLAN.md.

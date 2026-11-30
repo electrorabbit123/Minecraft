@@ -334,6 +334,8 @@ test('persistence: edits, player position and time survive a clean restart', asy
   assert.equal(h.server.recoveredFromCrash, false);
   client = await h.join();
   await h.run(20);
+  // Disk reads are asynchronous; under load they can take longer than 20 ticks.
+  await h.until(() => h.server.streamer.loadedFromDiskCount > 30, 'chunks loaded from disk');
   // Everything that had been lit was saved and comes back from disk. Only the outermost ring,
   // which never held light or edits, is regenerated from the seed.
   assert.ok(h.server.streamer.loadedFromDiskCount > 30, `loaded ${h.server.streamer.loadedFromDiskCount} chunks from disk`);

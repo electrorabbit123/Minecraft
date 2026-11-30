@@ -516,5 +516,17 @@
   "item.lw.blast_powder": "Blast Powder",
   "block.lw.fire": "Fire",
   "block.lw.blast_keg": "Blast Keg",
-  "deaths.explosion": "{name} was caught in a blast"
+  "deaths.explosion": "{name} was caught in a blast",
+  "block.lw.cobble_stairs": "Cobble Stairs",
+  "block.lw.stone_brick_stairs": "Stone Brick Stairs",
+  "block.lw.alder_stairs": "Alder Stairs",
+  "block.lw.alder_fence": "Alder Fence",
+  "block.lw.cobble_wall": "Cobble Wall",
+  "block.lw.glass_pane": "Glass Pane",
+  "block.lw.alder_door": "Alder Door",
+  "block.lw.alder_trapdoor": "Alder Trapdoor",
+  "block.lw.ladder": "Ladder",
+  "block.lw.rail": "Rail",
+  "item.lw.cart": "Rail Cart",
+  "creature.lw.cart": "Rail Cart"
 }

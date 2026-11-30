@@ -395,7 +395,15 @@ try {
   // The new mossback next to where we summoned it (not a wild animal that appeared meanwhile).
   await page.waitForFunction(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return true; return false; })()`, undefined, { timeout: 15_000 });
   const victim = await page.evaluate(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return { id: c.id, x: c.rx, y: c.ry, z: c.rz }; return null; })()`);
-  await page.evaluate(`${g}.sendCommand(${JSON.stringify(`/tp ${victim.x.toFixed(2)} ${victim.y.toFixed(2)} ${(victim.z + 2.2).toFixed(2)}`)})`);
+  // Stand two blocks from it on the side toward the middle of the pen, never behind a wall.
+  const standBy = (v: { x: number; y: number; z: number }, dist: number): { x: number; y: number; z: number } => {
+    const cx = base.x + 0.5 - v.x, cz = base.z + 0.5 - v.z;
+    const l = Math.hypot(cx, cz) || 1;
+    const k = Math.min(dist, Math.max(0, l - 0.6)) / l;
+    return { x: v.x + (l < 0.5 ? 0 : cx * k), y: v.y, z: v.z + (l < 0.5 ? dist : cz * k) };
+  };
+  const s0 = standBy(victim, 2.2);
+  await page.evaluate(`${g}.sendCommand(${JSON.stringify(`/tp ${s0.x.toFixed(2)} ${s0.y.toFixed(2)} ${s0.z.toFixed(2)}`)})`);
   await page.waitForTimeout(600);
   await page.evaluate(`(() => { const send = ${g}.endpoint.send.bind(${g}.endpoint); window.__sent2 = []; ${g}.endpoint.send = (m, t) => { if (m.t !== 'move') window.__sent2.push(m.t); return send(m, t); }; })()`);
   // Aim at its middle and click; it may wander, so re-aim and try again until a hit lands.
@@ -406,7 +414,8 @@ try {
     if (!v) break;
     const e = await page.evaluate(`(() => { const b = ${g}.body; return { x: b.x, y: b.y + 1.62, z: b.z }; })()`);
     if (Math.hypot(v.x - e.x, v.z - e.z) > 2.6) {
-      await page.evaluate(`${g}.sendCommand(${JSON.stringify(`/tp ${v.x.toFixed(2)} ${(v.y - 0.5).toFixed(2)} ${(v.z + 2).toFixed(2)}`)})`);
+      const s1 = standBy({ x: v.x, y: v.y - 0.5, z: v.z }, 2);
+      await page.evaluate(`${g}.sendCommand(${JSON.stringify(`/tp ${s1.x.toFixed(2)} ${s1.y.toFixed(2)} ${s1.z.toFixed(2)}`)})`);
       await page.waitForTimeout(300);
       continue;
     }
@@ -423,6 +432,59 @@ try {
   if (!hitLanded) console.log('attack diagnostics:', await page.evaluate(`JSON.stringify({ sent: window.__sent2, victim: (() => { const c = ${g}.creatures.get(${victim.id}); return c && { x: c.rx, y: c.ry, z: c.rz, hurtAt: c.hurtAt, now: performance.now() }; })(), body: { x: ${g}.body.x, y: ${g}.body.y, z: ${g}.body.z }, mode: ${g}.mode })`));
   check(hitLanded, 'clicking hits the creature (it flashes red)');
   await page.screenshot({ path: `${shots}/15-creature-hit.png` });
+
+  /* ---- block shapes: stairs, fences, walls, panes, doors, trapdoors, ladders, rails and a cart ---- */
+  step = 'shapes';
+  {
+    const o = { x: base.x + 24, y: base.y, z: base.z };
+    const at = (dx: number, dy: number, dz: number): string => `${o.x + dx} ${o.y + dy} ${o.z + dz}`;
+    const put = (dx: number, dy: number, dz: number, block: string, dx2 = dx, dy2 = dy, dz2 = dz): Promise<void> => run(`/fill ${at(dx, dy, dz)} ${at(dx2, dy2, dz2)} ${block}`);
+    await put(-7, -1, -7, 'stone', 7, -1, 9);
+    await put(-7, 0, -7, 'air', 7, 5, 9);
+    // Rails: a line with a corner, and a slope up onto a block.
+    await put(-5, 0, -4, 'rail', 3, 0, -4);
+    await put(3, 0, -3, 'rail', 3, 0, -1);
+    await put(-6, 0, -4, 'stone');
+    await put(-6, 1, -4, 'rail');
+    await put(-5, 0, -4, 'rail');
+    // A fence with a corner, a wall, a glass pane between stone.
+    await put(-5, 0, 0, 'alder_fence', -1, 0, 0);
+    await put(-1, 0, 1, 'alder_fence', -1, 0, 2);
+    await put(1, 0, 0, 'cobble_wall', 4, 0, 0);
+    await put(4, 1, 0, 'cobble_wall');
+    await put(0, 0, 2, 'stone', 0, 1, 2);
+    await put(1, 0, 2, 'glass_pane', 4, 1, 2);
+    // Stairs going up toward the north, and one upside-down.
+    await put(-5, 0, 5, 'cobble_stairs[facing=north]', -3, 0, 5);
+    await put(-5, 0, 4, 'stone_brick_stairs[facing=north]', -3, 0, 4);
+    await put(-5, 1, 4, 'alder_stairs[facing=south,half=top]');
+    // A door in a stone frame, one open; trapdoors shut and open.
+    await put(-1, 0, 5, 'stone', 1, 2, 5);
+    await put(0, 0, 5, 'alder_door[facing=north,half=lower]');
+    await put(0, 1, 5, 'alder_door[facing=north,half=upper]');
+    await put(2, 0, 5, 'alder_door[facing=north,half=lower,open=true]');
+    await put(2, 1, 5, 'alder_door[facing=north,half=upper,open=true]');
+    await put(3, 0, 4, 'alder_trapdoor');
+    await put(4, 0, 4, 'alder_trapdoor[open=true]');
+    // A ladder up a stone pillar.
+    await put(6, 0, 6, 'stone', 6, 3, 6);
+    await put(6, 0, 5, 'ladder[facing=north]', 6, 3, 5);
+    await run(`/summon cart ${o.x - 1.5} ${o.y} ${o.z - 3.5}`);
+    // A pillar to stand on for a view over everything.
+    await put(0, 0, 9, 'stone', 0, 2, 9);
+    await run(`/tp ${o.x + 0.5} ${o.y + 3} ${o.z + 9.5}`);
+    await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z + 9.5}) < 0.2`, undefined, { timeout: 15_000 });
+    await look(0, -0.55);
+    await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+    await page.waitForTimeout(800);
+    const shape = (dx: number, dy: number, dz: number): Promise<string> => page.evaluate(`${g}.content.blocks.stateToString(${g}.world.getState(${o.x + dx}, ${o.y + dy}, ${o.z + dz}))`);
+    check((await shape(3, 0, -4)) === 'lw:rail[shape=south_west]', 'rails curve at a corner');
+    check((await shape(-5, 0, -4)) === 'lw:rail[shape=ascending_west]', 'rails slope up onto a block');
+    check((await shape(-1, 0, 0)).includes('south=true') && (await shape(-1, 0, 0)).includes('west=true'), 'fences join round a corner');
+    check((await shape(1, 0, 2)).includes('west=true'), 'panes join the stone beside them');
+    check((await page.evaluate(`[...${g}.creatures.values()].some((c) => c.def.id === 'lw:cart')`)) === true, 'the cart is on the rails');
+    await page.screenshot({ path: `${shots}/16-block-shapes.png` });
+  }
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {
   failures.push(`exception during "${step}": ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);

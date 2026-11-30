@@ -1011,6 +1011,107 @@ const GENERATORS: Record<string, Generator> = {
     }
   },
 
+  /**
+   * A plank door half, cross-braced. `feature`: lower (brace and handle), upper (a four-pane
+   * window, see-through), or item (the whole door shrunk to an inventory icon).
+   * colors: [frame dark, wood dark, wood, wood light, handle].
+   */
+  door: (t, p, r, seed) => {
+    const wood = p.slice(1, 4);
+    const panel = (x0: number, x1: number, y0: number, y1: number): void => {
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const edge = x === x0 || x === x1 || y === y0 || y === y1;
+          const v = 0.35 + (valueNoise(seed, x * 4, y, 8) - 0.5) * 0.4 + (x % 4 === 0 ? -0.25 : 0);
+          t.set(x, y, edge ? p[0]! : tone(wood, v));
+        }
+      }
+    };
+    if (r.feature === 'item') {
+      panel(4, 11, 1, 14);
+      for (const [x, y] of [[6, 3], [9, 3], [6, 5], [9, 5]] as const) t.set(x, y, p[0]!, 0);
+      t.set(10, 9, p[4]!);
+      return;
+    }
+    panel(0, 15, 0, 15);
+    if (r.feature === 'upper') {
+      for (let y = 3; y <= 12; y++) for (let x = 3; x <= 12; x++) t.set(x, y, p[0]!, x === 7 || x === 8 || y === 7 || y === 8 ? 255 : 0);
+    } else {
+      for (let i = 2; i <= 13; i++) t.set(i, 15 - i, p[3]!);
+      t.set(12, 5, p[4]!);
+      t.set(12, 6, p[4]!);
+    }
+  },
+
+  /** A hatch: framed boards with two see-through slots. colors: [frame, wood dark, wood, wood light]. */
+  hatch: (t, p, _r, seed) => {
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const edge = x <= 1 || x >= 14 || y <= 1 || y >= 14;
+        t.set(x, y, edge ? p[0]! : tone(p.slice(1), 0.3 + valueNoise(seed, x, y * 4, 8) * 0.5 - (y % 4 === 0 ? 0.3 : 0)));
+      }
+    }
+    for (const y0 of [4, 9]) for (let y = y0; y < y0 + 2; y++) for (let x = 4; x <= 11; x++) t.set(x, y, p[0]!, 0);
+  },
+
+  /** Two side rails with rungs, on transparent. colors: [dark, wood, light]. */
+  ladder: (t, p) => {
+    for (let y = 0; y < TILE; y++) {
+      t.set(2, y, p[2]!);
+      t.set(3, y, p[0]!);
+      t.set(12, y, p[2]!);
+      t.set(13, y, p[0]!);
+      if (y % 4 === 1) for (let x = 4; x <= 11; x++) t.set(x, y, p[1]!);
+      if (y % 4 === 2) for (let x = 4; x <= 11; x++) t.set(x, y, p[0]!);
+    }
+  },
+
+  /**
+   * Track on transparent: wooden ties under two metal rails. `feature`: straight (north-south)
+   * or curve (joining the south and east edges). colors: [tie dark, tie, rail dark, rail light].
+   */
+  track: (t, p, r) => {
+    const curve = r.feature === 'curve';
+    const rail = (x: number, y: number): void => {
+      t.set(x, y, p[3]!);
+      t.set(x + 1, y, p[2]!);
+    };
+    if (!curve) {
+      for (let y = 1; y < TILE; y += 4) for (let x = 1; x <= 14; x++) for (let k = 0; k < 2; k++) t.set(x, y + k, k === 1 ? p[0]! : p[1]!);
+      for (let y = 0; y < TILE; y++) {
+        rail(3, y);
+        rail(11, y);
+      }
+      return;
+    }
+    // Quarter circles centred on the south-east corner (16, 16).
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const d = Math.hypot(16 - x - 0.5, 16 - y - 0.5);
+        const a = Math.atan2(16 - y - 0.5, 16 - x - 0.5);
+        const tie = Math.abs(((a / (Math.PI / 2)) * 4) % 1 - 0.5) < 0.18;
+        if (d >= 2 && d <= 15 && tie) t.set(x, y, p[1]!);
+        if (Math.abs(d - 4.5) < 0.7) t.set(x, y, p[2]!);
+        if (Math.abs(d - 12.5) < 0.7) t.set(x, y, p[3]!);
+      }
+    }
+  },
+
+  /** A mine cart icon: an open tub on two wheels. colors: [dark, metal, light, wheel]. */
+  cart_icon: (t, p) => {
+    for (let y = 5; y <= 11; y++) {
+      const inset = y >= 10 ? 1 : 0;
+      for (let x = 2 + inset; x <= 13 - inset; x++) t.set(x, y, tone(p.slice(0, 3), y === 5 ? 0.9 : x === 2 + inset || x === 13 - inset ? 0.1 : 0.5));
+    }
+    for (let x = 3; x <= 12; x++) t.set(x, 6, p[0]!);
+    for (const cx of [5, 10]) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) t.set(cx + dx, 12 + dy, p[3]!);
+  },
+
+  /** A flat even colour with a faint lighter top row (pane edges, trims). */
+  plain: (t, p) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, y === 0 && p[1] ? p[1] : p[0]!);
+  },
+
   /** Development marker for content that could not be resolved. Deliberately loud. */
   checker: (t, p) => {
     for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, ((x >> 3) + (y >> 3)) % 2 === 0 ? p[0]! : p[1]!);
