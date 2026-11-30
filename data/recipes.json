@@ -1361,5 +1361,63 @@
    "count": 4
   },
   "category": "tools"
+ },
+ {
+  "id": "lw:raft",
+  "type": "shaped",
+  "pattern": [
+   "P P",
+   "PPP"
+  ],
+  "key": {
+   "P": "#planks"
+  },
+  "result": {
+   "item": "lw:raft",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:fishing_pole",
+  "type": "shaped",
+  "pattern": [
+   "  S",
+   " SL",
+   "S L"
+  ],
+  "key": {
+   "S": "lw:stick",
+   "L": "lw:silk"
+  },
+  "result": {
+   "item": "lw:fishing_pole",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:cooked_minnow",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_minnow",
+  "result": {
+   "item": "lw:cooked_minnow"
+  },
+  "time": 200,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:cooked_minnow_smoking",
+  "type": "processing",
+  "machine": "smoking",
+  "input": "lw:raw_minnow",
+  "result": {
+   "item": "lw:cooked_minnow"
+  },
+  "time": 100,
+  "xp": 0.35,
+  "category": "smelting"
  }
 ]

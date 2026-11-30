@@ -648,6 +648,39 @@ const GENERATORS: Record<string, Generator> = {
     for (const [x, y] of [[2, 12], [3, 13], [2, 13], [1, 12], [3, 14], [1, 13]] as const) t.set(x, y, p[3]!);
   },
 
+  /** A small raft seen from above at an angle. colors: wood dark -> light. */
+  raft_icon: (t, p) => {
+    for (let y = 5; y <= 12; y++) {
+      for (let x = 2; x <= 13; x++) {
+        const plank = Math.floor((x - 2) / 3);
+        t.set(x, y, tone(p, y === 12 ? 0.05 : x % 3 === 1 ? 0.3 : 0.55 + (plank % 2) * 0.25));
+      }
+    }
+    for (let x = 2; x <= 13; x++) t.set(x, 4, p[0]!);
+  },
+
+  /** A fishing pole with line and float. colors: [rod dark, rod light, line, float]. */
+  pole: (t, p) => {
+    for (let i = 1; i <= 13; i++) {
+      t.set(i, 15 - i, p[1]!);
+      t.set(i + 1, 15 - i, p[0]!);
+    }
+    for (let y = 2; y <= 11; y++) t.set(14, y, p[2]!);
+    t.set(14, 12, p[3]!);
+    t.set(13, 12, p[3]!);
+    t.set(14, 13, p[3]!);
+  },
+
+  /** A fish facing left. colors: dark -> light (belly). */
+  fish: (t, p) => {
+    for (let y = 4; y <= 11; y++) {
+      const half = Math.round(Math.sqrt(Math.max(0, 1 - ((y - 7.5) / 4) ** 2)) * 5.5);
+      for (let x = 7 - half; x <= 7 + half; x++) t.set(x, y, tone(p, y >= 9 ? 0.9 : y <= 5 ? 0.15 : 0.5));
+    }
+    for (let y = 4; y <= 11; y++) for (let x = 13; x <= 14; x++) if (Math.abs(y - 7.5) > (14 - x) * 1.2) t.set(x, y, p[1]!);
+    t.set(3, 6, [16, 16, 16]);
+  },
+
   /** A round fruit with a stem and a leaf. colors: [skin dark, mid, light, highlight, stem, leaf]. */
   fruit: (t, p, _r, seed) => {
     const skin = p.slice(0, 4);

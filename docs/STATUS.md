@@ -107,7 +107,7 @@ Known limitations
   magma already burns), spawn anchors (they belong with other dimensions), lightning strikes that
   hit the ground (flashes only), creature sources of damage (M4).
 
-## M4 Entities, AI, combat: in progress (slices A and B done)
+## M4 Entities, AI, combat: done
 - Creature registry (data/creatures.json): stats, behaviour hints, spawn rules, box models with
   animated parts, loot tables; validated on load.
 - Server CreatureSystem: physics (gravity, water bobbing, step-up and jumping, fall damage, birds
@@ -136,8 +136,20 @@ Known limitations
   players or creatures along their path; shown on clients.
 - Shortbow and thorn arrows: hold to draw (power grows over a second, shown on the meter), release
   to fire; uses arrows and wears the bow; drops from hostiles (thorns, silk, gloom flesh).
-- Known issue: the survival browser test fails about 1 run in 6 on this machine's software
-  renderer (slow frames); the step that fails varies and passes on rerun.
+- Breeding: feed two adults of a kind their food; they find each other and a baby appears (smaller,
+  follows adults, grows up in ten minutes, faster when fed); parents rest before breeding again;
+  experience for the breeder.
+- Taming: emberfox (meat) and mossback (apples) can be tamed by feeding, with a chance per try.
+  Tamed emberfoxes follow their owner (catching up if left far behind) and fight creatures that
+  hurt their owner or that the owner attacks. Tamed creatures are saved with their owner.
+- Riding: right click a tamed mossback with an empty hand to ride; it goes where you look and
+  move; jump to hop; crouch to get off.
+- Raft: crafted from planks, put down on water (or ground), floats, paddles fast on water and
+  crawls on land; break it to get it back.
+- Fishing: craft a pole (sticks and silk), cast into water, wait for the float to dip, reel in for
+  fish (minnow, glintfin), junk or treasure; experience and statistics; the pole wears.
+- Known issue: the browser tests fail about 1 run in 6 on this machine's software renderer
+  (slow frames); the step that fails varies and passes on rerun.
 
 ## M5-M12: not started
 See docs/PLAN.md.

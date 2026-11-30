@@ -488,5 +488,16 @@
   "deaths.creature": "{name} was slain by a {creature}",
   "deaths.projectile": "{name} was shot by a {creature}",
   "deaths.burn": "{name} burned",
-  "bed.monsters": "You cannot rest now: there are hostile creatures nearby."
+  "bed.monsters": "You cannot rest now: there are hostile creatures nearby.",
+  "item.lw.raft": "Raft",
+  "item.lw.fishing_pole": "Fishing Pole",
+  "item.lw.raw_minnow": "Raw Minnow",
+  "item.lw.cooked_minnow": "Cooked Minnow",
+  "item.lw.glintfin": "Glintfin",
+  "creature.lw.emberfox": "Emberfox",
+  "creature.lw.raft": "Raft",
+  "creature.tamed": "{creature} trusts you now.",
+  "creature.tame_fail": "The {creature} is not sure about you yet.",
+  "creature.dismount_hint": "Crouch to get off.",
+  "creature.baby": "A baby {creature} was born."
 }

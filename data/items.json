@@ -965,5 +965,62 @@
   "tags": [
    "arrow"
   ]
+ },
+ {
+  "id": "lw:raft",
+  "texture": "item_raft",
+  "maxStack": 1,
+  "tags": [
+   "vehicle"
+  ]
+ },
+ {
+  "id": "lw:fishing_pole",
+  "texture": "item_fishing_pole",
+  "maxStack": 1,
+  "durability": 64,
+  "tags": [
+   "fishing_pole"
+  ]
+ },
+ {
+  "id": "lw:raw_minnow",
+  "texture": "item_raw_minnow",
+  "tags": [
+   "fish"
+  ],
+  "food": {
+   "nutrition": 2,
+   "saturation": 0.2
+  }
+ },
+ {
+  "id": "lw:cooked_minnow",
+  "texture": "item_cooked_minnow",
+  "tags": [
+   "fish"
+  ],
+  "food": {
+   "nutrition": 5,
+   "saturation": 0.6
+  }
+ },
+ {
+  "id": "lw:glintfin",
+  "texture": "item_glintfin",
+  "tags": [
+   "fish"
+  ],
+  "food": {
+   "nutrition": 2,
+   "saturation": 0.1,
+   "effects": [
+    {
+     "id": "water_breathing",
+     "seconds": 30,
+     "level": 1
+    }
+   ]
+  }
  }
 ]

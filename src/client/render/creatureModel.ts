@@ -10,6 +10,7 @@ import type { DynamicMeshBuilder } from './dynamicMesh.ts';
 const NORMALS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]] as const;
 const WHITE = [255, 255, 255];
 const HURT = [255, 110, 110];
+const LOVE = [255, 170, 220];
 
 export interface CreaturePose {
   x: number;
@@ -29,6 +30,10 @@ export interface CreaturePose {
   airborne: boolean;
   /** 0..1..0 over an attack: arms and head lunge. */
   swing?: number;
+  /** Model scale (babies are smaller). */
+  scale?: number;
+  /** Fed or tamed just now: a pink glow. */
+  love?: boolean;
 }
 
 type Vec = [number, number, number];
@@ -82,6 +87,8 @@ const partAngles = (part: ModelPart, pose: CreaturePose): { pitch: number; roll:
       const flap = pose.airborne ? Math.abs(Math.sin(pose.time * 22)) * 1.1 : Math.abs(Math.sin(pose.walkPhase)) * 0.25 * pose.walk;
       return { pitch: 0, roll: part.role === 'wing_l' ? -flap : flap };
     }
+    case 'tail':
+      return { pitch: 0, roll: Math.sin(pose.time * 6) * 0.25 + Math.sin(pose.walkPhase) * 0.2 * pose.walk };
     default:
       return { pitch: 0, roll: 0 };
   }
@@ -93,7 +100,8 @@ export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: Re
   const tip = pose.dying * (Math.PI / 2);
   const tc = Math.cos(tip);
   const ts = Math.sin(tip);
-  const rgb = pose.hurt || pose.dying > 0 ? HURT : WHITE;
+  const rgb = pose.hurt || pose.dying > 0 ? HURT : pose.love ? LOVE : WHITE;
+  const scale = (pose.scale ?? 1) / 16;
   for (const part of def.model) {
     const layer = layerOf.get(part.tex);
     if (layer === undefined) continue;
@@ -121,9 +129,9 @@ export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: Re
       const xd = x * tc - y * ts;
       const yd = x * ts + y * tc;
       // Pixels to blocks, then face the creature's heading and place it.
-      const lx = xd / 16;
-      const ly = yd / 16;
-      const lz = z / 16;
+      const lx = xd * scale;
+      const ly = yd * scale;
+      const lz = z * scale;
       return [pose.x + lx * cos - lz * sin, pose.y + ly, pose.z + lx * sin + lz * cos];
     };
     addBox(m, part.from, part.to, transform, layer, front, sky, block, rgb);
@@ -174,4 +182,29 @@ export const addProjectile = (m: DynamicMeshBuilder, x: number, y: number, z: nu
     return [x + lx * cy - z1 * sy, y + y1, z + lx * sy + z1 * cy];
   };
   addBox(m, [-0.5, -0.5, -5], [0.5, 0.5, 5], transform, layer, layer, sky, block, WHITE);
+};
+
+/** A fishing float: a small two-tone box. */
+export const addBobber = (m: DynamicMeshBuilder, x: number, y: number, z: number, layer: number, sky: number, block: number): void => {
+  const t = (p: readonly number[]): Vec => [x + p[0]! / 16, y + p[1]! / 16, z + p[2]! / 16];
+  addBox(m, [-1.5, 0, -1.5], [1.5, 3, 1.5], t, layer, layer, sky, block, WHITE);
+};
+
+/** A thin straight line (the fishing line) between two points. */
+export const addLine = (m: DynamicMeshBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, layer: number, sky: number, block: number): void => {
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 0.05 || len > 40) return;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
+  const yaw = Math.atan2(dx / len, -dz / len);
+  const pitch = Math.asin(Math.max(-1, Math.min(1, dy / len)));
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const half = (len / 2) * 16;
+  const transform = (p: readonly number[]): Vec => {
+    const lx = p[0]! / 16, ly = p[1]! / 16, lz = p[2]! / 16;
+    const y1r = ly * cp - lz * sp;
+    const z1r = ly * sp + lz * cp;
+    return [mx + lx * cy - z1r * sy, my + y1r, mz + lx * sy + z1r * cy];
+  };
+  addBox(m, [-0.15, -0.15, -half], [0.15, 0.15, half], transform, layer, layer, sky, block, WHITE);
 };

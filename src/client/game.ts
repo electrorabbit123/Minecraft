@@ -31,7 +31,7 @@ import { MeshScheduler } from './mesh/meshScheduler.ts';
 import { addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
 import { cameraBasis } from './render/mat4.ts';
 import { ChestTracker } from './render/chests.ts';
-import { addCreature, addProjectile, rayHitsBox } from './render/creatureModel.ts';
+import { addBobber, addCreature, addLine, addProjectile, rayHitsBox } from './render/creatureModel.ts';
 import type { CreatureDef } from '../entities/creatures.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
 import { computeSky, dayFraction, type Rgb } from './render/sky.ts';
@@ -75,7 +75,10 @@ export interface ClientCreature {
   walk: number;
   hurtAt: number;
   attackAt: number;
+  loveAt: number;
   dyingAt: number | null;
+  baby: boolean;
+  tamed: boolean;
 }
 
 /** Reach for hitting creatures in survival. */
@@ -167,6 +170,8 @@ export class ClientGame {
   readonly creatures = new Map<number, ClientCreature>();
   /** Projectiles in flight: last server state, extrapolated until the next. */
   readonly projectiles = new Map<number, { kind: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; at: number }>();
+  /** Creature being ridden and the seat height, or null. */
+  riding: { id: number; seat: number } | null = null;
   /** When the held bow started being drawn (ms), or null. */
   drawingSince: number | null = null;
   /** Creature under the crosshair within melee reach (takes precedence over blocks). */
@@ -487,7 +492,7 @@ export class ClientGame {
         const def = this.content.creatures.get(msg.kind);
         if (!def) break;
         const now = performance.now();
-        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, dyingAt: null });
+        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, loveAt: -1e9, dyingAt: null, baby: msg.baby, tamed: msg.tamed });
         break;
       }
       case 'creatureMove': {
@@ -520,6 +525,8 @@ export class ClientGame {
         const c = this.creatures.get(msg.id);
         if (c && msg.event === 'hurt') c.hurtAt = performance.now();
         if (c && msg.event === 'attack') c.attackAt = performance.now();
+        if (c && msg.event === 'love') c.loveAt = performance.now();
+        if (c && msg.event === 'grown') c.baby = false;
         break;
       }
       case 'projectiles': {
@@ -530,6 +537,10 @@ export class ClientGame {
       }
       case 'projectileRemove':
         for (const id of msg.ids) this.projectiles.delete(id);
+        break;
+      case 'riding':
+        this.riding = msg.id === null ? null : { id: msg.id, seat: msg.seat };
+        this.body.vx = this.body.vy = this.body.vz = 0;
         break;
       case 'knockback':
         this.body.vx += msg.vx;
@@ -576,8 +587,18 @@ export class ClientGame {
     const forward = (input.isDown('move_forward') ? 1 : 0) - (input.isDown('move_back') ? 1 : 0);
     const strafe = (input.isDown('move_right') ? 1 : 0) - (input.isDown('move_left') ? 1 : 0);
     // Never simulate into terrain that has not arrived yet.
-    // In bed (or dead) the body stays where it is.
-    if (this.sleeping || this.dead) {
+    // In bed (or dead) the body stays where it is; riding, it sits on the mount and steers it.
+    if (this.riding) {
+      const mount = this.creatures.get(this.riding.id);
+      if (mount) {
+        body.x = mount.x;
+        body.y = mount.y + this.riding.seat;
+        body.z = mount.z;
+      }
+      body.vx = body.vy = body.vz = 0;
+      if (input.consumePress('crouch', performance.now())) this.endpoint?.send({ t: 'dismount' });
+      else this.endpoint?.send({ t: 'steer', forward, strafe, jump: input.isDown('jump'), yaw: body.yaw });
+    } else if (this.sleeping || this.dead) {
       body.vx = body.vy = body.vz = 0;
     } else if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
       // A buffered press counts as a jump even if the key was released before this tick ran.
@@ -611,7 +632,9 @@ export class ClientGame {
       let best = Math.min(melee, this.target ? this.target.distance : Infinity);
       for (const c of this.creatures.values()) {
         if (c.dyingAt !== null) continue;
-        const t = rayHitsBox(eyeX, eyeY, eyeZ, look.x, look.y, look.z, c.rx, c.ry, c.rz, c.def.width, c.def.height, melee);
+        if (this.riding && c.id === this.riding.id) continue;
+        const k = c.baby ? 0.55 : 1;
+        const t = rayHitsBox(eyeX, eyeY, eyeZ, look.x, look.y, look.z, c.rx, c.ry, c.rz, c.def.width * k, c.def.height * k, melee);
         if (t < best) {
           best = t;
           this.targetCreature = c;
@@ -632,6 +655,16 @@ export class ClientGame {
     if (this.mode === 'spectate' || this.dead) return;
     if (attackPressed && this.targetCreature) {
       this.endpoint?.send({ t: 'attack', id: this.targetCreature.id });
+      return;
+    }
+    if (usePressed && this.targetCreature) {
+      this.endpoint?.send({ t: 'interact', id: this.targetCreature.id });
+      return;
+    }
+    // Rafts and fishing poles act on a single click.
+    const heldTags = items.get(this.heldStack()?.item ?? '')?.tags;
+    if (usePressed && heldTags && (heldTags.has('fishing_pole') || heldTags.has('vehicle'))) {
+      this.endpoint?.send({ t: 'useItem', state: 'start' });
       return;
     }
     // Eating: hold the use button with food in hand (unless pointing at a block with a window).
@@ -891,9 +924,19 @@ export class ClientGame {
     if (steps === 5) this.accumulator = 0;
     const alpha = this.accumulator / this.tickMs;
 
-    const camX = lerp(this.prevX, this.body.x, alpha);
-    const camZ = lerp(this.prevZ, this.body.z, alpha);
-    const camY = lerp(this.prevY, this.body.y, alpha) + lerp(this.prevEye, this.curEye, alpha);
+    const camXBase = lerp(this.prevX, this.body.x, alpha);
+    const camZBase = lerp(this.prevZ, this.body.z, alpha);
+    let camY = lerp(this.prevY, this.body.y, alpha) + lerp(this.prevEye, this.curEye, alpha);
+    let ridingCam: { x: number; z: number } | null = null;
+    if (this.riding) {
+      const mount = this.creatures.get(this.riding.id);
+      if (mount) {
+        ridingCam = { x: mount.rx, z: mount.rz };
+        camY = mount.ry + this.riding.seat + this.curEye;
+      }
+    }
+    const camX = ridingCam ? ridingCam.x : camXBase;
+    const camZ = ridingCam ? ridingCam.z : camZBase;
 
     this.updateLoadStage();
     if (this.stage === 'ready') this.interact(now, camX, camY, camZ);
@@ -1000,7 +1043,7 @@ export class ClientGame {
   }
 
   /** Creatures: positions blended between server updates, walk cycle from actual movement. */
-  private buildCreatures(em: DynamicMeshBuilder, camX: number, camZ: number, now: number, dt: number): void {
+  private buildCreatures(em: DynamicMeshBuilder, camX: number, camY: number, camZ: number, now: number, dt: number): void {
     const time = this.settings.reducedMotion ? 0 : now / 1000;
     for (const [id, c] of this.creatures) {
       if (c.dyingAt !== null && now - c.dyingAt > DEATH_MS) {
@@ -1027,7 +1070,7 @@ export class ClientGame {
       const light = this.world.getLight(Math.floor(x), Math.floor(y + c.def.height * 0.5), Math.floor(z));
       const dying = c.dyingAt === null ? 0 : Math.min(1, (now - c.dyingAt) / (DEATH_MS * 0.6));
       const swing = now - c.attackAt < 350 ? Math.sin(((now - c.attackAt) / 350) * Math.PI) : 0;
-      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing }, light >> 4, light & 15);
+      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200 }, light >> 4, light & 15);
     }
     // Projectiles: a thin shaft pointing along its flight.
     for (const pr of this.projectiles.values()) {
@@ -1035,9 +1078,20 @@ export class ClientGame {
       const x = pr.x + pr.vx * t;
       const y = pr.y + pr.vy * t;
       const z = pr.z + pr.vz * t;
+      const light = this.world.getLight(Math.floor(x), Math.floor(y), Math.floor(z));
+      if (pr.kind === 'bobber' || pr.kind === 'bobber_bite') {
+        const bl = this.layerOf.get('projectile_bobber');
+        const line = this.layerOf.get('item_silk');
+        if (bl === undefined || line === undefined) continue;
+        // A bite pulls the float under for a moment.
+        const by = pr.kind === 'bobber_bite' ? y - 0.18 : y + Math.sin(now / 400) * 0.02;
+        addBobber(em, pr.x, by, pr.z, bl, light >> 4, light & 15);
+        const look = cameraBasis(this.body.yaw, 0).right;
+        addLine(em, camX + look[0]! * 0.35, camY - 0.45, camZ + look[2]! * 0.35, pr.x, by + 0.12, pr.z, line, light >> 4, light & 15);
+        continue;
+      }
       const layer = this.layerOf.get(pr.kind === 'arrow' ? 'projectile_arrow' : 'projectile_thorn');
       if (layer === undefined) continue;
-      const light = this.world.getLight(Math.floor(x), Math.floor(y), Math.floor(z));
       addProjectile(em, x, y, z, pr.vx, pr.vy, pr.vz, layer, light >> 4, light & 15);
     }
   }
@@ -1115,7 +1169,7 @@ export class ClientGame {
     }
     const dt = this.lastDynamicAt ? Math.min(0.1, (now - this.lastDynamicAt) / 1000) : 0;
     this.lastDynamicAt = now;
-    this.buildCreatures(em, camX, camZ, now, dt);
+    this.buildCreatures(em, camX, camY, camZ, now, dt);
     this.chests.update(dt, this.settings.reducedMotion);
     this.buildWeather(em, camX, camY, camZ, now);
     this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));

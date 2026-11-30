@@ -8,7 +8,7 @@ import { bakeTextures, type TextureSet } from './textureGen.ts';
 export const CRACK_STAGES = 10;
 
 /** Textures used by client-side effects rather than blocks or items (weather particles). */
-export const EFFECT_TEXTURES = ['weather_rain', 'weather_snow'] as const;
+export const EFFECT_TEXTURES = ['weather_rain', 'weather_snow', 'projectile_thorn', 'projectile_arrow', 'projectile_bobber'] as const;
 
 export interface TextureLayers {
   tiles: Uint8ClampedArray[];

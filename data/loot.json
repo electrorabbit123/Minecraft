@@ -855,5 +855,91 @@
     ]
    }
   ]
+ },
+ "creatures/emberfox": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:hide",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.3
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "creatures/raft": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:raft"
+     }
+    ]
+   }
+  ]
+ },
+ "gameplay/fishing": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:raw_minnow",
+      "weight": 60
+     },
+     {
+      "type": "item",
+      "item": "lw:glintfin",
+      "weight": 12
+     },
+     {
+      "type": "item",
+      "item": "lw:stick",
+      "weight": 8
+     },
+     {
+      "type": "item",
+      "item": "lw:hide",
+      "weight": 4
+     },
+     {
+      "type": "item",
+      "item": "lw:silk",
+      "weight": 4
+     },
+     {
+      "type": "item",
+      "item": "lw:gold_ingot",
+      "weight": 3
+     },
+     {
+      "type": "item",
+      "item": "lw:azurite",
+      "weight": 1
+     },
+     {
+      "type": "item",
+      "item": "lw:feather",
+      "weight": 4
+     },
+     {
+      "type": "item",
+      "item": "lw:apple",
+      "weight": 4
+     }
+    ]
+   }
+  ]
  }
 }

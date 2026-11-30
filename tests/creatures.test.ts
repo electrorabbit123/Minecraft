@@ -12,7 +12,7 @@ test('creatures: registry loads models, spawn rules and loot', () => {
   assert.ok(creatures.defs.size >= 3);
   for (const c of creatures.defs.values()) {
     assert.ok(loot.has(c.loot), `${c.id} has loot`);
-    assert.ok(c.model.some((p) => p.role === 'head'));
+    if (c.category !== 'vehicle') assert.ok(c.model.some((p) => p.role === 'head'));
     assert.ok(creatures.textureNames.length > 0);
   }
   assert.equal(creatures.get('lw:dunfowl')!.flutter, true);

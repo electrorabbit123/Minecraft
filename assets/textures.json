@@ -1945,5 +1945,129 @@
    "#e8e0d0"
   ],
   "seed": 466
+ },
+ "emberfox_fur": {
+  "gen": "mottle",
+  "colors": [
+   "#a8441a",
+   "#c45a22",
+   "#d8702c",
+   "#e88a3e"
+  ],
+  "seed": 470,
+  "scale": 2
+ },
+ "emberfox_tail": {
+  "gen": "mottle",
+  "colors": [
+   "#c45a22",
+   "#d8702c",
+   "#f0e0d0",
+   "#ffffff"
+  ],
+  "seed": 471,
+  "scale": 2
+ },
+ "emberfox_leg": {
+  "gen": "mottle",
+  "colors": [
+   "#2a1a12",
+   "#3a2418",
+   "#4a2e1e"
+  ],
+  "seed": 472,
+  "scale": 2
+ },
+ "emberfox_snout": {
+  "gen": "mottle",
+  "colors": [
+   "#e8dcd0",
+   "#f4ece4",
+   "#ffffff"
+  ],
+  "seed": 473,
+  "scale": 2
+ },
+ "emberfox_face": {
+  "gen": "creature_face",
+  "base": "emberfox_fur",
+  "colors": [
+   "#120a06",
+   "#f8e8c8",
+   "#f0e0d0"
+  ],
+  "seed": 474,
+  "feature": "bird"
+ },
+ "raft_planks": {
+  "gen": "planks",
+  "colors": [
+   "#6e5230",
+   "#96733f",
+   "#a8834c",
+   "#b8935a",
+   "#c6a268"
+  ],
+  "seed": 475
+ },
+ "projectile_bobber": {
+  "gen": "mottle",
+  "colors": [
+   "#c82828",
+   "#e83a3a",
+   "#f0f0f0"
+  ],
+  "seed": 476,
+  "scale": 2
+ },
+ "item_raft": {
+  "gen": "raft_icon",
+  "colors": [
+   "#5a4226",
+   "#8a6a3e",
+   "#a8834c",
+   "#c6a268"
+  ],
+  "seed": 477
+ },
+ "item_fishing_pole": {
+  "gen": "pole",
+  "colors": [
+   "#5a3a1e",
+   "#8a6030",
+   "#e8e8f0",
+   "#c82828"
+  ],
+  "seed": 478
+ },
+ "item_raw_minnow": {
+  "gen": "fish",
+  "colors": [
+   "#4a6a8a",
+   "#6a8aaa",
+   "#9ab8d0",
+   "#e0ecf4"
+  ],
+  "seed": 479
+ },
+ "item_cooked_minnow": {
+  "gen": "fish",
+  "colors": [
+   "#6a4a2a",
+   "#9a7044",
+   "#c8985e",
+   "#e8c890"
+  ],
+  "seed": 480
+ },
+ "item_glintfin": {
+  "gen": "fish",
+  "colors": [
+   "#1a6a6a",
+   "#2a9a9a",
+   "#5ad0c8",
+   "#c8fff4"
+  ],
+  "seed": 481
  }
 }

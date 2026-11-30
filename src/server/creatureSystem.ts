@@ -30,7 +30,7 @@ const JUMP = 0.42;
 const HURT_TICKS = 10;
 const DESPAWN_DISTANCE = 128;
 
-export type GoalName = 'panic' | 'attack' | 'tempt' | 'wander' | 'look' | 'idle';
+export type GoalName = 'panic' | 'attack' | 'defend' | 'follow_owner' | 'breed' | 'follow_parent' | 'tempt' | 'wander' | 'look' | 'idle';
 
 export interface Creature {
   id: number;
@@ -70,6 +70,19 @@ export interface Creature {
   fallFrom: number | null;
   /** Saved creatures never despawn by distance (passives, named, tamed). */
   persistent: boolean;
+  /** Ticks until a baby grows up (0 = adult). */
+  growth: number;
+  /** Ticks left looking for a mate, cooldown before it can breed again, and who fed it. */
+  love: number;
+  breedCooldown: number;
+  lovedBy: string;
+  /** Owner's player id once tamed ('' when wild). */
+  owner: string;
+  /** Player riding it ('' when nobody), with their latest steering. */
+  rider: string;
+  steer: { forward: number; strafe: number; jump: boolean; yaw: number };
+  /** Creature this one is fighting (companions defending their owner). */
+  targetCreature: number;
   sentX: number;
   sentY: number;
   sentZ: number;
@@ -78,7 +91,7 @@ export interface Creature {
 
 export interface Projectile {
   id: number;
-  kind: 'thorn' | 'arrow';
+  kind: 'thorn' | 'arrow' | 'bobber';
   x: number;
   y: number;
   z: number;
@@ -92,6 +105,9 @@ export interface Projectile {
   fromPlayer: string;
   /** Stuck in a block (stops moving, then fades). */
   stuck: boolean;
+  /** Bobbers: tick a fish will bite, and ticks left of the current bite. */
+  biteAt: number;
+  biting: number;
 }
 
 /** What creatures need to know about a player. */
@@ -130,9 +146,15 @@ export class CreatureSystem {
   private tickCount = 0;
   /** Removed since the last replication: ids and whether they died (for the death animation). */
   private readonly removed: { id: number; died: boolean }[] = [];
-  private readonly events: { id: number; event: 'hurt' | 'attack' }[] = [];
+  private readonly events: { id: number; event: 'hurt' | 'attack' | 'love' | 'grown' }[] = [];
   /** Players who may see each creature (known to their client). */
   private readonly known = new Map<string, Set<number>>();
+  /** The rider of a creature that died or vanished must be put down (server moves them). */
+  onDismount: ((playerId: string) => void) | null = null;
+  /** A message for one player (taming results and the like). */
+  onNotify: ((playerId: string, key: string, params: Record<string, string>) => void) | null = null;
+  /** A creature was bred by a player (experience). */
+  onBred: ((playerId: string) => void) | null = null;
   /** A creature hit a player in melee, or a projectile hit a player. The server applies it. */
   onHitPlayer: ((playerId: string, damage: number, by: string, kind: 'creature' | 'projectile', fromX: number, fromZ: number) => void) | null = null;
   readonly projectiles = new Map<number, Projectile>();
@@ -164,7 +186,7 @@ export class CreatureSystem {
     this.pathfinder.version++;
   }
 
-  spawn(type: string, x: number, y: number, z: number, opts: { persistent?: boolean; yaw?: number } = {}): Creature | null {
+  spawn(type: string, x: number, y: number, z: number, opts: { persistent?: boolean; yaw?: number; baby?: boolean } = {}): Creature | null {
     const def = this.registry.get(type);
     if (!def || this.all.size >= MAX_CREATURES) return null;
     const c: Creature = {
@@ -199,7 +221,15 @@ export class CreatureSystem {
       sightCheck: 0,
       canSee: false,
       fallFrom: null,
-      persistent: opts.persistent ?? def.category === 'passive',
+      persistent: opts.persistent ?? def.category !== 'hostile',
+      growth: opts.baby ? BABY_TICKS : 0,
+      love: 0,
+      breedCooldown: 0,
+      lovedBy: '',
+      owner: '',
+      rider: '',
+      steer: { forward: 0, strafe: 0, jump: false, yaw: 0 },
+      targetCreature: 0,
       sentX: x,
       sentY: y,
       sentZ: z,
@@ -215,7 +245,14 @@ export class CreatureSystem {
 
   /** The creature's collision box. */
   box(c: Creature): AABB {
-    return AABB.fromFeet(c.x, c.y, c.z, c.def.width, c.def.height);
+    const k = c.growth > 0 ? BABY_SCALE : 1;
+    return AABB.fromFeet(c.x, c.y, c.z, c.def.width * k, c.def.height * k);
+  }
+
+  /** Size of the creature now (babies are smaller). */
+  size(c: Creature): { width: number; height: number } {
+    const k = c.growth > 0 ? BABY_SCALE : 1;
+    return { width: c.def.width * k, height: c.def.height * k };
   }
 
   /* ------------------------------------------- damage ------------------------------------------- */
@@ -236,13 +273,31 @@ export class CreatureSystem {
       if (c.onGround) c.vy = 0.36;
       c.panicFrom = { x: by.fromX, z: by.fromZ };
     }
-    if (c.def.category === 'passive') c.panic = 100;
-    else if (by.playerId) c.targetPlayer = by.playerId;
+    if (c.def.category === 'passive' && !c.owner) c.panic = 100;
+    else if (c.def.category === 'hostile' && by.playerId) c.targetPlayer = by.playerId;
+    // A companion's owner hitting something: companions join in.
+    if (by.playerId && c.def.category === 'hostile') for (const f of this.all.values()) if (f.owner === by.playerId && f.def.tame?.companion) f.targetCreature = c.id;
     if (c.health <= 0) this.die(c, by.playerId);
     return amount;
   }
 
+  /** A creature hurt a player: that player's companions turn on it. */
+  ownerHurtBy(playerId: string, creatureType: string, x: number, z: number): void {
+    let best: Creature | null = null;
+    let bd = 9;
+    for (const c of this.all.values()) {
+      if (c.def.id !== creatureType) continue;
+      const d = Math.hypot(c.x - x, c.z - z);
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    if (best) for (const f of this.all.values()) if (f.owner === playerId && f.def.tame?.companion) f.targetCreature = best.id;
+  }
+
   private die(c: Creature, killer?: string): void {
+    if (c.rider) this.onDismount?.(c.rider);
     for (const s of this.content.loot.roll(c.def.loot, { random: this.random })) {
       this.items.spawn(s, c.x, c.y + c.def.height * 0.5, c.z, this.random.spread() * 0.1, 0.2, this.random.spread() * 0.1);
     }
@@ -261,8 +316,8 @@ export class CreatureSystem {
     const mid = this.world.getState(Math.floor(c.x), Math.floor(c.y + c.def.height * 0.5), Math.floor(c.z));
     c.inWater = blocks.fluid[feet] === 1 || blocks.fluid[mid] === 1;
     if (c.inWater) {
-      // Bob at the surface: pushed up while the middle of the body is under.
-      c.vy += blocks.fluid[mid] === 1 ? 0.03 : -0.01;
+      // Bob at the surface: pushed up while the middle of the body is under (rafts sit on top).
+      c.vy += blocks.fluid[mid] === 1 || c.def.category === 'vehicle' ? (c.def.category === 'vehicle' && blocks.fluid[mid] !== 1 ? 0.0 : 0.03) : -0.01;
       c.vy *= 0.8;
       c.vx *= 0.8;
       c.vz *= 0.8;
@@ -405,6 +460,17 @@ export class CreatureSystem {
         return c.panic > 0;
       case 'attack':
         return this.findTarget(c, players) !== null;
+      case 'defend':
+        return c.targetCreature !== 0 && this.all.has(c.targetCreature) && !!c.def.attack;
+      case 'follow_owner': {
+        if (!c.owner || !c.def.tame?.companion) return false;
+        const o = players.find((p) => p.id === c.owner);
+        return !!o && !o.dead && Math.hypot(o.x - c.x, o.z - c.z) > 6;
+      }
+      case 'breed':
+        return c.love > 0 && this.mateFor(c) !== null;
+      case 'follow_parent':
+        return c.growth > 0 && this.random.float() < 1 / 20 && this.parentFor(c) !== null;
       case 'tempt':
         return c.def.tempt.length > 0 && this.nearestPlayer(c, players, 8, (p) => c.def.tempt.includes(p.heldItem() ?? '')) !== null;
       case 'wander':
@@ -416,7 +482,7 @@ export class CreatureSystem {
     }
   }
 
-  private readonly priorities: GoalName[] = ['panic', 'attack', 'tempt', 'wander', 'look'];
+  private readonly priorities: GoalName[] = ['panic', 'attack', 'defend', 'follow_owner', 'breed', 'follow_parent', 'tempt', 'wander', 'look'];
 
   /** Line of sight from the creature's eyes to a player's eyes (blocks only). */
   private sees(c: Creature, p: CreaturePlayer): boolean {
@@ -511,6 +577,70 @@ export class CreatureSystem {
         }
         break;
       }
+      case 'defend': {
+        const t = this.all.get(c.targetCreature);
+        if (!t || !c.def.attack) {
+          c.targetCreature = 0;
+          return this.endGoal(c);
+        }
+        const d = Math.hypot(t.x - c.x, t.z - c.z);
+        const reach = (c.def.attack.reach ?? 1.5) + (c.def.width + t.def.width) / 2;
+        if (d > 20) {
+          c.targetCreature = 0;
+          return this.endGoal(c);
+        }
+        if (d > reach * 0.8 && (c.goalTicks % 10 === 0 || !c.path)) this.navigateTo(c, t.x, t.y, t.z, c.def.panicSpeed);
+        this.turnToward(c, t.x - c.x, t.z - c.z, 0.6);
+        if (d <= reach && c.attackCooldown <= 0) {
+          c.attackCooldown = c.def.attack.cooldown;
+          this.events.push({ id: c.id, event: 'attack' });
+          this.damage(t, c.def.attack.damage, { playerId: c.owner, fromX: c.x, fromZ: c.z, knockback: 0.3 });
+          if (!this.all.has(t.id)) c.targetCreature = 0;
+        }
+        break;
+      }
+      case 'follow_owner': {
+        const o = players.find((p) => p.id === c.owner);
+        if (!o || o.dead) return this.endGoal(c);
+        const d = Math.hypot(o.x - c.x, o.z - c.z);
+        if (d < 3) return this.endGoal(c);
+        if (d > 24) {
+          // Too far behind: catch up by appearing at the owner's feet.
+          c.x = o.x;
+          c.y = o.y;
+          c.z = o.z;
+          this.stop(c);
+        } else if (c.goalTicks % 10 === 0 || !c.path) this.navigateTo(c, o.x, o.y, o.z, c.def.panicSpeed);
+        break;
+      }
+      case 'breed': {
+        const mate = this.mateFor(c);
+        if (!mate || c.love <= 0) return this.endGoal(c);
+        const d = Math.hypot(mate.x - c.x, mate.z - c.z);
+        if (d > 1.5) {
+          if (c.goalTicks % 10 === 0 || !c.path) this.navigateTo(c, mate.x, mate.y, mate.z, c.def.speed);
+        } else if (c.id < mate.id) {
+          // One of the pair (the lower id) makes the baby, so it happens exactly once.
+          const baby = this.spawn(c.def.id, (c.x + mate.x) / 2, Math.max(c.y, mate.y), (c.z + mate.z) / 2, { baby: true, persistent: true });
+          for (const parent of [c, mate]) {
+            parent.love = 0;
+            parent.breedCooldown = BREED_COOLDOWN;
+          }
+          if (baby) {
+            this.events.push({ id: c.id, event: 'love' });
+            if (c.lovedBy) this.onBred?.(c.lovedBy);
+          }
+          this.endGoal(c);
+        }
+        break;
+      }
+      case 'follow_parent': {
+        const parent = this.parentFor(c);
+        if (!parent || c.goalTicks > 200) return this.endGoal(c);
+        if (Math.hypot(parent.x - c.x, parent.z - c.z) < 3) return this.endGoal(c);
+        if (c.goalTicks % 15 === 1) this.navigateTo(c, parent.x, parent.y, parent.z, c.def.speed * 1.1);
+        break;
+      }
       case 'tempt': {
         const p = this.nearestPlayer(c, players, 10, (q) => c.def.tempt.includes(q.heldItem() ?? ''));
         if (!p) return this.endGoal(c);
@@ -538,6 +668,112 @@ export class CreatureSystem {
       default:
         break;
     }
+  }
+
+  private mateFor(c: Creature): Creature | null {
+    let best: Creature | null = null;
+    let bd = 8;
+    for (const o of this.all.values()) {
+      if (o === c || o.def !== c.def || o.love <= 0 || o.growth > 0) continue;
+      const d = Math.hypot(o.x - c.x, o.z - c.z);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  private parentFor(c: Creature): Creature | null {
+    let best: Creature | null = null;
+    let bd = 12;
+    for (const o of this.all.values()) {
+      if (o === c || o.def !== c.def || o.growth > 0) continue;
+      const d = Math.hypot(o.x - c.x, o.z - c.z);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  /* ----------------------------------------- interaction ----------------------------------------- */
+
+  /**
+   * A player uses (right clicks) a creature with an item in hand. Returns whether one of the held
+   * items was used up and whether the player should now ride it.
+   */
+  interact(c: Creature, playerId: string, held: string | null, creative: boolean): { consume: boolean; mount: boolean } {
+    const none = { consume: false, mount: false };
+    if (!this.all.has(c.id)) return none;
+    const def = c.def;
+    if (def.category === 'vehicle') return c.rider ? none : { consume: false, mount: true };
+    const name = `@creature.${def.id.replace(':', '.')}`;
+    // Taming.
+    if (held && def.tame && !c.owner && def.tame.items.includes(held)) {
+      if (creative || this.random.float() < def.tame.chance) {
+        c.owner = playerId;
+        c.persistent = true;
+        c.panic = 0;
+        c.goal = 'idle';
+        this.events.push({ id: c.id, event: 'love' });
+        this.onNotify?.(playerId, 'creature.tamed', { creature: name });
+      } else this.onNotify?.(playerId, 'creature.tame_fail', { creature: name });
+      return { consume: !creative, mount: false };
+    }
+    // Feeding: babies grow faster; adults look for a mate.
+    if (held && def.breed && def.tempt.includes(held)) {
+      if (c.growth > 0) {
+        c.growth = Math.max(0, c.growth - BABY_TICKS / 10);
+        if (c.growth === 0) this.events.push({ id: c.id, event: 'grown' });
+        return { consume: !creative, mount: false };
+      }
+      if (c.love === 0 && c.breedCooldown === 0) {
+        c.love = LOVE_TICKS;
+        c.lovedBy = playerId;
+        this.events.push({ id: c.id, event: 'love' });
+        return { consume: !creative, mount: false };
+      }
+      return none;
+    }
+    // Owners can ride rideable companions.
+    if (def.ride && c.owner === playerId && !c.rider && c.growth === 0) return { consume: false, mount: true };
+    return none;
+  }
+
+  mount(c: Creature, playerId: string): void {
+    c.rider = playerId;
+    this.stop(c);
+    c.goal = 'idle';
+  }
+
+  dismount(c: Creature): void {
+    c.rider = '';
+    c.steer = { forward: 0, strafe: 0, jump: false, yaw: c.yaw };
+  }
+
+  /** A rider's steering: the creature moves where the rider looks. */
+  private rideTick(c: Creature): void {
+    const r = c.def.ride;
+    const st = c.steer;
+    c.yaw = st.yaw;
+    const sin = Math.sin(st.yaw);
+    const cos = Math.cos(st.yaw);
+    // Forward is along the look direction (sin yaw, -cos yaw); strafe right is (cos yaw, sin yaw).
+    let dx = sin * st.forward + cos * st.strafe;
+    let dz = -cos * st.forward + sin * st.strafe;
+    const len = Math.hypot(dx, dz);
+    if (len > 1) {
+      dx /= len;
+      dz /= len;
+    }
+    const onWaterOnly = r?.water === true;
+    const speed = !r ? 0 : onWaterOnly ? (c.inWater ? r.speed : r.speed * 0.15) : r.speed;
+    const k = c.onGround || c.inWater ? 0.4 : 0.05;
+    c.vx += (dx * speed - c.vx) * k;
+    c.vz += (dz * speed - c.vz) * k;
+    if (st.jump && c.onGround && !onWaterOnly) c.vy = JUMP * 1.1;
   }
 
   private startGoal(c: Creature, goal: GoalName, _players: readonly CreaturePlayer[]): void {
@@ -569,8 +805,19 @@ export class CreatureSystem {
       }
       c.lastX = c.x;
       c.lastZ = c.z;
-      this.think(c, players);
-      this.steer(c);
+      if (c.growth > 0 && --c.growth === 0) this.events.push({ id: c.id, event: 'grown' });
+      if (c.love > 0) c.love--;
+      if (c.breedCooldown > 0) c.breedCooldown--;
+      if (c.rider) {
+        if (!players.some((p) => p.id === c.rider && !p.dead)) this.dismount(c);
+        else this.rideTick(c);
+      } else if (c.def.category === 'vehicle') {
+        c.vx *= c.inWater ? 0.9 : 0.5;
+        c.vz *= c.inWater ? 0.9 : 0.5;
+      } else {
+        this.think(c, players);
+        this.steer(c);
+      }
       this.physics(c);
       // Hostiles far from every player are removed; passives stay.
       if (!c.persistent) {
@@ -597,7 +844,7 @@ export class CreatureSystem {
     for (const p of players) {
       if (p.dead || p.mode === 'spectate') continue;
       let near = 0;
-      for (const c of this.all.values()) if (c.def.category === 'passive' && Math.hypot(c.x - p.x, c.z - p.z) < 96) near++;
+      for (const c of this.all.values()) if (c.def.category === 'passive' && !c.owner && Math.hypot(c.x - p.x, c.z - p.z) < 96) near++;
       if (near >= PASSIVE_CAP) continue;
       const a = this.random.float() * Math.PI * 2;
       const d = 24 + this.random.float() * 32;
@@ -731,7 +978,7 @@ export class CreatureSystem {
   }
 
   private addProjectile(kind: Projectile['kind'], x: number, y: number, z: number, vx: number, vy: number, vz: number, damage: number, fromCreature: string, fromPlayer: string): Projectile {
-    const pr: Projectile = { id: this.nextProjectileId++, kind, x, y, z, vx, vy, vz, damage, age: 0, fromCreature, fromPlayer, stuck: false };
+    const pr: Projectile = { id: this.nextProjectileId++, kind, x, y, z, vx, vy, vz, damage, age: 0, fromCreature, fromPlayer, stuck: false, biteAt: 0, biting: 0 };
     this.projectiles.set(pr.id, pr);
     this.projectilesSpawned.push(pr.id);
     return pr;
@@ -740,6 +987,10 @@ export class CreatureSystem {
   private tickProjectiles(players: readonly CreaturePlayer[]): void {
     for (const pr of [...this.projectiles.values()]) {
       pr.age++;
+      if (pr.kind === 'bobber') {
+        this.tickBobber(pr, players);
+        continue;
+      }
       if (pr.stuck) {
         if (pr.age > 200) this.removeProjectile(pr.id);
         continue;
@@ -803,6 +1054,81 @@ export class CreatureSystem {
     }
   }
 
+  /* ------------------------------------------- fishing ------------------------------------------- */
+
+  /** The bobber a player has out, if any. */
+  bobberOf(playerId: string): Projectile | null {
+    for (const pr of this.projectiles.values()) if (pr.kind === 'bobber' && pr.fromPlayer === playerId) return pr;
+    return null;
+  }
+
+  cast(playerId: string, x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number): Projectile {
+    return this.addProjectile('bobber', x + dirX * 0.5, y + dirY * 0.5, z + dirZ * 0.5, dirX * 0.7, dirY * 0.7 + 0.15, dirZ * 0.7, 0, '', playerId);
+  }
+
+  /**
+   * Reels the line in. A bite in progress lands a catch from the fishing table, which flies to the
+   * player. Returns the wear to apply to the pole (0 when nothing was out).
+   */
+  reel(playerId: string, toX: number, toY: number, toZ: number): { wear: number; caught: boolean } {
+    const pr = this.bobberOf(playerId);
+    if (!pr) return { wear: 0, caught: false };
+    this.removeProjectile(pr.id);
+    if (pr.biting > 0) {
+      for (const stack of this.content.loot.roll('gameplay/fishing', { random: this.random })) {
+        const dx = toX - pr.x, dy = toY - pr.y, dz = toZ - pr.z;
+        this.items.spawn(stack, pr.x, pr.y + 0.3, pr.z, dx * 0.1, dy * 0.1 + Math.sqrt(Math.hypot(dx, dy, dz)) * 0.08, dz * 0.1, 0);
+      }
+      return { wear: 1, caught: true };
+    }
+    return { wear: pr.stuck ? 2 : 1, caught: false };
+  }
+
+  /** Bobber physics: flies, floats on water waiting for a bite, or snags on the ground. */
+  private tickBobber(pr: Projectile, players: readonly CreaturePlayer[]): void {
+    const owner = players.find((p) => p.id === pr.fromPlayer);
+    if (!owner || owner.dead || Math.hypot(owner.x - pr.x, owner.y - pr.y, owner.z - pr.z) > 32 || !this.content.items.get(owner.heldItem() ?? '')?.tags.has('fishing_pole') || pr.age > 6000) {
+      this.removeProjectile(pr.id);
+      return;
+    }
+    const blocks = this.content.blocks;
+    const cell = this.world.getState(Math.floor(pr.x), Math.floor(pr.y), Math.floor(pr.z));
+    const inWater = blocks.fluid[cell] === 1 && !blocks.hasTag(cell, 'hot');
+    if (inWater) {
+      // Float at the surface of this water column.
+      let top = Math.floor(pr.y);
+      while (blocks.fluid[this.world.getState(Math.floor(pr.x), top + 1, Math.floor(pr.z))] === 1 && top < Math.floor(pr.y) + 8) top++;
+      const surface = top + 0.85;
+      pr.vy = (surface - pr.y) * 0.2;
+      pr.vx *= 0.8;
+      pr.vz *= 0.8;
+      if (pr.biteAt === 0) pr.biteAt = this.tickCount + 120 + Math.floor(this.random.float() * 380);
+      if (pr.biting > 0) {
+        pr.biting--;
+        if (pr.biting === 0) pr.biteAt = this.tickCount + 120 + Math.floor(this.random.float() * 380);
+      } else if (this.tickCount >= pr.biteAt) pr.biting = BITE_TICKS;
+    } else if (!pr.stuck) {
+      const len = Math.hypot(pr.vx, pr.vy, pr.vz);
+      const hit = len > 1e-6 ? raycastBlocks(this.world, blocks, pr.x, pr.y, pr.z, pr.vx / len, pr.vy / len, pr.vz / len, len) : null;
+      if (hit) {
+        const k = Math.max(0, hit.distance - 0.05) / (len || 1);
+        pr.x += pr.vx * k;
+        pr.y += pr.vy * k;
+        pr.z += pr.vz * k;
+        pr.vx = pr.vy = pr.vz = 0;
+        pr.stuck = true;
+        return;
+      }
+      pr.vy -= PROJECTILE_GRAVITY * 0.8;
+    }
+    if (pr.stuck) return;
+    pr.x += pr.vx;
+    pr.y += pr.vy;
+    pr.z += pr.vz;
+    pr.vx *= 0.98;
+    pr.vz *= 0.98;
+  }
+
   removeProjectile(id: number): void {
     if (this.projectiles.delete(id)) this.projectilesRemoved.push(id);
   }
@@ -817,7 +1143,7 @@ export class CreatureSystem {
     const out: EntityRecord[] = [];
     for (const c of this.all.values()) {
       if (!this.inChunk(c, cx, cz) || !c.persistent) continue;
-      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age } });
+      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown } });
     }
     return out;
   }
@@ -846,6 +1172,9 @@ export class CreatureSystem {
       }
       if (typeof r.data.health === 'number' && r.data.health > 0) c.health = Math.min(c.def.health, r.data.health);
       if (typeof r.data.age === 'number' && r.data.age >= 0) c.age = r.data.age;
+      if (typeof r.data.growth === 'number' && r.data.growth > 0) c.growth = Math.min(BABY_TICKS, Math.floor(r.data.growth));
+      if (typeof r.data.owner === 'string' && /^[a-z0-9_-]{1,24}$/.test(r.data.owner)) c.owner = r.data.owner;
+      if (typeof r.data.breedCooldown === 'number' && r.data.breedCooldown > 0) c.breedCooldown = Math.min(BREED_COOLDOWN, Math.floor(r.data.breedCooldown));
       restored++;
     }
     return { restored, skipped };
@@ -871,7 +1200,7 @@ export class CreatureSystem {
         }
         if (!known.has(c.id)) {
           known.add(c.id);
-          p.send({ t: 'creatureSpawn', id: c.id, kind: c.def.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, health: c.health });
+          p.send({ t: 'creatureSpawn', id: c.id, kind: c.def.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, health: c.health, baby: c.growth > 0, tamed: c.owner !== '' });
         } else if (Math.abs(c.x - c.sentX) > 0.003 || Math.abs(c.y - c.sentY) > 0.003 || Math.abs(c.z - c.sentZ) > 0.003 || Math.abs(c.yaw - c.sentYaw) > 0.01) {
           moves.push(c.id, c.x, c.y, c.z, c.yaw);
         }
@@ -882,9 +1211,9 @@ export class CreatureSystem {
       const kinds: string[] = [];
       for (const pr of this.projectiles.values()) {
         if (!p.sent.has(chunkKey(blockToChunk(Math.floor(pr.x)), blockToChunk(Math.floor(pr.z))))) continue;
-        if (pr.stuck && !this.projectilesSpawned.includes(pr.id) && pr.age > 1) continue;
+        if (pr.stuck && pr.kind !== 'bobber' && !this.projectilesSpawned.includes(pr.id) && pr.age > 1) continue;
         shots.push(pr.id, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz);
-        kinds.push(pr.kind);
+        kinds.push(pr.kind === 'bobber' && pr.biting > 0 ? 'bobber_bite' : pr.kind);
       }
       if (shots.length > 0) p.send({ t: 'projectiles', data: Float64Array.from(shots), kinds });
       if (this.projectilesRemoved.length > 0) p.send({ t: 'projectileRemove', ids: [...this.projectilesRemoved] });
@@ -918,6 +1247,14 @@ export class CreatureSystem {
 export const PASSIVE_CAP = 12;
 /** Hostile creatures allowed within 128 blocks of each player. */
 export const HOSTILE_CAP = 16;
+/** Ticks for a baby to grow up (ten minutes), and how much smaller it is. */
+export const BABY_TICKS = 12000;
+/** How long a fish keeps the bait (the window to reel in). */
+export const BITE_TICKS = 30;
+export const BABY_SCALE = 0.55;
+/** Ticks a fed animal looks for a mate, and before it can breed again. */
+export const LOVE_TICKS = 600;
+export const BREED_COOLDOWN = 6000;
 export const PROJECTILE_GRAVITY = 0.05;
 
 /** Distance along a projectile's travel this tick to a body's box, or Infinity. */

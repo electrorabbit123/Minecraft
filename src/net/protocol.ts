@@ -14,7 +14,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -111,6 +111,22 @@ export interface AttackMsg {
   t: 'attack';
   id: number;
 }
+/** Use (right click) a creature: feed, tame, mount. */
+export interface InteractMsg {
+  t: 'interact';
+  id: number;
+}
+/** Steering input while riding. */
+export interface SteerMsg {
+  t: 'steer';
+  forward: number;
+  strafe: number;
+  jump: boolean;
+  yaw: number;
+}
+export interface DismountMsg {
+  t: 'dismount';
+}
 /** Get out of bed. */
 export interface LeaveBedMsg {
   t: 'leaveBed';
@@ -170,6 +186,9 @@ export type ClientMessage =
   | RespawnMsg
   | LeaveBedMsg
   | AttackMsg
+  | InteractMsg
+  | SteerMsg
+  | DismountMsg
   | RequestStatsMsg
   | FillRecipeMsg
   | OpenInventoryMsg
@@ -320,6 +339,8 @@ export interface CreatureSpawnMsg {
   z: number;
   yaw: number;
   health: number;
+  baby: boolean;
+  tamed: boolean;
 }
 /** Batched creature positions: flat [id, x, y, z, yaw] records. */
 export interface CreatureMoveMsg {
@@ -335,7 +356,7 @@ export interface CreatureRemoveMsg {
 export interface CreatureEventMsg {
   t: 'creatureEvent';
   id: number;
-  event: 'hurt' | 'attack';
+  event: 'hurt' | 'attack' | 'love' | 'grown';
 }
 /** Projectiles in view this tick: flat [id, x, y, z, vx, vy, vz] records, with their kinds. */
 export interface ProjectilesMsg {
@@ -346,6 +367,13 @@ export interface ProjectilesMsg {
 export interface ProjectileRemoveMsg {
   t: 'projectileRemove';
   ids: number[];
+}
+/** The player started riding a creature (id) or got off (null). */
+export interface RidingMsg {
+  t: 'riding';
+  id: number | null;
+  /** Height of the seat above the creature's feet. */
+  seat: number;
 }
 /** Push the player (melee hits, explosions later); added to the client's velocity. */
 export interface KnockbackMsg {
@@ -443,6 +471,7 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | RidingMsg
   | ProjectilesMsg
   | ProjectileRemoveMsg
   | KnockbackMsg
@@ -551,6 +580,14 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'attack':
       if (!isInt(raw.id, 1, 2 ** 31)) return null;
       return { t: 'attack', id: raw.id };
+    case 'interact':
+      if (!isInt(raw.id, 1, 2 ** 31)) return null;
+      return { t: 'interact', id: raw.id };
+    case 'steer':
+      if (!isNum(raw.forward, -1, 1) || !isNum(raw.strafe, -1, 1) || typeof raw.jump !== 'boolean' || !isNum(raw.yaw, -1e6, 1e6)) return null;
+      return { t: 'steer', forward: raw.forward, strafe: raw.strafe, jump: raw.jump, yaw: raw.yaw };
+    case 'dismount':
+      return { t: 'dismount' };
     case 'requestStats':
       return { t: 'requestStats' };
     case 'closeWindow':

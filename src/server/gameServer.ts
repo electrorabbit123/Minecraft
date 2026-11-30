@@ -138,6 +138,8 @@ export class ServerPlayer implements ItemPlayer {
   spawnPoint: { x: number; y: number; z: number } | null = null;
   sleeping: { x: number; y: number; z: number; since: number } | null = null;
   dead = false;
+  /** Creature being ridden (0 when on foot). */
+  riding = 0;
   /** Tick the bow started being drawn, or -1. */
   drawingSince = -1;
   /** Tick of the last melee swing (attack recovery). */
@@ -228,9 +230,21 @@ export class GameServer {
     this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
     this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
     this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
+    this.creatures.onNotify = (playerId, key, params) => this.players.find((q) => q.id === playerId)?.endpoint.send({ t: 'notice', level: 'info', key, params });
+    this.creatures.onBred = (playerId) => {
+      const p = this.players.find((q) => q.id === playerId);
+      if (!p) return;
+      p.items.xp += 1 + Math.floor(this.random.float() * 4);
+      p.stats.add('animals_bred');
+    };
+    this.creatures.onDismount = (playerId) => {
+      const p = this.players.find((q) => q.id === playerId);
+      if (p) this.dismount(p);
+    };
     this.creatures.onHitPlayer = (playerId, damage, by, kind, fromX, fromZ) => {
       const p = this.players.find((q) => q.id === playerId);
       if (!p || p.phase !== 'playing') return;
+      this.creatures.ownerHurtBy(p.id, by, fromX, fromZ);
       const dealt = this.survival.damage(p, damage, kind, by);
       if (dealt <= 0 || p.dead) return;
       // Knock the player away from the hit.
@@ -419,6 +433,11 @@ export class GameServer {
   }
 
   private disconnect(player: ServerPlayer): void {
+    if (player.riding) {
+      const c = this.creatures.all.get(player.riding);
+      if (c) this.creatures.dismount(c);
+      player.riding = 0;
+    }
     this.creatures.forgetPlayer(player.id);
     if (player.phase === 'closed') return;
     const wasPlaying = player.phase === 'playing' || player.phase === 'spawning';
@@ -469,6 +488,12 @@ export class GameServer {
     }
     // The dead can only come back, talk to the server about the session, or use commands.
     if (player.dead && !['respawn', 'ping', 'viewDistance', 'command', 'closeWindow'].includes(msg.t)) return;
+    // Riding: the mount carries the player; only the look direction comes from their moves.
+    if (player.riding && msg.t === 'move') {
+      player.yaw = msg.yaw;
+      player.pitch = msg.pitch;
+      return;
+    }
     // In bed the player stays put until they get up.
     if (player.sleeping && ['move', 'break', 'place', 'dig', 'use', 'useItem', 'dropHeld', 'openInventory'].includes(msg.t)) return;
     switch (msg.t) {
@@ -480,6 +505,17 @@ export class GameServer {
         break;
       case 'attack':
         if (player.phase === 'playing') this.handleAttack(player, msg.id);
+        break;
+      case 'interact':
+        if (player.phase === 'playing') this.handleInteract(player, msg.id);
+        break;
+      case 'steer': {
+        const c = player.riding ? this.creatures.all.get(player.riding) : undefined;
+        if (c && c.rider === player.id) c.steer = { forward: msg.forward, strafe: msg.strafe, jump: msg.jump, yaw: msg.yaw };
+        break;
+      }
+      case 'dismount':
+        this.dismount(player);
         break;
       case 'leaveBed':
         if (player.sleeping) this.wake(player, false);
@@ -527,7 +563,7 @@ export class GameServer {
         if (msg.state === 'stop') {
           this.survival.stopEating(player);
           this.releaseBow(player);
-        } else if (!this.itemSystem.useHeld(player) && !this.startBow(player)) this.survival.startEating(player);
+        } else if (!this.itemSystem.useHeld(player) && !this.startBow(player) && !this.useFishingPole(player) && !this.placeRaft(player)) this.survival.startEating(player);
         break;
       case 'openInventory':
         if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
@@ -931,6 +967,104 @@ export class GameServer {
     }
   }
 
+  /** Right click on a creature: feeding, taming, breeding and mounting. */
+  private handleInteract(player: ServerPlayer, id: number): void {
+    if (player.mode === 'spectate' || player.riding) return;
+    const c = this.creatures.all.get(id);
+    if (!c) return;
+    if (Math.hypot(c.x - player.x, c.y - player.y, c.z - player.z) > 6) {
+      this.audit(player, 'reach', `interact creature ${id}`);
+      return;
+    }
+    const held = player.items.held();
+    const r = this.creatures.interact(c, player.id, held?.item ?? null, player.mode === 'build');
+    if (r.consume && held) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (r.mount) {
+      this.itemSystem.closeAll(player);
+      this.survival.stopEating(player);
+      this.creatures.mount(c, player.id);
+      player.riding = c.id;
+      player.flying = false;
+      player.endpoint.send({ t: 'riding', id: c.id, seat: c.def.ride?.seat ?? 0.5 });
+      player.endpoint.send({ t: 'notice', level: 'info', key: 'creature.dismount_hint' });
+    }
+  }
+
+  /** Gets a player off whatever they ride, standing beside it. */
+  private dismount(player: ServerPlayer): void {
+    if (!player.riding) return;
+    const c = this.creatures.all.get(player.riding);
+    player.riding = 0;
+    if (c) this.creatures.dismount(c);
+    const pos = this.findSafePosition(player.x + 1, player.y, player.z);
+    if (pos) {
+      player.x = pos.x;
+      player.y = pos.y;
+      player.z = pos.z;
+    }
+    player.lastMoveTick = this.tickCount;
+    player.dirty = true;
+    this.survival.resetFall(player);
+    this.correct(player, 'teleport');
+    player.endpoint.send({ t: 'riding', id: null, seat: 0 });
+  }
+
+  /** Keeps riders in their seats. */
+  private tickRiders(): void {
+    for (const p of this.players) {
+      if (!p.riding) continue;
+      const c = this.creatures.all.get(p.riding);
+      if (!c || c.rider !== p.id || p.dead) {
+        this.dismount(p);
+        continue;
+      }
+      p.x = c.x;
+      p.y = c.y + (c.def.ride?.seat ?? 0.5);
+      p.z = c.z;
+      p.lastMoveTick = this.tickCount;
+      p.dirty = true;
+      this.survival.resetFall(p);
+    }
+  }
+
+  /** A held fishing pole casts a line, or reels in the one that is out. */
+  private useFishingPole(player: ServerPlayer): boolean {
+    const held = player.items.held();
+    if (!held || !this.content.items.get(held.item)?.tags.has('fishing_pole')) return false;
+    if (this.creatures.bobberOf(player.id)) {
+      const r = this.creatures.reel(player.id, player.x, player.y + 1, player.z);
+      if (r.caught) {
+        player.items.xp += 1 + Math.floor(this.random.float() * 3);
+        player.stats.add('fish_caught');
+      }
+      if (player.mode !== 'build' && r.wear > 0) this.itemSystem.setHeld(player, applyWear(this.content.items, held, r.wear));
+    } else {
+      const look = lookVector(player.yaw, player.pitch);
+      this.creatures.cast(player.id, player.x, player.y + this.content.physics.player.eyeHeight, player.z, look.x, look.y, look.z);
+    }
+    return true;
+  }
+
+  /** A held raft is put down on the water (or ground) the player looks at, within reach. */
+  private placeRaft(player: ServerPlayer): boolean {
+    const held = player.items.held();
+    if (!held || !this.content.items.get(held.item)?.tags.has('vehicle')) return false;
+    const look = lookVector(player.yaw, player.pitch);
+    const blocks = this.content.blocks;
+    const eye = { x: player.x, y: player.y + this.content.physics.player.eyeHeight, z: player.z };
+    for (let d = 0.5; d <= 5; d += 0.2) {
+      const x = eye.x + look.x * d, y = eye.y + look.y * d, z = eye.z + look.z * d;
+      const s = this.world.getState(Math.floor(x), Math.floor(y), Math.floor(z));
+      const water = blocks.fluid[s] === 1 && !blocks.hasTag(s, 'hot');
+      if (!water && blocks.solid[s] !== 1) continue;
+      const top = water ? Math.floor(y) + 0.6 : Math.floor(y) + 1;
+      const c = this.creatures.spawn('lw:raft', x, top, z, { persistent: true, yaw: player.yaw });
+      if (c && player.mode !== 'build') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+      return true;
+    }
+    return true;
+  }
+
   /** Starts drawing a held bow if the player has arrows (or is in creative). */
   private startBow(player: ServerPlayer): boolean {
     const held = player.items.held();
@@ -1234,6 +1368,7 @@ export class GameServer {
     this.creatures.hostileSpawning = this.meta.difficulty !== 'peaceful';
     this.creatures.damageScale = DIFFICULTY_DAMAGE[this.meta.difficulty];
     this.creatures.tick(playing, this.isDaylight());
+    this.tickRiders();
     this.creatures.replicate(playing);
     this.survival.tick(playing);
     this.tickSleep();
