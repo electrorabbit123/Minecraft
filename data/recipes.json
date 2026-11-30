@@ -1324,5 +1324,42 @@
   "time": 100,
   "xp": 0.35,
   "category": "smelting"
+ },
+ {
+  "id": "lw:shortbow",
+  "type": "shaped",
+  "pattern": [
+   " SL",
+   "S L",
+   " SL"
+  ],
+  "key": {
+   "S": "lw:stick",
+   "L": "lw:silk"
+  },
+  "result": {
+   "item": "lw:shortbow",
+   "count": 1
+  },
+  "category": "tools"
+ },
+ {
+  "id": "lw:thorn_arrow",
+  "type": "shaped",
+  "pattern": [
+   "T",
+   "S",
+   "F"
+  ],
+  "key": {
+   "T": "lw:thorn",
+   "S": "lw:stick",
+   "F": "lw:feather"
+  },
+  "result": {
+   "item": "lw:thorn_arrow",
+   "count": 4
+  },
+  "category": "tools"
  }
 ]

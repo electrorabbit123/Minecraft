@@ -1770,5 +1770,180 @@
   ],
   "seed": 424,
   "feature": "bird"
+ },
+ "gloomwalker_skin": {
+  "gen": "mottle",
+  "colors": [
+   "#2c3a34",
+   "#34463e",
+   "#3e5248",
+   "#4a5e52"
+  ],
+  "seed": 430,
+  "scale": 2
+ },
+ "gloomwalker_arm": {
+  "gen": "mottle",
+  "colors": [
+   "#28342e",
+   "#303e36",
+   "#3a4a40"
+  ],
+  "seed": 431,
+  "scale": 2
+ },
+ "gloomwalker_leg": {
+  "gen": "mottle",
+  "colors": [
+   "#1e2420",
+   "#262e28",
+   "#2e3830"
+  ],
+  "seed": 432,
+  "scale": 2
+ },
+ "gloomwalker_face": {
+  "gen": "creature_face",
+  "base": "gloomwalker_skin",
+  "colors": [
+   "#d8ff60",
+   "#a8e830",
+   "#1a1e1a"
+  ],
+  "seed": 433,
+  "feature": "glare"
+ },
+ "thornslinger_bark": {
+  "gen": "bark",
+  "colors": [
+   "#2e2416",
+   "#3e3020",
+   "#4e3c28",
+   "#5c482e"
+  ],
+  "seed": 440
+ },
+ "thornslinger_face": {
+  "gen": "creature_face",
+  "base": "thornslinger_bark",
+  "colors": [
+   "#ff8a20",
+   "#ffd060",
+   "#1a120a"
+  ],
+  "seed": 441,
+  "feature": "glare"
+ },
+ "thornslinger_thorn": {
+  "gen": "mottle",
+  "colors": [
+   "#6a8a2a",
+   "#7a9a32",
+   "#8aae3a"
+  ],
+  "seed": 442,
+  "scale": 1
+ },
+ "skitter_shell": {
+  "gen": "mottle",
+  "colors": [
+   "#1a1418",
+   "#241c22",
+   "#2e242c",
+   "#3a2e38"
+  ],
+  "seed": 450,
+  "scale": 2
+ },
+ "skitter_leg": {
+  "gen": "mottle",
+  "colors": [
+   "#141014",
+   "#1c161c",
+   "#241c24"
+  ],
+  "seed": 451,
+  "scale": 1
+ },
+ "skitter_face": {
+  "gen": "creature_face",
+  "base": "skitter_shell",
+  "colors": [
+   "#ff3030",
+   "#ff8080",
+   "#100808"
+  ],
+  "seed": 452,
+  "feature": "many_eyes"
+ },
+ "projectile_thorn": {
+  "gen": "mottle",
+  "colors": [
+   "#5a7a22",
+   "#6a8a2a",
+   "#7c9c34"
+  ],
+  "seed": 460,
+  "scale": 1
+ },
+ "projectile_arrow": {
+  "gen": "mottle",
+  "colors": [
+   "#7a5a34",
+   "#8a6a3e",
+   "#a07a48"
+  ],
+  "seed": 461,
+  "scale": 1
+ },
+ "item_thorn": {
+  "gen": "shard",
+  "colors": [
+   "#4a6a1a",
+   "#5a7a22",
+   "#6a8a2a",
+   "#8aae3a"
+  ],
+  "seed": 462
+ },
+ "item_silk": {
+  "gen": "feather",
+  "colors": [
+   "#c8c8d0",
+   "#e8e8f0",
+   "#ffffff",
+   "#a0a0b0"
+  ],
+  "seed": 463
+ },
+ "item_gloom_flesh": {
+  "gen": "meat",
+  "colors": [
+   "#2e4a2a",
+   "#4a6a3a",
+   "#6a8a52",
+   "#9ab070"
+  ],
+  "seed": 464
+ },
+ "item_shortbow": {
+  "gen": "bow",
+  "colors": [
+   "#4a3018",
+   "#7a5228",
+   "#a0743a",
+   "#e8e8f0"
+  ],
+  "seed": 465
+ },
+ "item_thorn_arrow": {
+  "gen": "arrow",
+  "colors": [
+   "#7a5a34",
+   "#a07a48",
+   "#5a7a22",
+   "#e8e0d0"
+  ],
+  "seed": 466
  }
 }

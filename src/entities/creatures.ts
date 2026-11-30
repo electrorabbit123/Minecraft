@@ -23,6 +23,8 @@ export interface ModelPart {
   /** Texture for every face, and an optional one for the front (-Z) face. */
   readonly tex: string;
   readonly front?: string;
+  /** Resting tilt in degrees before animation: [pitch about X, roll about Z]. */
+  readonly rest?: readonly [number, number];
 }
 
 export interface SpawnRule {

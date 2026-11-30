@@ -7,20 +7,194 @@
   "height": 1.35,
   "speed": 0.11,
   "panicSpeed": 0.2,
-  "tempt": ["lw:grass_tuft", "lw:fern"],
+  "tempt": [
+   "lw:grass_tuft",
+   "lw:fern"
+  ],
   "loot": "creatures/mossback",
-  "xp": [1, 3],
-  "spawn": { "biomes": ["temperate", "cold", "wet"], "on": ["lw:grass_block", "lw:moss_block"], "weight": 8, "group": [2, 4] },
+  "xp": [
+   1,
+   3
+  ],
+  "spawn": {
+   "biomes": [
+    "temperate",
+    "cold",
+    "wet"
+   ],
+   "on": [
+    "lw:grass_block",
+    "lw:moss_block"
+   ],
+   "weight": 8,
+   "group": [
+    2,
+    4
+   ]
+  },
   "model": [
-   { "role": "body", "from": [-7, 10, -10], "to": [7, 20, 10], "tex": "mossback_hide" },
-   { "role": "body", "from": [-6, 20, -8], "to": [6, 22, 8], "tex": "mossback_moss" },
-   { "role": "head", "pivot": [0, 17, -10], "from": [-4, 13, -17], "to": [4, 21, -9], "tex": "mossback_hide", "front": "mossback_face" },
-   { "role": "head", "pivot": [0, 17, -10], "from": [-6, 19, -14], "to": [-4, 22, -12], "tex": "mossback_horn" },
-   { "role": "head", "pivot": [0, 17, -10], "from": [4, 19, -14], "to": [6, 22, -12], "tex": "mossback_horn" },
-   { "role": "leg_fl", "pivot": [-4, 10, -7], "from": [-7, 0, -9], "to": [-3, 10, -5], "tex": "mossback_leg" },
-   { "role": "leg_fr", "pivot": [4, 10, -7], "from": [3, 0, -9], "to": [7, 10, -5], "tex": "mossback_leg" },
-   { "role": "leg_bl", "pivot": [-4, 10, 7], "from": [-7, 0, 5], "to": [-3, 10, 9], "tex": "mossback_leg" },
-   { "role": "leg_br", "pivot": [4, 10, 7], "from": [3, 0, 5], "to": [7, 10, 9], "tex": "mossback_leg" }
+   {
+    "role": "body",
+    "from": [
+     -7,
+     10,
+     -10
+    ],
+    "to": [
+     7,
+     20,
+     10
+    ],
+    "tex": "mossback_hide"
+   },
+   {
+    "role": "body",
+    "from": [
+     -6,
+     20,
+     -8
+    ],
+    "to": [
+     6,
+     22,
+     8
+    ],
+    "tex": "mossback_moss"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     17,
+     -10
+    ],
+    "from": [
+     -4,
+     13,
+     -17
+    ],
+    "to": [
+     4,
+     21,
+     -9
+    ],
+    "tex": "mossback_hide",
+    "front": "mossback_face"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     17,
+     -10
+    ],
+    "from": [
+     -6,
+     19,
+     -14
+    ],
+    "to": [
+     -4,
+     22,
+     -12
+    ],
+    "tex": "mossback_horn"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     17,
+     -10
+    ],
+    "from": [
+     4,
+     19,
+     -14
+    ],
+    "to": [
+     6,
+     22,
+     -12
+    ],
+    "tex": "mossback_horn"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -4,
+     10,
+     -7
+    ],
+    "from": [
+     -7,
+     0,
+     -9
+    ],
+    "to": [
+     -3,
+     10,
+     -5
+    ],
+    "tex": "mossback_leg"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     4,
+     10,
+     -7
+    ],
+    "from": [
+     3,
+     0,
+     -9
+    ],
+    "to": [
+     7,
+     10,
+     -5
+    ],
+    "tex": "mossback_leg"
+   },
+   {
+    "role": "leg_bl",
+    "pivot": [
+     -4,
+     10,
+     7
+    ],
+    "from": [
+     -7,
+     0,
+     5
+    ],
+    "to": [
+     -3,
+     10,
+     9
+    ],
+    "tex": "mossback_leg"
+   },
+   {
+    "role": "leg_br",
+    "pivot": [
+     4,
+     10,
+     7
+    ],
+    "from": [
+     3,
+     0,
+     5
+    ],
+    "to": [
+     7,
+     10,
+     9
+    ],
+    "tex": "mossback_leg"
+   }
   ]
  },
  {
@@ -31,19 +205,176 @@
   "height": 0.95,
   "speed": 0.12,
   "panicSpeed": 0.22,
-  "tempt": ["lw:apple", "lw:dusk_cap"],
+  "tempt": [
+   "lw:apple",
+   "lw:dusk_cap"
+  ],
   "loot": "creatures/bristlehog",
-  "xp": [1, 3],
-  "spawn": { "biomes": ["temperate", "warm", "wet"], "on": ["lw:grass_block", "lw:moss_block", "lw:dirt"], "weight": 7, "group": [2, 3] },
+  "xp": [
+   1,
+   3
+  ],
+  "spawn": {
+   "biomes": [
+    "temperate",
+    "warm",
+    "wet"
+   ],
+   "on": [
+    "lw:grass_block",
+    "lw:moss_block",
+    "lw:dirt"
+   ],
+   "weight": 7,
+   "group": [
+    2,
+    3
+   ]
+  },
   "model": [
-   { "role": "body", "from": [-5, 6, -8], "to": [5, 14, 8], "tex": "bristlehog_hide" },
-   { "role": "body", "from": [-1, 14, -7], "to": [1, 16, 6], "tex": "bristlehog_bristle" },
-   { "role": "head", "pivot": [0, 11, -8], "from": [-4, 7, -14], "to": [4, 14, -8], "tex": "bristlehog_hide", "front": "bristlehog_face" },
-   { "role": "head", "pivot": [0, 11, -8], "from": [-2, 7, -16], "to": [2, 10, -14], "tex": "bristlehog_snout" },
-   { "role": "leg_fl", "pivot": [-3, 6, -5], "from": [-5, 0, -7], "to": [-2, 6, -4], "tex": "bristlehog_leg" },
-   { "role": "leg_fr", "pivot": [3, 6, -5], "from": [2, 0, -7], "to": [5, 6, -4], "tex": "bristlehog_leg" },
-   { "role": "leg_bl", "pivot": [-3, 6, 5], "from": [-5, 0, 4], "to": [-2, 6, 7], "tex": "bristlehog_leg" },
-   { "role": "leg_br", "pivot": [3, 6, 5], "from": [2, 0, 4], "to": [5, 6, 7], "tex": "bristlehog_leg" }
+   {
+    "role": "body",
+    "from": [
+     -5,
+     6,
+     -8
+    ],
+    "to": [
+     5,
+     14,
+     8
+    ],
+    "tex": "bristlehog_hide"
+   },
+   {
+    "role": "body",
+    "from": [
+     -1,
+     14,
+     -7
+    ],
+    "to": [
+     1,
+     16,
+     6
+    ],
+    "tex": "bristlehog_bristle"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     11,
+     -8
+    ],
+    "from": [
+     -4,
+     7,
+     -14
+    ],
+    "to": [
+     4,
+     14,
+     -8
+    ],
+    "tex": "bristlehog_hide",
+    "front": "bristlehog_face"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     11,
+     -8
+    ],
+    "from": [
+     -2,
+     7,
+     -16
+    ],
+    "to": [
+     2,
+     10,
+     -14
+    ],
+    "tex": "bristlehog_snout"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -3,
+     6,
+     -5
+    ],
+    "from": [
+     -5,
+     0,
+     -7
+    ],
+    "to": [
+     -2,
+     6,
+     -4
+    ],
+    "tex": "bristlehog_leg"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     3,
+     6,
+     -5
+    ],
+    "from": [
+     2,
+     0,
+     -7
+    ],
+    "to": [
+     5,
+     6,
+     -4
+    ],
+    "tex": "bristlehog_leg"
+   },
+   {
+    "role": "leg_bl",
+    "pivot": [
+     -3,
+     6,
+     5
+    ],
+    "from": [
+     -5,
+     0,
+     4
+    ],
+    "to": [
+     -2,
+     6,
+     7
+    ],
+    "tex": "bristlehog_leg"
+   },
+   {
+    "role": "leg_br",
+    "pivot": [
+     3,
+     6,
+     5
+    ],
+    "from": [
+     2,
+     0,
+     4
+    ],
+    "to": [
+     5,
+     6,
+     7
+    ],
+    "tex": "bristlehog_leg"
+   }
   ]
  },
  {
@@ -55,19 +386,738 @@
   "speed": 0.1,
   "panicSpeed": 0.2,
   "flutter": true,
-  "tempt": ["lw:grass_tuft"],
+  "tempt": [
+   "lw:grass_tuft"
+  ],
   "loot": "creatures/dunfowl",
-  "xp": [1, 2],
-  "spawn": { "biomes": ["temperate", "warm", "dry", "shore"], "on": ["lw:grass_block", "lw:sand", "lw:dirt"], "weight": 6, "group": [2, 4] },
+  "xp": [
+   1,
+   2
+  ],
+  "spawn": {
+   "biomes": [
+    "temperate",
+    "warm",
+    "dry",
+    "shore"
+   ],
+   "on": [
+    "lw:grass_block",
+    "lw:sand",
+    "lw:dirt"
+   ],
+   "weight": 6,
+   "group": [
+    2,
+    4
+   ]
+  },
   "model": [
-   { "role": "body", "from": [-3, 4, -4], "to": [3, 10, 4], "tex": "dunfowl_feathers" },
-   { "role": "head", "pivot": [0, 9, -3], "from": [-2, 9, -6], "to": [2, 14, -2], "tex": "dunfowl_feathers", "front": "dunfowl_face" },
-   { "role": "head", "pivot": [0, 9, -3], "from": [-1, 10, -8], "to": [1, 12, -6], "tex": "dunfowl_beak" },
-   { "role": "head", "pivot": [0, 9, -3], "from": [-1, 14, -5], "to": [1, 16, -3], "tex": "dunfowl_crest" },
-   { "role": "wing_l", "pivot": [-3, 9, 0], "from": [-4, 5, -3], "to": [-3, 9, 3], "tex": "dunfowl_wing" },
-   { "role": "wing_r", "pivot": [3, 9, 0], "from": [3, 5, -3], "to": [4, 9, 3], "tex": "dunfowl_wing" },
-   { "role": "leg_fl", "pivot": [-1.5, 4, 0], "from": [-2, 0, -0.5], "to": [-1, 4, 0.5], "tex": "dunfowl_beak" },
-   { "role": "leg_fr", "pivot": [1.5, 4, 0], "from": [1, 0, -0.5], "to": [2, 4, 0.5], "tex": "dunfowl_beak" }
+   {
+    "role": "body",
+    "from": [
+     -3,
+     4,
+     -4
+    ],
+    "to": [
+     3,
+     10,
+     4
+    ],
+    "tex": "dunfowl_feathers"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     9,
+     -3
+    ],
+    "from": [
+     -2,
+     9,
+     -6
+    ],
+    "to": [
+     2,
+     14,
+     -2
+    ],
+    "tex": "dunfowl_feathers",
+    "front": "dunfowl_face"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     9,
+     -3
+    ],
+    "from": [
+     -1,
+     10,
+     -8
+    ],
+    "to": [
+     1,
+     12,
+     -6
+    ],
+    "tex": "dunfowl_beak"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     9,
+     -3
+    ],
+    "from": [
+     -1,
+     14,
+     -5
+    ],
+    "to": [
+     1,
+     16,
+     -3
+    ],
+    "tex": "dunfowl_crest"
+   },
+   {
+    "role": "wing_l",
+    "pivot": [
+     -3,
+     9,
+     0
+    ],
+    "from": [
+     -4,
+     5,
+     -3
+    ],
+    "to": [
+     -3,
+     9,
+     3
+    ],
+    "tex": "dunfowl_wing"
+   },
+   {
+    "role": "wing_r",
+    "pivot": [
+     3,
+     9,
+     0
+    ],
+    "from": [
+     3,
+     5,
+     -3
+    ],
+    "to": [
+     4,
+     9,
+     3
+    ],
+    "tex": "dunfowl_wing"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -1.5,
+     4,
+     0
+    ],
+    "from": [
+     -2,
+     0,
+     -0.5
+    ],
+    "to": [
+     -1,
+     4,
+     0.5
+    ],
+    "tex": "dunfowl_beak"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     1.5,
+     4,
+     0
+    ],
+    "from": [
+     1,
+     0,
+     -0.5
+    ],
+    "to": [
+     2,
+     4,
+     0.5
+    ],
+    "tex": "dunfowl_beak"
+   }
+  ]
+ },
+ {
+  "id": "lw:gloomwalker",
+  "category": "hostile",
+  "health": 20,
+  "width": 0.6,
+  "height": 1.95,
+  "speed": 0.12,
+  "loot": "creatures/gloomwalker",
+  "xp": [
+   4,
+   6
+  ],
+  "attack": {
+   "damage": 3,
+   "cooldown": 20,
+   "reach": 1.6
+  },
+  "burnsInDaylight": true,
+  "spawn": {
+   "biomes": [
+    "temperate",
+    "cold",
+    "warm",
+    "dry",
+    "wet",
+    "shore",
+    "mountain",
+    "frozen",
+    "river",
+    "fantastical",
+    "underground"
+   ],
+   "on": [
+    "lw:grass_block",
+    "lw:dirt",
+    "lw:stone",
+    "lw:slate",
+    "lw:sand",
+    "lw:gravel",
+    "lw:moss_block",
+    "lw:snow_block",
+    "lw:mud"
+   ],
+   "weight": 10,
+   "group": [
+    1,
+    3
+   ],
+   "maxLight": 7
+  },
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -4,
+     12,
+     -2
+    ],
+    "to": [
+     4,
+     24,
+     2
+    ],
+    "tex": "gloomwalker_skin"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     24,
+     0
+    ],
+    "from": [
+     -4,
+     24,
+     -4
+    ],
+    "to": [
+     4,
+     32,
+     4
+    ],
+    "tex": "gloomwalker_skin",
+    "front": "gloomwalker_face"
+   },
+   {
+    "role": "arm_l",
+    "pivot": [
+     -6,
+     22,
+     0
+    ],
+    "from": [
+     -8,
+     12,
+     -2
+    ],
+    "to": [
+     -4,
+     24,
+     2
+    ],
+    "tex": "gloomwalker_arm"
+   },
+   {
+    "role": "arm_r",
+    "pivot": [
+     6,
+     22,
+     0
+    ],
+    "from": [
+     4,
+     12,
+     -2
+    ],
+    "to": [
+     8,
+     24,
+     2
+    ],
+    "tex": "gloomwalker_arm"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -2,
+     12,
+     0
+    ],
+    "from": [
+     -4,
+     0,
+     -2
+    ],
+    "to": [
+     0,
+     12,
+     2
+    ],
+    "tex": "gloomwalker_leg"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     2,
+     12,
+     0
+    ],
+    "from": [
+     0,
+     0,
+     -2
+    ],
+    "to": [
+     4,
+     12,
+     2
+    ],
+    "tex": "gloomwalker_leg"
+   }
+  ]
+ },
+ {
+  "id": "lw:thornslinger",
+  "category": "hostile",
+  "health": 16,
+  "width": 0.6,
+  "height": 1.9,
+  "speed": 0.11,
+  "loot": "creatures/thornslinger",
+  "xp": [
+   4,
+   6
+  ],
+  "ranged": {
+   "damage": 3,
+   "cooldown": 45,
+   "range": 14
+  },
+  "burnsInDaylight": true,
+  "spawn": {
+   "biomes": [
+    "temperate",
+    "cold",
+    "warm",
+    "dry",
+    "wet",
+    "mountain",
+    "fantastical",
+    "underground"
+   ],
+   "on": [
+    "lw:grass_block",
+    "lw:dirt",
+    "lw:stone",
+    "lw:slate",
+    "lw:sand",
+    "lw:moss_block",
+    "lw:mud"
+   ],
+   "weight": 7,
+   "group": [
+    1,
+    2
+   ],
+   "maxLight": 7
+  },
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -4,
+     12,
+     -2
+    ],
+    "to": [
+     4,
+     24,
+     2
+    ],
+    "tex": "thornslinger_bark"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     24,
+     0
+    ],
+    "from": [
+     -4,
+     24,
+     -4
+    ],
+    "to": [
+     4,
+     32,
+     4
+    ],
+    "tex": "thornslinger_bark",
+    "front": "thornslinger_face"
+   },
+   {
+    "role": "arm_l",
+    "pivot": [
+     -6,
+     22,
+     0
+    ],
+    "from": [
+     -8,
+     12,
+     -2
+    ],
+    "to": [
+     -4,
+     24,
+     2
+    ],
+    "tex": "thornslinger_bark"
+   },
+   {
+    "role": "arm_r",
+    "pivot": [
+     6,
+     22,
+     0
+    ],
+    "from": [
+     4,
+     12,
+     -2
+    ],
+    "to": [
+     8,
+     24,
+     2
+    ],
+    "tex": "thornslinger_bark"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -2,
+     12,
+     0
+    ],
+    "from": [
+     -4,
+     0,
+     -2
+    ],
+    "to": [
+     0,
+     12,
+     2
+    ],
+    "tex": "thornslinger_bark"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     2,
+     12,
+     0
+    ],
+    "from": [
+     0,
+     0,
+     -2
+    ],
+    "to": [
+     4,
+     12,
+     2
+    ],
+    "tex": "thornslinger_bark"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     24,
+     0
+    ],
+    "from": [
+     -1,
+     32,
+     -1
+    ],
+    "to": [
+     1,
+     35,
+     1
+    ],
+    "tex": "thornslinger_thorn"
+   }
+  ]
+ },
+ {
+  "id": "lw:cave_skitter",
+  "category": "hostile",
+  "health": 12,
+  "width": 1.1,
+  "height": 0.7,
+  "speed": 0.17,
+  "loot": "creatures/cave_skitter",
+  "xp": [
+   3,
+   5
+  ],
+  "attack": {
+   "damage": 2,
+   "cooldown": 18,
+   "reach": 1.4
+  },
+  "spawn": {
+   "biomes": [
+    "temperate",
+    "cold",
+    "warm",
+    "dry",
+    "wet",
+    "mountain",
+    "underground",
+    "fantastical"
+   ],
+   "on": [
+    "lw:stone",
+    "lw:slate",
+    "lw:grass_block",
+    "lw:dirt",
+    "lw:moss_block"
+   ],
+   "weight": 6,
+   "group": [
+    1,
+    2
+   ],
+   "maxLight": 7
+  },
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -4,
+     3,
+     -1
+    ],
+    "to": [
+     4,
+     9,
+     9
+    ],
+    "tex": "skitter_shell"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     6,
+     -1
+    ],
+    "from": [
+     -3,
+     3,
+     -7
+    ],
+    "to": [
+     3,
+     8,
+     -1
+    ],
+    "tex": "skitter_shell",
+    "front": "skitter_face"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -4,
+     6,
+     -2
+    ],
+    "from": [
+     -12,
+     5,
+     -3
+    ],
+    "to": [
+     -4,
+     7,
+     -1
+    ],
+    "tex": "skitter_leg",
+    "rest": [
+     0,
+     38
+    ]
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     4,
+     6,
+     -2
+    ],
+    "from": [
+     4,
+     5,
+     -3
+    ],
+    "to": [
+     12,
+     7,
+     -1
+    ],
+    "tex": "skitter_leg",
+    "rest": [
+     0,
+     -38
+    ]
+   },
+   {
+    "role": "arm_l",
+    "pivot": [
+     -4,
+     6,
+     3
+    ],
+    "from": [
+     -12,
+     5,
+     2
+    ],
+    "to": [
+     -4,
+     7,
+     4
+    ],
+    "tex": "skitter_leg",
+    "rest": [
+     0,
+     38
+    ]
+   },
+   {
+    "role": "arm_r",
+    "pivot": [
+     4,
+     6,
+     3
+    ],
+    "from": [
+     4,
+     5,
+     2
+    ],
+    "to": [
+     12,
+     7,
+     4
+    ],
+    "tex": "skitter_leg",
+    "rest": [
+     0,
+     -38
+    ]
+   },
+   {
+    "role": "leg_bl",
+    "pivot": [
+     -4,
+     6,
+     7
+    ],
+    "from": [
+     -12,
+     5,
+     6
+    ],
+    "to": [
+     -4,
+     7,
+     8
+    ],
+    "tex": "skitter_leg",
+    "rest": [
+     0,
+     38
+    ]
+   },
+   {
+    "role": "leg_br",
+    "pivot": [
+     4,
+     6,
+     7
+    ],
+    "from": [
+     4,
+     5,
+     6
+    ],
+    "to": [
+     12,
+     7,
+     8
+    ],
+    "tex": "skitter_leg",
+    "rest": [
+     0,
+     -38
+    ]
+   }
   ]
  }
 ]

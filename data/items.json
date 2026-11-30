@@ -923,5 +923,47 @@
  {
   "id": "lw:feather",
   "texture": "item_feather"
+ },
+ {
+  "id": "lw:thorn",
+  "texture": "item_thorn"
+ },
+ {
+  "id": "lw:silk",
+  "texture": "item_silk",
+  "tags": [
+   "string"
+  ]
+ },
+ {
+  "id": "lw:gloom_flesh",
+  "texture": "item_gloom_flesh",
+  "food": {
+   "nutrition": 4,
+   "saturation": 0.1,
+   "effects": [
+    {
+     "id": "hunger",
+     "seconds": 20,
+     "level": 1
+    }
+   ]
+  }
+ },
+ {
+  "id": "lw:shortbow",
+  "texture": "item_shortbow",
+  "maxStack": 1,
+  "tags": [
+   "bow"
+  ],
+  "durability": 384
+ },
+ {
+  "id": "lw:thorn_arrow",
+  "texture": "item_thorn_arrow",
+  "tags": [
+   "arrow"
+  ]
  }
 ]

@@ -27,6 +27,8 @@ export interface CreaturePose {
   dying: number;
   /** In the air (wings flap). */
   airborne: boolean;
+  /** 0..1..0 over an attack: arms and head lunge. */
+  swing?: number;
 }
 
 type Vec = [number, number, number];
@@ -65,14 +67,16 @@ const partAngles = (part: ModelPart, pose: CreaturePose): { pitch: number; roll:
   switch (part.role) {
     case 'leg_fl':
     case 'leg_br':
-    case 'arm_r':
       return { pitch: swing, roll: 0 };
     case 'leg_fr':
     case 'leg_bl':
-    case 'arm_l':
       return { pitch: -swing, roll: 0 };
+    case 'arm_r':
+      return { pitch: swing - (pose.swing ?? 0) * 1.6, roll: 0 };
+    case 'arm_l':
+      return { pitch: -swing - (pose.swing ?? 0) * 1.6, roll: 0 };
     case 'head':
-      return { pitch: Math.sin(pose.time * 1.3) * 0.05 + Math.sin(pose.walkPhase * 2) * 0.04 * pose.walk, roll: 0 };
+      return { pitch: Math.sin(pose.time * 1.3) * 0.05 + Math.sin(pose.walkPhase * 2) * 0.04 * pose.walk + (pose.swing ?? 0) * 0.3, roll: 0 };
     case 'wing_l':
     case 'wing_r': {
       const flap = pose.airborne ? Math.abs(Math.sin(pose.time * 22)) * 1.1 : Math.abs(Math.sin(pose.walkPhase)) * 0.25 * pose.walk;
@@ -95,7 +99,9 @@ export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: Re
     if (layer === undefined) continue;
     const front = part.front !== undefined ? (layerOf.get(part.front) ?? layer) : layer;
     const pivot = part.pivot ?? [(part.from[0] + part.to[0]) / 2, (part.from[1] + part.to[1]) / 2, (part.from[2] + part.to[2]) / 2];
-    const { pitch, roll } = partAngles(part, pose);
+    const anim = partAngles(part, pose);
+    const pitch = anim.pitch + ((part.rest?.[0] ?? 0) * Math.PI) / 180;
+    const roll = anim.roll + ((part.rest?.[1] ?? 0) * Math.PI) / 180;
     const pc = Math.cos(pitch), ps = Math.sin(pitch), rc = Math.cos(roll), rs = Math.sin(roll);
     const transform = (p: readonly number[]): Vec => {
       // Part rotation about its pivot (pixels).
@@ -148,4 +154,24 @@ export const rayHitsBox = (ox: number, oy: number, oz: number, dx: number, dy: n
     if (tmin > tmax) return Infinity;
   }
   return tmin;
+};
+
+/** A projectile as a thin box (1/16 wide, 10/16 long) pointing along its velocity. */
+export const addProjectile = (m: DynamicMeshBuilder, x: number, y: number, z: number, vx: number, vy: number, vz: number, layer: number, sky: number, block: number): void => {
+  const len = Math.hypot(vx, vy, vz);
+  // Stuck projectiles keep the last direction they had; default to pointing down.
+  const dx = len > 1e-6 ? vx / len : 0;
+  const dy = len > 1e-6 ? vy / len : -1;
+  const dz = len > 1e-6 ? vz / len : 0;
+  const yaw = Math.atan2(dx, -dz);
+  const pitch = Math.asin(Math.max(-1, Math.min(1, dy)));
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const transform = (p: readonly number[]): Vec => {
+    // Local: shaft along -Z (forward), centred on the projectile; pixels to blocks.
+    const lx = p[0]! / 16, ly = p[1]! / 16, lz = p[2]! / 16;
+    const y1 = ly * cp - lz * sp;
+    const z1 = ly * sp + lz * cp;
+    return [x + lx * cy - z1 * sy, y + y1, z + lx * sy + z1 * cy];
+  };
+  addBox(m, [-0.5, -0.5, -5], [0.5, 0.5, 5], transform, layer, layer, sky, block, WHITE);
 };

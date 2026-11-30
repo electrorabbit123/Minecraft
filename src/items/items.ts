@@ -45,6 +45,8 @@ export interface RawItemDef {
   tool?: ToolInfo;
   armor?: ArmorInfo;
   food?: FoodDef;
+  /** Uses before it breaks, for items that wear but are neither tools nor armor (bows). */
+  durability?: number;
   /** Burn time in ticks when used as furnace fuel. */
   fuel?: number;
 }
@@ -152,8 +154,9 @@ export class ItemRegistry {
         }
         tags.add('food');
       }
+      if (r.durability !== undefined && (!(Number.isInteger(r.durability) && r.durability > 0) || maxStack !== 1)) report.error(`${where}: durability must be a positive whole number on an item with maxStack 1`);
       if (r.fuel !== undefined && !(r.fuel > 0)) report.error(`${where}: fuel must be a positive number of ticks`);
-      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, food: r.food ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
+      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, food: r.food ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? r.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
     }
     report.throwIfFailed('Item definitions', 'registry');
     reg.defs.freeze();

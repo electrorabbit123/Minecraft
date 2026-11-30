@@ -60,7 +60,7 @@ export interface SurvivalPlayer extends ItemPlayer {
 
 export interface SurvivalHooks {
   /** A player died (for the death notice to others). */
-  onDeath(p: SurvivalPlayer, cause: string): void;
+  onDeath(p: SurvivalPlayer, cause: string, by?: string): void;
 }
 
 export class SurvivalSystem {
@@ -166,14 +166,14 @@ export class SurvivalSystem {
   /* -------------------------------------------- damage -------------------------------------------- */
 
   /** The one entry point for hurting a player. Returns the health actually removed. */
-  damage(p: SurvivalPlayer, amount: number, source: DamageSource): number {
+  damage(p: SurvivalPlayer, amount: number, source: DamageSource, by?: string): number {
     if (p.dead) return 0;
     const armor = this.items.armorOf(p);
     const r = applyDamage(p.vitals, amount, source, { vulnerable: this.vulnerable(p), difficulty: this.difficulty, armor, damageTaken: p.effects.attributes.value('damage_taken') });
     if (r.dealt > 0) p.stats.add('damage_taken', Math.round(r.dealt * 10));
     if (r.armorWear > 0) this.wearArmor(p, r.armorWear);
     if (r.dealt > 0 || r.died) p.send({ t: 'hurt', source, amount: r.dealt });
-    if (r.died) this.die(p, source);
+    if (r.died) this.die(p, source, by);
     return r.dealt;
   }
 
@@ -190,7 +190,7 @@ export class SurvivalSystem {
   }
 
   /** Death: everything carried spills where the player fell, experience is lost. */
-  private die(p: SurvivalPlayer, source: DamageSource): void {
+  private die(p: SurvivalPlayer, source: DamageSource, by?: string): void {
     p.dead = true;
     p.eating = null;
     p.sleeping = null;
@@ -212,8 +212,8 @@ export class SurvivalSystem {
     p.items.xp = 0;
     const cause = DAMAGE_SOURCES[source].death;
     p.stats.addFor('killed_by', cause);
-    p.send({ t: 'death', cause, level });
-    this.hooks.onDeath(p, cause);
+    p.send({ t: 'death', cause, level, ...(by ? { by } : {}) });
+    this.hooks.onDeath(p, cause, by);
   }
 
   /** Back to life with fresh vitals. The caller moves the player to their spawn point. */

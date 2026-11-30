@@ -68,6 +68,8 @@ export const DAMAGE_SOURCES = {
   void: { bypassArmor: true, bypassMode: false, death: 'void' },
   poison: { bypassArmor: true, bypassMode: false, death: 'poison' },
   magma: { bypassArmor: false, bypassMode: false, death: 'magma' },
+  creature: { bypassArmor: false, bypassMode: false, death: 'creature' },
+  projectile: { bypassArmor: false, bypassMode: false, death: 'projectile' },
   generic: { bypassArmor: false, bypassMode: false, death: 'generic' },
   kill: { bypassArmor: true, bypassMode: true, death: 'kill' },
 } as const satisfies Record<string, DamageSourceDef>;

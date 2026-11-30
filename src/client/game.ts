@@ -31,7 +31,7 @@ import { MeshScheduler } from './mesh/meshScheduler.ts';
 import { addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
 import { cameraBasis } from './render/mat4.ts';
 import { ChestTracker } from './render/chests.ts';
-import { addCreature, rayHitsBox } from './render/creatureModel.ts';
+import { addCreature, addProjectile, rayHitsBox } from './render/creatureModel.ts';
 import type { CreatureDef } from '../entities/creatures.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
 import { computeSky, dayFraction, type Rgb } from './render/sky.ts';
@@ -74,6 +74,7 @@ export interface ClientCreature {
   walkPhase: number;
   walk: number;
   hurtAt: number;
+  attackAt: number;
   dyingAt: number | null;
 }
 
@@ -95,7 +96,7 @@ export interface GameCallbacks {
   /** The player was hurt (screen flash). */
   onHurt(amount: number): void;
   /** The player died; the death screen stays up until respawn(). */
-  onDeath(cause: string, level: number): void;
+  onDeath(cause: string, level: number, by?: string): void;
   /** Got into (true) or out of (false) bed; `morning` when the night was slept through. */
   onSleep(sleeping: boolean, morning: boolean): void;
   /** Statistics arrived (after requestStats). */
@@ -164,6 +165,10 @@ export class ClientGame {
   private readonly entityMesh = new DynamicMeshBuilder();
   /** Creatures the client knows about, with interpolation and animation state. */
   readonly creatures = new Map<number, ClientCreature>();
+  /** Projectiles in flight: last server state, extrapolated until the next. */
+  readonly projectiles = new Map<number, { kind: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; at: number }>();
+  /** When the held bow started being drawn (ms), or null. */
+  drawingSince: number | null = null;
   /** Creature under the crosshair within melee reach (takes precedence over blocks). */
   targetCreature: ClientCreature | null = null;
   /** Attribute values from active effects (movement_speed, mining_speed, jump_boost, ...). */
@@ -399,7 +404,7 @@ export class ClientGame {
         this.dead = true;
         this.eatingRequested = false;
         this.dig = null;
-        this.callbacks.onDeath(msg.cause, msg.level);
+        this.callbacks.onDeath(msg.cause, msg.level, msg.by);
         break;
       case 'chestLid':
         this.chests.setOpen(msg.x, msg.y, msg.z, msg.open);
@@ -482,7 +487,7 @@ export class ClientGame {
         const def = this.content.creatures.get(msg.kind);
         if (!def) break;
         const now = performance.now();
-        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, dyingAt: null });
+        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, dyingAt: null });
         break;
       }
       case 'creatureMove': {
@@ -514,8 +519,24 @@ export class ClientGame {
       case 'creatureEvent': {
         const c = this.creatures.get(msg.id);
         if (c && msg.event === 'hurt') c.hurtAt = performance.now();
+        if (c && msg.event === 'attack') c.attackAt = performance.now();
         break;
       }
+      case 'projectiles': {
+        const d = msg.data;
+        const now = performance.now();
+        for (let i = 0, k = 0; i + 6 < d.length; i += 7, k++) this.projectiles.set(d[i]!, { kind: msg.kinds[k] ?? 'thorn', x: d[i + 1]!, y: d[i + 2]!, z: d[i + 3]!, vx: d[i + 4]!, vy: d[i + 5]!, vz: d[i + 6]!, at: now });
+        break;
+      }
+      case 'projectileRemove':
+        for (const id of msg.ids) this.projectiles.delete(id);
+        break;
+      case 'knockback':
+        this.body.vx += msg.vx;
+        this.body.vy = Math.max(this.body.vy, msg.vy);
+        this.body.vz += msg.vz;
+        this.body.onGround = false;
+        break;
       case 'digProgress':
         break;
       case 'pong':
@@ -619,12 +640,16 @@ export class ClientGame {
       const d = blocks.defOf(hit.state);
       return (d.interaction !== '' || d.blockEntity !== '') && !input.isDown('crouch');
     })();
-    const wantEat = !!heldFood && input.isDown('use') && !pointingAtWindow && this.mode === 'survive';
+    const heldBow = !!items.get(this.heldStack()?.item ?? '')?.tags.has('bow');
+    const hasArrows = this.mode === 'build' || this.inventory.some((st) => st && items.get(st.item)?.tags.has('arrow'));
+    const wantEat = ((!!heldFood && this.mode === 'survive') || (heldBow && hasArrows)) && input.isDown('use') && !pointingAtWindow;
     if (wantEat && !this.eatingRequested && (usePressed || input.isDown('use'))) {
       this.eatingRequested = true;
+      this.drawingSince = heldBow ? now : null;
       this.endpoint?.send({ t: 'useItem', state: 'start' });
     } else if (!wantEat && this.eatingRequested) {
       this.eatingRequested = false;
+      this.drawingSince = null;
       this.endpoint?.send({ t: 'useItem', state: 'stop' });
     }
     if (wantEat) return;
@@ -1001,7 +1026,19 @@ export class ClientGame {
       if (Math.abs(x - camX) > 100 || Math.abs(z - camZ) > 100) continue;
       const light = this.world.getLight(Math.floor(x), Math.floor(y + c.def.height * 0.5), Math.floor(z));
       const dying = c.dyingAt === null ? 0 : Math.min(1, (now - c.dyingAt) / (DEATH_MS * 0.6));
-      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne }, light >> 4, light & 15);
+      const swing = now - c.attackAt < 350 ? Math.sin(((now - c.attackAt) / 350) * Math.PI) : 0;
+      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing }, light >> 4, light & 15);
+    }
+    // Projectiles: a thin shaft pointing along its flight.
+    for (const pr of this.projectiles.values()) {
+      const t = Math.min(2, (now - pr.at) / this.tickMs);
+      const x = pr.x + pr.vx * t;
+      const y = pr.y + pr.vy * t;
+      const z = pr.z + pr.vz * t;
+      const layer = this.layerOf.get(pr.kind === 'arrow' ? 'projectile_arrow' : 'projectile_thorn');
+      if (layer === undefined) continue;
+      const light = this.world.getLight(Math.floor(x), Math.floor(y), Math.floor(z));
+      addProjectile(em, x, y, z, pr.vx, pr.vy, pr.vz, layer, light >> 4, light & 15);
     }
   }
 

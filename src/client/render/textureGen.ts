@@ -611,9 +611,41 @@ const GENERATORS: Record<string, Generator> = {
       t.set(10, 12, p[0]!);
     } else if (r.feature === 'tusks') {
       for (const x of [3, 12]) for (let y = 11; y <= 14; y++) t.set(x, y, p[1]!);
+    } else if (r.feature === 'glare') {
+      // Narrow glowing eyes and a dark mouth line.
+      for (const x of [3, 11]) for (let k = 0; k < 3; k++) t.set(x + k, 6, k === 1 ? p[1]! : p[0]!);
+      for (let x = 5; x <= 10; x++) t.set(x, 11, p[2]!);
+    } else if (r.feature === 'many_eyes') {
+      for (const [x, y] of [[3, 4], [6, 3], [9, 3], [12, 4], [4, 7], [11, 7]] as const) {
+        t.set(x, y, p[0]!);
+        t.set(x, y + 1, p[1]!);
+      }
     } else if (r.feature === 'bird') {
       for (let x = 6; x <= 9; x++) t.set(x, 11, p[2]!);
     }
+  },
+
+  /** A short bow with its string. colors: [dark wood, wood, light wood, string]. */
+  bow: (t, p) => {
+    for (let i = 0; i < 12; i++) {
+      // An arc from lower left to upper right, bowed toward the upper left.
+      const x = 2 + i;
+      const y = 13 - i;
+      const bulge = Math.round(Math.sin((i / 11) * Math.PI) * 2.2);
+      t.set(x - bulge, y - bulge, tone(p.slice(0, 3), 0.7));
+      t.set(x - bulge + 1, y - bulge, tone(p.slice(0, 3), 0.3));
+    }
+    for (let i = 0; i <= 11; i++) t.set(3 + i, 14 - i, p[3]!);
+  },
+
+  /** An arrow on the diagonal. colors: [shaft dark, shaft light, head, fletching]. */
+  arrow: (t, p) => {
+    for (let i = 3; i <= 12; i++) {
+      t.set(i, 15 - i, p[1]!);
+      t.set(i + 1, 15 - i, p[0]!);
+    }
+    for (const [x, y] of [[12, 3], [13, 2], [13, 3], [12, 2], [11, 2], [13, 4]] as const) t.set(x, y, p[2]!);
+    for (const [x, y] of [[2, 12], [3, 13], [2, 13], [1, 12], [3, 14], [1, 13]] as const) t.set(x, y, p[3]!);
   },
 
   /** A round fruit with a stem and a leaf. colors: [skin dark, mid, light, highlight, stem, leaf]. */

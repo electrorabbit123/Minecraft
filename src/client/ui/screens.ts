@@ -176,7 +176,7 @@ export class Screens {
       case 'error':
         return this.error(arg as { title: string; detail: string });
       case 'death':
-        return this.death(arg as { cause: string; level: number; name: string });
+        return this.death(arg as { cause: string; level: number; creature?: string });
       case 'sleep':
         return this.sleep();
       case 'stats':
@@ -294,10 +294,10 @@ export class Screens {
   }
 
   /** Shown when the player dies; the only ways on are respawning or leaving the world. */
-  private death(info: { cause: string; level: number; name: string }): HTMLElement {
+  private death(info: { cause: string; level: number; creature?: string }): HTMLElement {
     return this.panel(
       'death.title',
-      el('p', { class: 'death-cause', text: t(`deaths.${info.cause}`, { name: t('death.you') }) }),
+      el('p', { class: 'death-cause', text: t(`deaths.${info.cause}`, { name: t('death.you'), creature: info.creature ?? '' }) }),
       el('p', { class: 'hint', text: t('death.items') }),
       el('p', { class: 'hint', text: t('death.lost_level', { level: info.level }) }),
       button('death.respawn', () => this.actions.respawn(), { variant: 'primary', id: 'btn-respawn' }),

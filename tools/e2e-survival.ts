@@ -418,6 +418,7 @@ try {
     await page.mouse.click(640, 360, { button: 'left' });
     hitLanded = await page.waitForFunction(`(() => { const c = ${g}.creatures.get(${victim.id}); return !c || performance.now() - c.hurtAt < 2000; })()`, undefined, { timeout: 1500 }).then(() => true, () => false);
   }
+  if (!targeted) console.log('target diagnostics:', await page.evaluate(`JSON.stringify({ victim: (() => { const c = ${g}.creatures.get(${victim.id}); return c && { x: c.rx, y: c.ry, z: c.rz }; })(), body: { x: ${g}.body.x, y: ${g}.body.y, z: ${g}.body.z, yaw: ${g}.body.yaw, pitch: ${g}.body.pitch }, target: ${g}.target && [${g}.target.x, ${g}.target.y, ${g}.target.z], pen: ${JSON.stringify(base)} })`));
   check(targeted, 'the crosshair picks out the creature');
   if (!hitLanded) console.log('attack diagnostics:', await page.evaluate(`JSON.stringify({ sent: window.__sent2, victim: (() => { const c = ${g}.creatures.get(${victim.id}); return c && { x: c.rx, y: c.ry, z: c.rz, hurtAt: c.hurtAt, now: performance.now() }; })(), body: { x: ${g}.body.x, y: ${g}.body.y, z: ${g}.body.z }, mode: ${g}.mode })`));
   check(hitLanded, 'clicking hits the creature (it flashes red)');

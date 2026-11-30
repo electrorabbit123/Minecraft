@@ -476,5 +476,17 @@
   "command.fill.done": "Changed {count, plural, one {# block} other {# blocks}}.",
   "command.kill.creatures": "Removed {count, plural, one {# creature} other {# creatures}}.",
   "command.gamerule.help": "Shows or sets a world rule: creatureSpawning or weatherCycle (true or false).",
-  "command.gamerule.value": "{rule} is {value}."
+  "command.gamerule.value": "{rule} is {value}.",
+  "item.lw.thorn": "Thorn",
+  "item.lw.silk": "Silk",
+  "item.lw.gloom_flesh": "Gloom Flesh",
+  "item.lw.shortbow": "Shortbow",
+  "item.lw.thorn_arrow": "Thorn Arrow",
+  "creature.lw.gloomwalker": "Gloomwalker",
+  "creature.lw.thornslinger": "Thornslinger",
+  "creature.lw.cave_skitter": "Cave Skitter",
+  "deaths.creature": "{name} was slain by a {creature}",
+  "deaths.projectile": "{name} was shot by a {creature}",
+  "deaths.burn": "{name} burned",
+  "bed.monsters": "You cannot rest now: there are hostile creatures nearby."
 }

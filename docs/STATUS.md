@@ -107,7 +107,7 @@ Known limitations
   magma already burns), spawn anchors (they belong with other dimensions), lightning strikes that
   hit the ground (flashes only), creature sources of damage (M4).
 
-## M4 Entities, AI, combat: in progress (slice A done)
+## M4 Entities, AI, combat: in progress (slices A and B done)
 - Creature registry (data/creatures.json): stats, behaviour hints, spawn rules, box models with
   animated parts, loot tables; validated on load.
 - Server CreatureSystem: physics (gravity, water bobbing, step-up and jumping, fall damage, birds
@@ -123,6 +123,21 @@ Known limitations
   flash and a tip-over death animation; positions blended between server updates.
 - Food from animals: raw and cooked flank, hock and fowl (raw fowl can cause hunger).
 - Commands: /summon, /fill, /gamerule creatureSpawning|weatherCycle, /kill creatures.
+- Hostile creatures: gloomwalker (melee, burns in sunlight), thornslinger (keeps its distance and
+  shoots thorns, burns in sunlight), cave skitter (fast six-legged melee crawler). They spawn only
+  where it is dark (block light, and sky light by day, at most 7) at night on the surface or in caves,
+  up to a cap; they despawn when far from players; Peaceful removes them.
+- Hostile behaviour: target the nearest survival player they can see, remember them, chase with
+  paths, attack in reach with a cooldown and an arm swing; ranged ones keep range, back off when
+  crowded and lead their shots for the drop.
+- Damage to players goes through the same pipeline (armor applies, difficulty scales it: easy 0.6,
+  normal 1, hard 1.5) with knockback; death messages name the creature; hostiles nearby stop sleep.
+- Projectiles: server-simulated thorns and arrows with gravity and drag, stick in blocks, hit
+  players or creatures along their path; shown on clients.
+- Shortbow and thorn arrows: hold to draw (power grows over a second, shown on the meter), release
+  to fire; uses arrows and wears the bow; drops from hostiles (thorns, silk, gloom flesh).
+- Known issue: the survival browser test fails about 1 run in 6 on this machine's software
+  renderer (slow frames); the step that fails varies and passes on rerun.
 
 ## M5-M12: not started
 See docs/PLAN.md.

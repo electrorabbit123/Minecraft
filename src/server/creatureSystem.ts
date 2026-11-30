@@ -17,7 +17,7 @@ import type { CreatureDef, CreatureRegistry } from '../entities/creatures.ts';
 import { Pathfinder, type PathNode } from '../entities/pathfinding.ts';
 import type { ItemStack } from '../items/items.ts';
 import type { ServerMessage } from '../net/protocol.ts';
-import { moveWithCollisions } from '../physics/collision.ts';
+import { moveWithCollisions, raycastBlocks } from '../physics/collision.ts';
 import type { EntityRecord } from '../world/chunk.ts';
 import type { World } from '../world/world.ts';
 import type { ItemEntities } from './itemEntities.ts';
@@ -64,6 +64,9 @@ export interface Creature {
   lastX: number;
   lastZ: number;
   attackCooldown: number;
+  /** Ticks since the creature last checked it can see its target. */
+  sightCheck: number;
+  canSee: boolean;
   fallFrom: number | null;
   /** Saved creatures never despawn by distance (passives, named, tamed). */
   persistent: boolean;
@@ -71,6 +74,24 @@ export interface Creature {
   sentY: number;
   sentZ: number;
   sentYaw: number;
+}
+
+export interface Projectile {
+  id: number;
+  kind: 'thorn' | 'arrow';
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  damage: number;
+  age: number;
+  /** Who fired it: a creature (by type, for the death message) or a player id. */
+  fromCreature: string;
+  fromPlayer: string;
+  /** Stuck in a block (stops moving, then fades). */
+  stuck: boolean;
 }
 
 /** What creatures need to know about a player. */
@@ -84,6 +105,8 @@ export interface CreaturePlayer {
   readonly sent: ReadonlySet<number>;
   /** Item held in the main hand (for tempting). */
   heldItem(): string | null;
+  /** Eye height above the feet. */
+  readonly eye?: number;
   send(msg: ServerMessage): void;
 }
 
@@ -107,9 +130,18 @@ export class CreatureSystem {
   private tickCount = 0;
   /** Removed since the last replication: ids and whether they died (for the death animation). */
   private readonly removed: { id: number; died: boolean }[] = [];
-  private readonly events: { id: number; event: 'hurt' }[] = [];
+  private readonly events: { id: number; event: 'hurt' | 'attack' }[] = [];
   /** Players who may see each creature (known to their client). */
   private readonly known = new Map<string, Set<number>>();
+  /** A creature hit a player in melee, or a projectile hit a player. The server applies it. */
+  onHitPlayer: ((playerId: string, damage: number, by: string, kind: 'creature' | 'projectile', fromX: number, fromZ: number) => void) | null = null;
+  readonly projectiles = new Map<number, Projectile>();
+  private nextProjectileId = 1;
+  private readonly projectilesRemoved: number[] = [];
+  private readonly projectilesSpawned: number[] = [];
+  /** Scales creature damage to players (difficulty). */
+  damageScale = 1;
+  hostileSpawning = true;
   /** Experience earned by killing creatures, handed to the server to credit. */
   onKill: ((playerId: string, creature: Creature, xp: number) => void) | null = null;
   spawningEnabled = true;
@@ -164,6 +196,8 @@ export class CreatureSystem {
       lastX: x,
       lastZ: z,
       attackCooldown: 0,
+      sightCheck: 0,
+      canSee: false,
       fallFrom: null,
       persistent: opts.persistent ?? def.category === 'passive',
       sentX: x,
@@ -369,6 +403,8 @@ export class CreatureSystem {
     switch (goal) {
       case 'panic':
         return c.panic > 0;
+      case 'attack':
+        return this.findTarget(c, players) !== null;
       case 'tempt':
         return c.def.tempt.length > 0 && this.nearestPlayer(c, players, 8, (p) => c.def.tempt.includes(p.heldItem() ?? '')) !== null;
       case 'wander':
@@ -380,7 +416,30 @@ export class CreatureSystem {
     }
   }
 
-  private readonly priorities: GoalName[] = ['panic', 'tempt', 'wander', 'look'];
+  private readonly priorities: GoalName[] = ['panic', 'attack', 'tempt', 'wander', 'look'];
+
+  /** Line of sight from the creature's eyes to a player's eyes (blocks only). */
+  private sees(c: Creature, p: CreaturePlayer): boolean {
+    const ex = c.x, ey = c.y + c.def.height * 0.85, ez = c.z;
+    const tx = p.x, ty = p.y + (p.eye ?? 1.6), tz = p.z;
+    const d = Math.hypot(tx - ex, ty - ey, tz - ez);
+    if (d < 0.01) return true;
+    const hit = raycastBlocks(this.world, this.content.blocks, ex, ey, ez, (tx - ex) / d, (ty - ey) / d, (tz - ez) / d, d);
+    return !hit || hit.distance >= d - 0.3;
+  }
+
+  /** A survival player this hostile creature wants to attack, if any. */
+  private findTarget(c: Creature, players: readonly CreaturePlayer[]): CreaturePlayer | null {
+    if (c.def.category !== 'hostile' || (!c.def.attack && !c.def.ranged)) return null;
+    // Remember the current target while it stays in range; otherwise look for the nearest one seen.
+    const keep = c.targetPlayer ? players.find((p) => p.id === c.targetPlayer && !p.dead && p.mode === 'survive' && Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) < 24) : undefined;
+    if (keep) return keep;
+    c.targetPlayer = '';
+    const p = this.nearestPlayer(c, players, 16, (q) => q.mode === 'survive');
+    if (!p || !this.sees(c, p)) return null;
+    c.targetPlayer = p.id;
+    return p;
+  }
 
   private think(c: Creature, players: readonly CreaturePlayer[]): void {
     if (c.panic > 0) c.panic--;
@@ -407,6 +466,48 @@ export class CreatureSystem {
         if (!c.path || c.goalTicks % 30 === 0) {
           const spot = this.randomSpot(c, 8, c.panicFrom ?? undefined);
           if (spot) this.navigateTo(c, spot.x, spot.y, spot.z, c.def.panicSpeed);
+        }
+        break;
+      }
+      case 'attack': {
+        const p = this.findTarget(c, players);
+        if (!p) return this.endGoal(c);
+        if (--c.sightCheck <= 0) {
+          c.canSee = this.sees(c, p);
+          c.sightCheck = 10;
+        }
+        const dx = p.x - c.x;
+        const dz = p.z - c.z;
+        const dist = Math.hypot(dx, dz);
+        if (c.def.ranged) {
+          const r = c.def.ranged;
+          // Keep at a comfortable range with a clear shot; back off when crowded.
+          if (dist > r.range * 0.8 || !c.canSee) {
+            if (c.goalTicks % 10 === 0 || !c.path) this.navigateTo(c, p.x, p.y, p.z, c.def.speed);
+          } else if (dist < r.range * 0.35) {
+            if (c.goalTicks % 20 === 0 || !c.path) {
+              const spot = this.randomSpot(c, 6, { x: p.x, z: p.z });
+              if (spot) this.navigateTo(c, spot.x, spot.y, spot.z, c.def.speed * 1.2);
+            }
+          } else this.stop(c);
+          this.turnToward(c, dx, dz, 0.5);
+          if (c.canSee && c.attackCooldown <= 0 && dist <= r.range) {
+            this.shoot(c, p, r.damage);
+            c.attackCooldown = r.cooldown;
+          }
+        } else if (c.def.attack) {
+          const a = c.def.attack;
+          const reach = (a.reach ?? 1.5) + c.def.width / 2;
+          if (dist > reach * 0.8 && (c.goalTicks % 10 === 0 || !c.path)) this.navigateTo(c, p.x, p.y, p.z, c.def.speed * 1.15);
+          if (dist <= reach * 0.8) {
+            this.stop(c);
+            this.turnToward(c, dx, dz, 0.6);
+          }
+          if (dist <= reach && Math.abs(p.y - c.y) < 2 && c.attackCooldown <= 0 && c.canSee) {
+            c.attackCooldown = a.cooldown;
+            this.events.push({ id: c.id, event: 'attack' });
+            this.onHitPlayer?.(p.id, a.damage * this.damageScale, c.def.id, 'creature', c.x, c.z);
+          }
         }
         break;
       }
@@ -459,18 +560,32 @@ export class CreatureSystem {
       if (!this.world.isLoaded(Math.floor(c.x), Math.floor(c.z))) continue;
       c.age++;
       if (c.hurt > 0) c.hurt--;
+      if (c.attackCooldown > 0) c.attackCooldown--;
+      // Creatures of the dark burn in direct sunlight.
+      if (c.def.burnsInDaylight && daylight && !c.inWater && c.age % 20 === 0) {
+        const head = this.world.getLight(Math.floor(c.x), Math.floor(c.y + c.def.height * 0.9), Math.floor(c.z)) >> 4;
+        if (head >= 15) this.damage(c, 2);
+        if (!this.all.has(c.id)) continue;
+      }
       c.lastX = c.x;
       c.lastZ = c.z;
       this.think(c, players);
       this.steer(c);
       this.physics(c);
       // Hostiles far from every player are removed; passives stay.
-      if (!c.persistent && this.tickCount % 20 === 0) {
-        const near = players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < DESPAWN_DISTANCE);
-        if (!near) this.remove(c.id);
+      if (!c.persistent) {
+        let nearest = Infinity;
+        for (const p of players) nearest = Math.min(nearest, Math.hypot(p.x - c.x, p.z - c.z));
+        // Far away: gone. Out of sight but not far: now and then.
+        if (nearest > DESPAWN_DISTANCE || (nearest > 32 && this.random.float() < 1 / 600)) this.remove(c.id);
       }
     }
-    if (this.spawningEnabled && this.tickCount % 20 === 0) this.spawnNear(players, daylight);
+    if (!this.hostileSpawning) for (const c of [...this.all.values()]) if (c.def.category === 'hostile') this.remove(c.id);
+    if (this.spawningEnabled && this.tickCount % 20 === 0) {
+      this.spawnNear(players, daylight);
+      if (this.hostileSpawning) this.spawnHostiles(players, daylight);
+    }
+    this.tickProjectiles(players);
   }
 
   /* ------------------------------------------ spawning ------------------------------------------ */
@@ -523,6 +638,173 @@ export class CreatureSystem {
       if (this.spawn(def.id, sx + 0.5, sy, sz + 0.5)) placed++;
     }
     return placed;
+  }
+
+  /** Hostile creatures appear in darkness (night outdoors, or caves) near players, up to a cap. */
+  private spawnHostiles(players: readonly CreaturePlayer[], daylight: boolean): void {
+    const hostiles = [...this.registry.defs.values()].filter((d) => d.category === 'hostile' && d.spawn);
+    if (hostiles.length === 0) return;
+    for (const p of players) {
+      if (p.dead || p.mode === 'spectate') continue;
+      let near = 0;
+      for (const c of this.all.values()) if (c.def.category === 'hostile' && Math.hypot(c.x - p.x, c.z - p.z) < 128) near++;
+      if (near >= HOSTILE_CAP) continue;
+      const a = this.random.float() * Math.PI * 2;
+      const d = 24 + this.random.float() * 24;
+      const x = Math.floor(p.x + Math.cos(a) * d);
+      const z = Math.floor(p.z + Math.sin(a) * d);
+      if (!this.world.isLoaded(x, z)) continue;
+      const top = this.world.getHeight(x, z);
+      // Half the attempts look underground, near the player's own depth.
+      let y = top + 1;
+      if (this.random.float() < 0.5) {
+        const start = Math.min(top - 4, Math.floor(p.y) + Math.floor(this.random.spread() * 16));
+        y = -1e9;
+        for (let yy = start; yy > start - 16 && yy > this.world.dim.minY + 1; yy--) {
+          if (this.pathfinder.standable(x, yy, z, 2) && this.content.blocks.solid[this.world.getState(x, yy - 1, z)] === 1) {
+            y = yy;
+            break;
+          }
+        }
+        if (y === -1e9) continue;
+      }
+      if (Math.hypot(x - p.x, y - p.y, z - p.z) < 20) continue;
+      this.trySpawnHostile(hostiles, x, y, z, daylight);
+    }
+  }
+
+  /** Places one hostile group at x,y,z if it is dark enough and the ground suits one of them. */
+  trySpawnHostile(candidates: readonly CreatureDef[], x: number, y: number, z: number, daylight: boolean): number {
+    const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
+    if (!chunk || chunk.status < 4) return 0;
+    const light = this.world.getLight(x, y, z);
+    const effective = Math.max(light & 15, daylight ? light >> 4 : 0);
+    const ground = this.content.blocks.defOf(this.world.getState(x, y - 1, z)).id;
+    const biome = this.content.biomes.get(chunk.biomes[((z & 15) << 4) | (x & 15)]!);
+    const fits = candidates.filter((d) => effective <= (d.spawn!.maxLight ?? 7) && d.spawn!.on.includes(ground) && (d.spawn!.biomes.includes(biome.category) || d.spawn!.biomes.includes(biome.id)));
+    if (fits.length === 0) return 0;
+    let roll = this.random.float() * fits.reduce((n, d) => n + d.spawn!.weight, 0);
+    let def = fits[0]!;
+    for (const d of fits) {
+      roll -= d.spawn!.weight;
+      if (roll <= 0) {
+        def = d;
+        break;
+      }
+    }
+    if (!this.pathfinder.standable(x, y, z, Math.ceil(def.height))) return 0;
+    const [lo, hi] = def.spawn!.group;
+    const n = lo + Math.floor(this.random.float() * (hi - lo + 1));
+    let placed = 0;
+    for (let i = 0; i < n * 3 && placed < n; i++) {
+      const sx = x + (i === 0 ? 0 : Math.floor(this.random.spread() * 3));
+      const sz = z + (i === 0 ? 0 : Math.floor(this.random.spread() * 3));
+      if (!this.world.isLoaded(sx, sz) || !this.pathfinder.standable(sx, y, sz, Math.ceil(def.height))) continue;
+      if (this.content.blocks.solid[this.world.getState(sx, y - 1, sz)] !== 1) continue;
+      if (this.spawn(def.id, sx + 0.5, y, sz + 0.5, { persistent: false })) placed++;
+    }
+    return placed;
+  }
+
+  /* ----------------------------------------- projectiles ----------------------------------------- */
+
+  /** A creature fires at a player's chest, aiming a little high to allow for the drop. */
+  private shoot(c: Creature, p: CreaturePlayer, damage: number): void {
+    const sx = c.x, sy = c.y + c.def.height * 0.8, sz = c.z;
+    const tx = p.x, ty = p.y + 1.1, tz = p.z;
+    const dist = Math.hypot(tx - sx, tz - sz);
+    const speed = 1.4;
+    const t = Math.max(1, dist / speed);
+    // Inaccuracy grows a little with distance.
+    const spread = 0.04 * dist;
+    const vx = (tx - sx) / t + this.random.spread() * spread * 0.1;
+    const vz = (tz - sz) / t + this.random.spread() * spread * 0.1;
+    const vy = (ty - sy) / t + 0.5 * PROJECTILE_GRAVITY * t;
+    this.events.push({ id: c.id, event: 'attack' });
+    this.addProjectile('thorn', sx, sy, sz, vx, vy, vz, damage * this.damageScale, c.def.id, '');
+  }
+
+  /** A player's arrow, from the eye along the look direction. */
+  fireArrow(playerId: string, x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, power: number): Projectile {
+    const speed = 0.6 + power * 2.2;
+    return this.addProjectile('arrow', x + dirX * 0.4, y + dirY * 0.4, z + dirZ * 0.4, dirX * speed, dirY * speed, dirZ * speed, 1 + Math.round(power * power * 7), '', playerId);
+  }
+
+  private addProjectile(kind: Projectile['kind'], x: number, y: number, z: number, vx: number, vy: number, vz: number, damage: number, fromCreature: string, fromPlayer: string): Projectile {
+    const pr: Projectile = { id: this.nextProjectileId++, kind, x, y, z, vx, vy, vz, damage, age: 0, fromCreature, fromPlayer, stuck: false };
+    this.projectiles.set(pr.id, pr);
+    this.projectilesSpawned.push(pr.id);
+    return pr;
+  }
+
+  private tickProjectiles(players: readonly CreaturePlayer[]): void {
+    for (const pr of [...this.projectiles.values()]) {
+      pr.age++;
+      if (pr.stuck) {
+        if (pr.age > 200) this.removeProjectile(pr.id);
+        continue;
+      }
+      if (pr.age > 400 || pr.y < this.world.dim.minY - 16 || !this.world.isLoaded(Math.floor(pr.x), Math.floor(pr.z))) {
+        this.removeProjectile(pr.id);
+        continue;
+      }
+      const len = Math.hypot(pr.vx, pr.vy, pr.vz);
+      // Blocks: the first solid face along this tick's travel.
+      const hit = len > 1e-6 ? raycastBlocks(this.world, this.content.blocks, pr.x, pr.y, pr.z, pr.vx / len, pr.vy / len, pr.vz / len, len) : null;
+      const travel = hit ? hit.distance : len;
+      // Bodies: players (from creatures) and creatures (from players), whichever is nearest first.
+      let bestT = travel;
+      let victim: { player?: CreaturePlayer; creature?: Creature } | null = null;
+      for (const p of players) {
+        if (p.dead || p.mode === 'spectate' || p.id === pr.fromPlayer || pr.fromPlayer) continue;
+        const t = segmentBox(pr, len, p.x, p.y, p.z, 0.6, 1.8);
+        if (t < bestT) {
+          bestT = t;
+          victim = { player: p };
+        }
+      }
+      if (pr.fromPlayer) {
+        for (const c of this.all.values()) {
+          const t = segmentBox(pr, len, c.x, c.y, c.z, c.def.width, c.def.height);
+          if (t < bestT) {
+            bestT = t;
+            victim = { creature: c };
+          }
+        }
+      }
+      if (victim?.player) {
+        this.onHitPlayer?.(victim.player.id, pr.damage, pr.fromCreature, 'projectile', pr.x - pr.vx, pr.z - pr.vz);
+        this.removeProjectile(pr.id);
+        continue;
+      }
+      if (victim?.creature) {
+        this.damage(victim.creature, pr.damage, { playerId: pr.fromPlayer, fromX: pr.x - pr.vx * 3, fromZ: pr.z - pr.vz * 3, knockback: 0.3 });
+        this.removeProjectile(pr.id);
+        continue;
+      }
+      if (hit) {
+        // Stick in the block where it struck.
+        const k = Math.max(0, hit.distance - 0.05) / (len || 1);
+        pr.x += pr.vx * k;
+        pr.y += pr.vy * k;
+        pr.z += pr.vz * k;
+        pr.vx = pr.vy = pr.vz = 0;
+        pr.stuck = true;
+        pr.age = 0;
+        continue;
+      }
+      pr.x += pr.vx;
+      pr.y += pr.vy;
+      pr.z += pr.vz;
+      pr.vy -= PROJECTILE_GRAVITY;
+      pr.vx *= 0.99;
+      pr.vy *= 0.99;
+      pr.vz *= 0.99;
+    }
+  }
+
+  removeProjectile(id: number): void {
+    if (this.projectiles.delete(id)) this.projectilesRemoved.push(id);
   }
 
   /* ----------------------------------------- persistence ----------------------------------------- */
@@ -595,6 +877,17 @@ export class CreatureSystem {
         }
       }
       for (const e of this.events) if (known.has(e.id)) p.send({ t: 'creatureEvent', id: e.id, event: e.event });
+      // Projectiles are few and fast: every one in view, every tick.
+      const shots: number[] = [];
+      const kinds: string[] = [];
+      for (const pr of this.projectiles.values()) {
+        if (!p.sent.has(chunkKey(blockToChunk(Math.floor(pr.x)), blockToChunk(Math.floor(pr.z))))) continue;
+        if (pr.stuck && !this.projectilesSpawned.includes(pr.id) && pr.age > 1) continue;
+        shots.push(pr.id, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz);
+        kinds.push(pr.kind);
+      }
+      if (shots.length > 0) p.send({ t: 'projectiles', data: Float64Array.from(shots), kinds });
+      if (this.projectilesRemoved.length > 0) p.send({ t: 'projectileRemove', ids: [...this.projectilesRemoved] });
       if (moves.length > 0) p.send({ t: 'creatureMove', data: Float64Array.from(moves) });
       if (gone.length > 0) p.send({ t: 'creatureRemove', ids: gone, died: false });
       if (died.length > 0) p.send({ t: 'creatureRemove', ids: died, died: true });
@@ -607,6 +900,8 @@ export class CreatureSystem {
     }
     this.removed.length = 0;
     this.events.length = 0;
+    this.projectilesRemoved.length = 0;
+    this.projectilesSpawned.length = 0;
   }
 
   forgetPlayer(id: string): void {
@@ -621,3 +916,30 @@ export class CreatureSystem {
 
 /** Passive creatures allowed within 96 blocks of each player before more stop appearing. */
 export const PASSIVE_CAP = 12;
+/** Hostile creatures allowed within 128 blocks of each player. */
+export const HOSTILE_CAP = 16;
+export const PROJECTILE_GRAVITY = 0.05;
+
+/** Distance along a projectile's travel this tick to a body's box, or Infinity. */
+const segmentBox = (pr: Projectile, len: number, x: number, y: number, z: number, w: number, h: number): number => {
+  if (len < 1e-6) return Infinity;
+  const o = [pr.x, pr.y, pr.z];
+  const d = [pr.vx / len, pr.vy / len, pr.vz / len];
+  const lo = [x - w / 2 - 0.1, y - 0.1, z - w / 2 - 0.1];
+  const hi = [x + w / 2 + 0.1, y + h + 0.1, z + w / 2 + 0.1];
+  let tmin = 0;
+  let tmax = len;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]!) < 1e-9) {
+      if (o[a]! < lo[a]! || o[a]! > hi[a]!) return Infinity;
+      continue;
+    }
+    let t1 = (lo[a]! - o[a]!) / d[a]!;
+    let t2 = (hi[a]! - o[a]!) / d[a]!;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  return tmin;
+};

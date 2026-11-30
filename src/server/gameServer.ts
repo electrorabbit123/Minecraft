@@ -71,6 +71,8 @@ const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
 const CHUNK_SENDS_PER_TICK = 8;
 const NEIGHBOUR_UPDATE_BUDGET = 4096;
+/** Creature damage to players by difficulty. */
+const DIFFICULTY_DAMAGE: Record<Difficulty, number> = { peaceful: 0.5, easy: 0.6, normal: 1, hard: 1.5 };
 /** Most blocks one /fill may change. */
 const FILL_LIMIT = 32768;
 /** Ticks everyone must have been in bed before the night passes. */
@@ -136,6 +138,8 @@ export class ServerPlayer implements ItemPlayer {
   spawnPoint: { x: number; y: number; z: number } | null = null;
   sleeping: { x: number; y: number; z: number; since: number } | null = null;
   dead = false;
+  /** Tick the bow started being drawn, or -1. */
+  drawingSince = -1;
   /** Tick of the last melee swing (attack recovery). */
   lastAttackTick = -1000;
   /** Item held in the main hand, for creatures that follow food. */
@@ -224,6 +228,18 @@ export class GameServer {
     this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
     this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
     this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
+    this.creatures.onHitPlayer = (playerId, damage, by, kind, fromX, fromZ) => {
+      const p = this.players.find((q) => q.id === playerId);
+      if (!p || p.phase !== 'playing') return;
+      const dealt = this.survival.damage(p, damage, kind, by);
+      if (dealt <= 0 || p.dead) return;
+      // Knock the player away from the hit.
+      const dx = p.x - fromX;
+      const dz = p.z - fromZ;
+      const len = Math.hypot(dx, dz) || 1;
+      p.endpoint.send({ t: 'knockback', vx: (dx / len) * 0.4, vy: 0.3, vz: (dz / len) * 0.4 });
+      if (p.sleeping) this.wake(p, false);
+    };
     this.creatures.onKill = (playerId, c, xp) => {
       const p = this.players.find((q) => q.id === playerId);
       if (!p) return;
@@ -236,8 +252,9 @@ export class GameServer {
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
     this.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, meta.difficulty, {
-      onDeath: (p, cause) => {
-        for (const other of this.players) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params: { name: p.name } });
+      onDeath: (p, cause, by) => {
+        const params: Record<string, string> = { name: p.name, ...(by ? { creature: `@creature.${by.replace(':', '.')}` } : {}) };
+        for (const other of this.players) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params });
         log.info('Player died', { player: p.id, cause });
       },
     });
@@ -507,8 +524,10 @@ export class GameServer {
         break;
       case 'useItem':
         if (player.phase !== 'playing' || player.mode === 'spectate') break;
-        if (msg.state === 'stop') this.survival.stopEating(player);
-        else if (!this.itemSystem.useHeld(player)) this.survival.startEating(player);
+        if (msg.state === 'stop') {
+          this.survival.stopEating(player);
+          this.releaseBow(player);
+        } else if (!this.itemSystem.useHeld(player) && !this.startBow(player)) this.survival.startEating(player);
         break;
       case 'openInventory':
         if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
@@ -912,6 +931,39 @@ export class GameServer {
     }
   }
 
+  /** Starts drawing a held bow if the player has arrows (or is in creative). */
+  private startBow(player: ServerPlayer): boolean {
+    const held = player.items.held();
+    if (!held || !this.content.items.get(held.item)?.tags.has('bow')) return false;
+    if (player.mode !== 'build' && !player.items.inventory.slots.some((s) => s && this.content.items.get(s.item)?.tags.has('arrow'))) return false;
+    player.drawingSince = this.tickCount;
+    return true;
+  }
+
+  /** Letting go of the use button fires the drawn bow; power grows over the first second. */
+  private releaseBow(player: ServerPlayer): void {
+    const since = player.drawingSince;
+    player.drawingSince = -1;
+    if (since < 0) return;
+    const held = player.items.held();
+    if (!held || !this.content.items.get(held.item)?.tags.has('bow')) return;
+    const ticks = this.tickCount - since;
+    if (ticks < 3) return;
+    const power = Math.min(1, ticks / 20);
+    if (player.mode !== 'build') {
+      const inv = player.items.inventory;
+      const i = inv.slots.findIndex((s) => s && this.content.items.get(s.item)?.tags.has('arrow'));
+      if (i < 0) return;
+      const a = inv.slots[i]!;
+      inv.slots[i] = a.count > 1 ? { ...a, count: a.count - 1 } : null;
+      inv.markChanged();
+      const worn = applyWear(this.content.items, held, 1);
+      this.itemSystem.setHeld(player, worn);
+    }
+    const look = lookVector(player.yaw, player.pitch);
+    this.creatures.fireArrow(player.id, player.x, player.y + this.content.physics.player.eyeHeight, player.z, look.x, look.y, look.z, power);
+  }
+
   /** Night (the sun well below the horizon) or a thunderstorm. */
   canSleepNow(): boolean {
     const f = (((this.meta.dayTime % this.dimension.dayLength) + this.dimension.dayLength) % this.dimension.dayLength) / this.dimension.dayLength;
@@ -932,6 +984,12 @@ export class GameServer {
     if (!this.canSleepNow()) {
       player.endpoint.send({ t: 'notice', level: 'info', key: 'bed.not_night' });
       return;
+    }
+    for (const c of this.creatures.all.values()) {
+      if (c.def.category === 'hostile' && Math.hypot(c.x - head.x - 0.5, c.y - head.y, c.z - head.z - 0.5) < 8) {
+        player.endpoint.send({ t: 'notice', level: 'warn', key: 'bed.monsters' });
+        return;
+      }
     }
     if (this.players.some((p) => p !== player && p.sleeping && p.sleeping.x === head.x && p.sleeping.y === head.y && p.sleeping.z === head.z)) {
       player.endpoint.send({ t: 'notice', level: 'info', key: 'bed.occupied' });
@@ -1173,6 +1231,8 @@ export class GameServer {
       },
     );
     this.creatures.spawningEnabled = this.meta.rules.creatureSpawning;
+    this.creatures.hostileSpawning = this.meta.difficulty !== 'peaceful';
+    this.creatures.damageScale = DIFFICULTY_DAMAGE[this.meta.difficulty];
     this.creatures.tick(playing, this.isDaylight());
     this.creatures.replicate(playing);
     this.survival.tick(playing);

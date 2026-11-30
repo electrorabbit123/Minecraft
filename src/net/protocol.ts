@@ -337,6 +337,23 @@ export interface CreatureEventMsg {
   id: number;
   event: 'hurt' | 'attack';
 }
+/** Projectiles in view this tick: flat [id, x, y, z, vx, vy, vz] records, with their kinds. */
+export interface ProjectilesMsg {
+  t: 'projectiles';
+  data: Float64Array;
+  kinds: string[];
+}
+export interface ProjectileRemoveMsg {
+  t: 'projectileRemove';
+  ids: number[];
+}
+/** Push the player (melee hits, explosions later); added to the client's velocity. */
+export interface KnockbackMsg {
+  t: 'knockback';
+  vx: number;
+  vy: number;
+  vz: number;
+}
 /** Active status effects and the attribute values they result in. */
 export interface EffectsMsg {
   t: 'effects';
@@ -379,6 +396,8 @@ export interface DeathMsg {
   cause: string;
   /** Experience level that was lost. */
   level: number;
+  /** Creature responsible, if any (for the message). */
+  by?: string;
 }
 /** A chest's lid opened (someone is looking inside) or closed; clients animate it. */
 export interface ChestLidMsg {
@@ -424,6 +443,9 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | ProjectilesMsg
+  | ProjectileRemoveMsg
+  | KnockbackMsg
   | CreatureSpawnMsg
   | CreatureMoveMsg
   | CreatureRemoveMsg

@@ -764,5 +764,96 @@
     ]
    }
   ]
+ },
+ "creatures/gloomwalker": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:gloom_flesh",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 0,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:iron_ingot",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.03
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "creatures/thornslinger": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:thorn",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:stick",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 0,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "creatures/cave_skitter": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:silk",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 0,
+        "max": 2
+       }
+      ]
+     }
+    ]
+   }
+  ]
  }
 }

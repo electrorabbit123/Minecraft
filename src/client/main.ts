@@ -319,7 +319,8 @@ class App {
             this.lockPointer();
           }
         },
-        onNotice: (level, key, params) => this.hud.notice(level, t(key, params)),
+        // Parameters written "@key" are names to translate (e.g. a creature in a death message).
+        onNotice: (level, key, params) => this.hud.notice(level, t(key, params && Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('@') ? t(v.slice(1)) : v])))),
         onInventoryChange: () => this.refreshHud(),
         onWindow: (msg) => {
           if (msg) {
@@ -346,9 +347,9 @@ class App {
           }
         },
         onStats: (values) => this.screens.updateStats(values),
-        onDeath: (cause, level) => {
+        onDeath: (cause, level, by) => {
           // Show the screen first so releasing the pointer is not taken as a request to pause.
-          this.screens.show('death', { cause, level });
+          this.screens.show('death', { cause, level, creature: by ? t(`creature.${by.replace(':', '.')}`) : '' });
           if (document.pointerLockElement) document.exitPointerLock();
         },
         onFatal: (key, detail) => this.fail(t(key), detail),
@@ -439,7 +440,9 @@ class App {
     const info = game.debugInfo();
     this.hud.updateHotbar(game.inventory, game.selectedSlot);
     this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, game.mode === 'survive');
-    this.hud.updateVitals(game.vitals, game.mode === 'survive' && !game.dead);
+    // The eating bar doubles as the bow's draw meter.
+    const drawing = game.drawingSince !== null ? Math.min(1, (performance.now() - game.drawingSince) / 1000) : null;
+    this.hud.updateVitals(drawing !== null && game.vitals ? { ...game.vitals, eating: Math.round((1 - drawing) * 100), eatTotal: 100 } : game.vitals, game.mode === 'survive' && !game.dead);
     this.hud.updateEffects(game.effects, 1000 / 20);
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);
