@@ -23,13 +23,14 @@ Shift crouch / fly down, Ctrl sprint, left click dig, right click place / use / 
 Commands: `/time set noon|midnight|<ticks>`, `/time add|freeze|unfreeze|query`, `/tp x y z` (`~` relative),
 `/gamemode survival|creative|spectator`, `/give <item> [count]`, `/clear`, `/kill`, `/heal`, `/xp <n>`,
 `/difficulty [peaceful|easy|normal|hard]`, `/effect give <effect> [seconds] [level]` / `/effect clear`,
-`/weather clear|rain|thunder [seconds]`, `/save`, `/seed`.
+`/weather clear|rain|thunder [seconds]`, `/summon <creature> [x y z]`, `/fill x1 y1 z1 x2 y2 z2 <block>`,
+`/gamerule creatureSpawning|weatherCycle [true|false]`, `/kill creatures`, `/save`, `/seed`.
 
 ## Develop
 
 ```
 npm run typecheck    # TypeScript, strict
-npm test             # 113 headless unit/integration tests (node:test)
+npm test             # 117 headless unit/integration tests (node:test)
 npm run validate     # content, texture and localization checks (fails CI on errors)
 npm run e2e          # boots the built game in headless Chromium and plays it
 npm run genmap -- --seed loam --slice   # world-generation debug maps in test-output/genmap

@@ -836,5 +836,92 @@
     }
    ]
   }
+ },
+ {
+  "id": "lw:raw_flank",
+  "texture": "item_raw_flank",
+  "tags": [
+   "meat",
+   "raw_meat"
+  ],
+  "food": {
+   "nutrition": 3,
+   "saturation": 0.3
+  }
+ },
+ {
+  "id": "lw:seared_flank",
+  "texture": "item_seared_flank",
+  "tags": [
+   "meat"
+  ],
+  "food": {
+   "nutrition": 8,
+   "saturation": 0.8
+  }
+ },
+ {
+  "id": "lw:raw_hock",
+  "texture": "item_raw_hock",
+  "tags": [
+   "meat",
+   "raw_meat"
+  ],
+  "food": {
+   "nutrition": 3,
+   "saturation": 0.3
+  }
+ },
+ {
+  "id": "lw:roast_hock",
+  "texture": "item_roast_hock",
+  "tags": [
+   "meat"
+  ],
+  "food": {
+   "nutrition": 8,
+   "saturation": 0.8
+  }
+ },
+ {
+  "id": "lw:raw_fowl",
+  "texture": "item_raw_fowl",
+  "tags": [
+   "meat",
+   "raw_meat"
+  ],
+  "food": {
+   "nutrition": 2,
+   "saturation": 0.3,
+   "effects": [
+    {
+     "id": "hunger",
+     "seconds": 15,
+     "level": 1
+    }
+   ]
+  }
+ },
+ {
+  "id": "lw:cooked_fowl",
+  "texture": "item_cooked_fowl",
+  "tags": [
+   "meat"
+  ],
+  "food": {
+   "nutrition": 6,
+   "saturation": 0.6
+  }
+ },
+ {
+  "id": "lw:hide",
+  "texture": "item_hide",
+  "tags": [
+   "hide"
+  ]
+ },
+ {
+  "id": "lw:feather",
+  "texture": "item_feather"
  }
 ]

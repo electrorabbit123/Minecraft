@@ -1252,5 +1252,77 @@
    "count": 1
   },
   "category": "misc"
+ },
+ {
+  "id": "lw:seared_flank",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_flank",
+  "result": {
+   "item": "lw:seared_flank"
+  },
+  "time": 200,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:seared_flank_smoking",
+  "type": "processing",
+  "machine": "smoking",
+  "input": "lw:raw_flank",
+  "result": {
+   "item": "lw:seared_flank"
+  },
+  "time": 100,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:roast_hock",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_hock",
+  "result": {
+   "item": "lw:roast_hock"
+  },
+  "time": 200,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:roast_hock_smoking",
+  "type": "processing",
+  "machine": "smoking",
+  "input": "lw:raw_hock",
+  "result": {
+   "item": "lw:roast_hock"
+  },
+  "time": 100,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:cooked_fowl",
+  "type": "processing",
+  "machine": "smelting",
+  "input": "lw:raw_fowl",
+  "result": {
+   "item": "lw:cooked_fowl"
+  },
+  "time": 200,
+  "xp": 0.35,
+  "category": "smelting"
+ },
+ {
+  "id": "lw:cooked_fowl_smoking",
+  "type": "processing",
+  "machine": "smoking",
+  "input": "lw:raw_fowl",
+  "result": {
+   "item": "lw:cooked_fowl"
+  },
+  "time": 100,
+  "xp": 0.35,
+  "category": "smelting"
  }
 ]

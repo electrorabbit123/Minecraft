@@ -21,6 +21,7 @@ export const buildTextureLayers = (content: GameContent, textures: TextureSet): 
   for (const item of content.items.defs.values()) if (item.texture && !names.includes(item.texture)) names.push(item.texture);
   for (let i = 0; i < CRACK_STAGES; i++) names.push(`crack_${i}`);
   for (const n of EFFECT_TEXTURES) names.push(n);
+  for (const n of content.creatures.textureNames) if (!names.includes(n)) names.push(n);
   const baked = bakeTextures(textures, names);
   return { tiles: baked.tiles, layerOf: new Map(names.map((n, i) => [n, i])), missing: baked.missing };
 };

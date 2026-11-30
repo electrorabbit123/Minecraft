@@ -1532,5 +1532,243 @@
    "#e7c25a"
   ],
   "seed": 322
+ },
+ "item_raw_flank": {
+  "gen": "meat",
+  "colors": [
+   "#5a1414",
+   "#9c2a2a",
+   "#c94a4a",
+   "#e8b0a0"
+  ],
+  "seed": 350
+ },
+ "item_seared_flank": {
+  "gen": "meat",
+  "colors": [
+   "#3a1e0e",
+   "#6e3a18",
+   "#9a5a2a",
+   "#c98a4a"
+  ],
+  "seed": 360
+ },
+ "item_raw_hock": {
+  "gen": "meat",
+  "colors": [
+   "#7a3a3a",
+   "#c06a6a",
+   "#e8a0a0",
+   "#f4d0c8"
+  ],
+  "seed": 351
+ },
+ "item_roast_hock": {
+  "gen": "meat",
+  "colors": [
+   "#4a240e",
+   "#8a4a1e",
+   "#b8743a",
+   "#e0a868"
+  ],
+  "seed": 361
+ },
+ "item_raw_fowl": {
+  "gen": "meat",
+  "colors": [
+   "#9a7a6a",
+   "#d8b8a8",
+   "#f0d8c8",
+   "#fff0e8"
+  ],
+  "seed": 352
+ },
+ "item_cooked_fowl": {
+  "gen": "meat",
+  "colors": [
+   "#5a3414",
+   "#9a6028",
+   "#c88a44",
+   "#ecc080"
+  ],
+  "seed": 362
+ },
+ "item_hide": {
+  "gen": "lump",
+  "colors": [
+   "#4a2e18",
+   "#7a4e2a",
+   "#a06c3c",
+   "#c8945a"
+  ],
+  "seed": 370
+ },
+ "item_feather": {
+  "gen": "feather",
+  "colors": [
+   "#b8b0a0",
+   "#e8e0d0",
+   "#ffffff",
+   "#6a5a4a"
+  ],
+  "seed": 371
+ },
+ "mossback_hide": {
+  "gen": "mottle",
+  "colors": [
+   "#4a3420",
+   "#5e4228",
+   "#6e4e30",
+   "#7c5a38"
+  ],
+  "seed": 400,
+  "scale": 3
+ },
+ "mossback_moss": {
+  "gen": "mottle",
+  "colors": [
+   "#2e5a1e",
+   "#3e7428",
+   "#4e8a32",
+   "#62a03e"
+  ],
+  "seed": 401,
+  "scale": 2
+ },
+ "mossback_leg": {
+  "gen": "mottle",
+  "colors": [
+   "#2e2014",
+   "#3a2a1a",
+   "#46321e"
+  ],
+  "seed": 402,
+  "scale": 3
+ },
+ "mossback_horn": {
+  "gen": "mottle",
+  "colors": [
+   "#b8a888",
+   "#d0c4a4",
+   "#e4dcc0"
+  ],
+  "seed": 403,
+  "scale": 2
+ },
+ "mossback_face": {
+  "gen": "creature_face",
+  "base": "mossback_hide",
+  "colors": [
+   "#141008",
+   "#f0e8d8",
+   "#3a2a1a"
+  ],
+  "seed": 404,
+  "feature": "muzzle"
+ },
+ "bristlehog_hide": {
+  "gen": "mottle",
+  "colors": [
+   "#5a3e30",
+   "#6e4c3a",
+   "#7e5a44",
+   "#8a6650"
+  ],
+  "seed": 410,
+  "scale": 2
+ },
+ "bristlehog_bristle": {
+  "gen": "mottle",
+  "colors": [
+   "#1e1612",
+   "#2a201a",
+   "#362a22"
+  ],
+  "seed": 411,
+  "scale": 1
+ },
+ "bristlehog_leg": {
+  "gen": "mottle",
+  "colors": [
+   "#3a2820",
+   "#463226",
+   "#523c2e"
+  ],
+  "seed": 412,
+  "scale": 2
+ },
+ "bristlehog_snout": {
+  "gen": "creature_face",
+  "base": "bristlehog_hide",
+  "colors": [
+   "#2a1814",
+   "#c89080",
+   "#d8a090"
+  ],
+  "seed": 413,
+  "feature": "snout"
+ },
+ "bristlehog_face": {
+  "gen": "creature_face",
+  "base": "bristlehog_hide",
+  "colors": [
+   "#100a08",
+   "#e8d8c8",
+   "#8a5a44"
+  ],
+  "seed": 414,
+  "feature": "tusks"
+ },
+ "dunfowl_feathers": {
+  "gen": "mottle",
+  "colors": [
+   "#7a5e3a",
+   "#94744a",
+   "#a8875a",
+   "#bc9a6a"
+  ],
+  "seed": 420,
+  "scale": 2
+ },
+ "dunfowl_wing": {
+  "gen": "mottle",
+  "colors": [
+   "#5a4228",
+   "#6e5232",
+   "#82623e"
+  ],
+  "seed": 421,
+  "scale": 2
+ },
+ "dunfowl_beak": {
+  "gen": "mottle",
+  "colors": [
+   "#c8781e",
+   "#e0902a",
+   "#f0a83a"
+  ],
+  "seed": 422,
+  "scale": 2
+ },
+ "dunfowl_crest": {
+  "gen": "mottle",
+  "colors": [
+   "#8a1e1e",
+   "#b02a2a",
+   "#c83a3a"
+  ],
+  "seed": 423,
+  "scale": 2
+ },
+ "dunfowl_face": {
+  "gen": "creature_face",
+  "base": "dunfowl_feathers",
+  "colors": [
+   "#0a0806",
+   "#f8f0e0",
+   "#94744a"
+  ],
+  "seed": 424,
+  "feature": "bird"
  }
 }

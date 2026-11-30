@@ -83,6 +83,9 @@ try {
   await page.waitForFunction(`window.__lw && ${g} && ${g}.isReady`, undefined, { timeout: 180_000 });
   await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 120_000 });
   check((await page.evaluate(`${g}.mode`)) === 'survive', 'the world opened in survival');
+  // Wild animals wandering into the way would make the scripted clicks below unpredictable.
+  await page.evaluate(`${g}.sendCommand('/gamerule creatureSpawning false')`);
+  await page.evaluate(`${g}.sendCommand('/kill creatures')`);
   check((await page.evaluate(`${g}.inventory.every((s) => s === null)`)) === true, 'a survival player starts with an empty inventory');
 
   /* ---- dig by holding the mouse ---- */
@@ -373,6 +376,52 @@ try {
   await page.waitForFunction(`window.__lw.app.screens.active === null && ${g}.sleeping === null`, undefined, { timeout: 30_000 });
   const frac = await page.evaluate(`(${g}.dayTime % ${g}.dayLength) / ${g}.dayLength`);
   check(frac < 0.1, `sleeping skipped to the morning (day fraction ${Number(frac).toFixed(3)})`);
+  /* ---- creatures: hit one with a mouse click ---- */
+  step = 'creatures';
+  // A small walled pen of stone so terrain and wandering cannot spoil the test.
+  const base = await page.evaluate(`(() => { const b = ${g}.body; return { x: Math.floor(b.x), y: Math.floor(b.y) + 6, z: Math.floor(b.z) }; })()`);
+  const run = (c: string): Promise<void> => page.evaluate(`${g}.sendCommand(${JSON.stringify(c)})`);
+  await run(`/fill ${base.x - 4} ${base.y - 1} ${base.z - 4} ${base.x + 4} ${base.y + 3} ${base.z + 4} stone`);
+  await run(`/fill ${base.x - 3} ${base.y} ${base.z - 3} ${base.x + 3} ${base.y + 3} ${base.z + 3} air`);
+  await run(`/tp ${base.x + 0.5} ${base.y} ${base.z + 2.5}`);
+  await page.waitForFunction(`Math.abs(${g}.body.y - ${base.y}) < 0.1`, undefined, { timeout: 15_000 });
+  await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+  const me2 = { x: base.x + 0.5, y: base.y, z: base.z + 2.5 };
+  const knownBefore = await page.evaluate(`JSON.stringify([...${g}.creatures.keys()])`);
+  const summonCmd = `/summon mossback ${me2.x.toFixed(2)} ${(me2.y + 0.2).toFixed(2)} ${(me2.z - 2).toFixed(2)}`;
+  await page.evaluate(`${g}.sendCommand(${JSON.stringify(summonCmd)})`);
+  await page.waitForFunction(`${g}.creatures.size > 0`, undefined, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  // The new mossback next to where we summoned it (not a wild animal that appeared meanwhile).
+  await page.waitForFunction(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return true; return false; })()`, undefined, { timeout: 15_000 });
+  const victim = await page.evaluate(`(() => { const old = new Set(${knownBefore}); for (const c of ${g}.creatures.values()) if (!old.has(c.id) && c.def.id === 'lw:mossback' && Math.hypot(c.rx - ${me2.x}, c.rz - ${me2.z}) < 6) return { id: c.id, x: c.rx, y: c.ry, z: c.rz }; return null; })()`);
+  await page.evaluate(`${g}.sendCommand(${JSON.stringify(`/tp ${victim.x.toFixed(2)} ${victim.y.toFixed(2)} ${(victim.z + 2.2).toFixed(2)}`)})`);
+  await page.waitForTimeout(600);
+  await page.evaluate(`(() => { const send = ${g}.endpoint.send.bind(${g}.endpoint); window.__sent2 = []; ${g}.endpoint.send = (m, t) => { if (m.t !== 'move') window.__sent2.push(m.t); return send(m, t); }; })()`);
+  // Aim at its middle and click; it may wander, so re-aim and try again until a hit lands.
+  let targeted = false;
+  let hitLanded = false;
+  for (let i = 0; i < 25 && !hitLanded; i++) {
+    const v = await page.evaluate(`(() => { const c = ${g}.creatures.get(${victim.id}); return c && { x: c.rx, y: c.ry + c.def.height / 2, z: c.rz }; })()`);
+    if (!v) break;
+    const e = await page.evaluate(`(() => { const b = ${g}.body; return { x: b.x, y: b.y + 1.62, z: b.z }; })()`);
+    if (Math.hypot(v.x - e.x, v.z - e.z) > 2.6) {
+      await page.evaluate(`${g}.sendCommand(${JSON.stringify(`/tp ${v.x.toFixed(2)} ${(v.y - 0.5).toFixed(2)} ${(v.z + 2).toFixed(2)}`)})`);
+      await page.waitForTimeout(300);
+      continue;
+    }
+    const d = { x: v.x - e.x, y: v.y - e.y, z: v.z - e.z };
+    await look(Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+    await page.waitForTimeout(100);
+    if (!(await page.evaluate(`!!${g}.targetCreature && ${g}.targetCreature.id === ${victim.id}`))) continue;
+    targeted = true;
+    await page.mouse.click(640, 360, { button: 'left' });
+    hitLanded = await page.waitForFunction(`(() => { const c = ${g}.creatures.get(${victim.id}); return !c || performance.now() - c.hurtAt < 2000; })()`, undefined, { timeout: 1500 }).then(() => true, () => false);
+  }
+  check(targeted, 'the crosshair picks out the creature');
+  if (!hitLanded) console.log('attack diagnostics:', await page.evaluate(`JSON.stringify({ sent: window.__sent2, victim: (() => { const c = ${g}.creatures.get(${victim.id}); return c && { x: c.rx, y: c.ry, z: c.rz, hurtAt: c.hurtAt, now: performance.now() }; })(), body: { x: ${g}.body.x, y: ${g}.body.y, z: ${g}.body.z }, mode: ${g}.mode })`));
+  check(hitLanded, 'clicking hits the creature (it flashes red)');
+  await page.screenshot({ path: `${shots}/15-creature-hit.png` });
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {
   failures.push(`exception during "${step}": ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);

@@ -51,6 +51,8 @@ export interface WorldMeta {
   timeFrozen: boolean;
   defaultMode: GameMode;
   difficulty: Difficulty;
+  /** World rules that can be switched with /gamerule. */
+  rules: { creatureSpawning: boolean; weatherCycle: boolean };
   /** Current weather and ticks until it changes. */
   weather: { kind: WeatherKind; ticks: number };
   spawn: { x: number; y: number; z: number } | null;
@@ -192,6 +194,10 @@ const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
     dayTime: Math.max(0, num(m.dayTime, 0)),
     timeFrozen: m.timeFrozen === true,
     defaultMode: validMode(m.defaultMode),
+    rules: (() => {
+      const r = (m.rules ?? {}) as Record<string, unknown>;
+      return { creatureSpawning: r.creatureSpawning !== false, weatherCycle: r.weatherCycle !== false };
+    })(),
     weather: (() => {
       const w = m.weather as { kind?: unknown; ticks?: unknown } | undefined;
       return w && WEATHER_KINDS.includes(w.kind as WeatherKind) && typeof w.ticks === 'number' && w.ticks > 0 ? { kind: w.kind as WeatherKind, ticks: Math.floor(w.ticks) } : { kind: 'clear' as WeatherKind, ticks: 12000 };

@@ -19,10 +19,12 @@ export const GENERAL_STATS = [
   'food_eaten',
   'blocks_placed',
   'times_slept',
+  'creatures_killed',
+  'damage_dealt',
 ] as const;
 export type GeneralStat = (typeof GENERAL_STATS)[number];
 
-export const STAT_KINDS = ['mined', 'crafted', 'placed', 'eaten', 'killed_by'] as const;
+export const STAT_KINDS = ['mined', 'crafted', 'placed', 'eaten', 'killed_by', 'killed'] as const;
 export type StatKind = (typeof STAT_KINDS)[number];
 
 /** Upper bound on distinct counters per player, so saved data cannot grow without limit. */

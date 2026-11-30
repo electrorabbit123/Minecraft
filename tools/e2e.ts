@@ -183,6 +183,11 @@ try {
   const shotFly = await page.screenshot({ path: `${shots}/04-flying.png` });
   check(imageVariety(shotFly).colours > 60, 'the view from above shows varied terrain');
 
+  // Animals wandering in front of the camera would (rightly) take the clicks meant for blocks.
+  await page.evaluate(`${game}.sendCommand('/gamerule creatureSpawning false')`);
+  await page.evaluate(`${game}.sendCommand('/kill creatures')`);
+  await page.waitForFunction(`${game}.creatures.size === 0 || [...${game}.creatures.values()].every((c) => c.dyingAt !== null)`, undefined, { timeout: 10_000 }).catch(() => {});
+
   /* ---- block interaction ---- */
   // Look down at an angle and descend until something ahead is within reach (not the block underfoot:
   // a block cannot be placed where the player is standing).

@@ -107,5 +107,22 @@ Known limitations
   magma already burns), spawn anchors (they belong with other dimensions), lightning strikes that
   hit the ground (flashes only), creature sources of damage (M4).
 
-## M4-M12: not started
+## M4 Entities, AI, combat: in progress (slice A done)
+- Creature registry (data/creatures.json): stats, behaviour hints, spawn rules, box models with
+  animated parts, loot tables; validated on load.
+- Server CreatureSystem: physics (gravity, water bobbing, step-up and jumping, fall damage, birds
+  flutter), goal-based behaviour with priority arbitration (panic when hurt, follow a player
+  holding food, wander, look at players), navigator over A* voxel paths (jumps one block, drops up
+  to three, swims, no corner cutting; bounded search; cached until terrain changes).
+- Passive animals: mossback, bristlehog, dunfowl; spawn in daylight on suitable ground and biomes
+  near players up to a cap; saved with their chunk and restored exactly once.
+- Melee combat: click a creature (it takes precedence over blocks within reach); damage from the
+  held weapon, reduced when swinging before it recovers; knockback; tool wear; loot (meat, hide,
+  feathers) and experience; statistics.
+- Client: creatures drawn from their models with walk cycles, flapping wings, head bob, red hurt
+  flash and a tip-over death animation; positions blended between server updates.
+- Food from animals: raw and cooked flank, hock and fowl (raw fowl can cause hunger).
+- Commands: /summon, /fill, /gamerule creatureSpawning|weatherCycle, /kill creatures.
+
+## M5-M12: not started
 See docs/PLAN.md.

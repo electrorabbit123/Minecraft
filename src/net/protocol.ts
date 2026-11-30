@@ -14,7 +14,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -106,6 +106,11 @@ export interface UseItemMsg {
 export interface RespawnMsg {
   t: 'respawn';
 }
+/** Hit a creature (melee). */
+export interface AttackMsg {
+  t: 'attack';
+  id: number;
+}
 /** Get out of bed. */
 export interface LeaveBedMsg {
   t: 'leaveBed';
@@ -164,6 +169,7 @@ export type ClientMessage =
   | UseItemMsg
   | RespawnMsg
   | LeaveBedMsg
+  | AttackMsg
   | RequestStatsMsg
   | FillRecipeMsg
   | OpenInventoryMsg
@@ -304,6 +310,33 @@ export interface VitalsMsg {
   eating: number;
   eatTotal: number;
 }
+/** A creature came into view. */
+export interface CreatureSpawnMsg {
+  t: 'creatureSpawn';
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  health: number;
+}
+/** Batched creature positions: flat [id, x, y, z, yaw] records. */
+export interface CreatureMoveMsg {
+  t: 'creatureMove';
+  data: Float64Array;
+}
+/** Creatures left view, or died (the client plays the death animation). */
+export interface CreatureRemoveMsg {
+  t: 'creatureRemove';
+  ids: number[];
+  died: boolean;
+}
+export interface CreatureEventMsg {
+  t: 'creatureEvent';
+  id: number;
+  event: 'hurt' | 'attack';
+}
 /** Active status effects and the attribute values they result in. */
 export interface EffectsMsg {
   t: 'effects';
@@ -391,6 +424,10 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | CreatureSpawnMsg
+  | CreatureMoveMsg
+  | CreatureRemoveMsg
+  | CreatureEventMsg
   | EffectsMsg
   | PlayerStatsMsg
   | WeatherMsg
@@ -489,6 +526,9 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       return { t: 'respawn' };
     case 'leaveBed':
       return { t: 'leaveBed' };
+    case 'attack':
+      if (!isInt(raw.id, 1, 2 ** 31)) return null;
+      return { t: 'attack', id: raw.id };
     case 'requestStats':
       return { t: 'requestStats' };
     case 'closeWindow':

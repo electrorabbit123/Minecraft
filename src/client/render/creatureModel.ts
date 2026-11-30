@@ -1,0 +1,151 @@
+/**
+ * Draws creatures from their box models (data/creatures.json) into the per-frame mesh, with
+ * procedural animation: legs swing with walking speed, wings flap, the head bobs, a hurt creature
+ * flashes red, and a dying one tips over.
+ */
+import { FACE_U, FACE_V } from '../../blocks/faces.ts';
+import type { CreatureDef, ModelPart } from '../../entities/creatures.ts';
+import type { DynamicMeshBuilder } from './dynamicMesh.ts';
+
+const NORMALS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]] as const;
+const WHITE = [255, 255, 255];
+const HURT = [255, 110, 110];
+
+export interface CreaturePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Walk cycle phase (radians) and how much of a full stride to show (0 standing .. 1 walking). */
+  walkPhase: number;
+  walk: number;
+  /** Seconds since the world started, for idle motion. */
+  time: number;
+  /** Showing the hurt flash. */
+  hurt: boolean;
+  /** 0 alive .. 1 fully tipped over. */
+  dying: number;
+  /** In the air (wings flap). */
+  airborne: boolean;
+}
+
+type Vec = [number, number, number];
+
+/** Adds one box with every face showing its whole texture, placed through `transform`. */
+const addBox = (m: DynamicMeshBuilder, lo: readonly number[], hi: readonly number[], transform: (p: readonly number[]) => Vec, layer: number, front: number, sky: number, block: number, rgb: readonly number[]): void => {
+  for (let d = 0; d < 6; d++) {
+    const u = FACE_U[d]!;
+    const v = FACE_V[d]!;
+    const n = NORMALS[d]!;
+    const pts: number[] = [];
+    for (let k = 0; k < 4; k++) {
+      const au = k === 1 || k === 2;
+      const av = k >= 2;
+      const p = [0, 1, 2].map((a) => {
+        if (n[a] !== 0) return n[a]! > 0 ? hi[a]! : lo[a]!;
+        if (u[a] !== 0) return u[a]! > 0 === au ? hi[a]! : lo[a]!;
+        return v[a]! > 0 === av ? hi[a]! : lo[a]!;
+      });
+      pts.push(...transform(p));
+    }
+    // Shade by where the face points after the transform.
+    const c = [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2];
+    const a = transform(c);
+    const b = transform([c[0]! + n[0], c[1]! + n[1], c[2]! + n[2]]);
+    const w = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const ax = Math.abs(w[1]!) >= Math.abs(w[0]!) && Math.abs(w[1]!) >= Math.abs(w[2]!) ? 1 : Math.abs(w[0]!) >= Math.abs(w[2]!) ? 0 : 2;
+    const face = ax === 1 ? (w[1]! < 0 ? 0 : 1) : ax === 2 ? (w[2]! < 0 ? 2 : 3) : w[0]! < 0 ? 4 : 5;
+    m.quad(pts, [0, 1, 1, 1, 1, 0, 0, 0], d === 2 ? front : layer, sky, block, face, rgb);
+  }
+};
+
+/** Rotation of a part about its pivot for the current pose. */
+const partAngles = (part: ModelPart, pose: CreaturePose): { pitch: number; roll: number } => {
+  const swing = Math.sin(pose.walkPhase) * 0.75 * pose.walk;
+  switch (part.role) {
+    case 'leg_fl':
+    case 'leg_br':
+    case 'arm_r':
+      return { pitch: swing, roll: 0 };
+    case 'leg_fr':
+    case 'leg_bl':
+    case 'arm_l':
+      return { pitch: -swing, roll: 0 };
+    case 'head':
+      return { pitch: Math.sin(pose.time * 1.3) * 0.05 + Math.sin(pose.walkPhase * 2) * 0.04 * pose.walk, roll: 0 };
+    case 'wing_l':
+    case 'wing_r': {
+      const flap = pose.airborne ? Math.abs(Math.sin(pose.time * 22)) * 1.1 : Math.abs(Math.sin(pose.walkPhase)) * 0.25 * pose.walk;
+      return { pitch: 0, roll: part.role === 'wing_l' ? -flap : flap };
+    }
+    default:
+      return { pitch: 0, roll: 0 };
+  }
+};
+
+export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: ReadonlyMap<string, number>, pose: CreaturePose, sky: number, block: number): void => {
+  const cos = Math.cos(pose.yaw);
+  const sin = Math.sin(pose.yaw);
+  const tip = pose.dying * (Math.PI / 2);
+  const tc = Math.cos(tip);
+  const ts = Math.sin(tip);
+  const rgb = pose.hurt || pose.dying > 0 ? HURT : WHITE;
+  for (const part of def.model) {
+    const layer = layerOf.get(part.tex);
+    if (layer === undefined) continue;
+    const front = part.front !== undefined ? (layerOf.get(part.front) ?? layer) : layer;
+    const pivot = part.pivot ?? [(part.from[0] + part.to[0]) / 2, (part.from[1] + part.to[1]) / 2, (part.from[2] + part.to[2]) / 2];
+    const { pitch, roll } = partAngles(part, pose);
+    const pc = Math.cos(pitch), ps = Math.sin(pitch), rc = Math.cos(roll), rs = Math.sin(roll);
+    const transform = (p: readonly number[]): Vec => {
+      // Part rotation about its pivot (pixels).
+      let x = p[0]! - pivot[0];
+      let y = p[1]! - pivot[1];
+      let z = p[2]! - pivot[2];
+      const y1 = y * pc - z * ps;
+      const z1 = y * ps + z * pc;
+      y = y1;
+      z = z1;
+      const x2 = x * rc - y * rs;
+      const y2 = x * rs + y * rc;
+      x = x2 + pivot[0];
+      y = y2 + pivot[1];
+      z = z + pivot[2];
+      // Dying: tip over sideways about the feet.
+      const xd = x * tc - y * ts;
+      const yd = x * ts + y * tc;
+      // Pixels to blocks, then face the creature's heading and place it.
+      const lx = xd / 16;
+      const ly = yd / 16;
+      const lz = z / 16;
+      return [pose.x + lx * cos - lz * sin, pose.y + ly, pose.z + lx * sin + lz * cos];
+    };
+    addBox(m, part.from, part.to, transform, layer, front, sky, block, rgb);
+  }
+};
+
+/**
+ * Distance along a ray to a creature's box, or Infinity if the ray misses it within `max`.
+ * The box is the creature's collision box (feet-centred, width x height).
+ */
+export const rayHitsBox = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, x: number, y: number, z: number, w: number, h: number, max: number): number => {
+  const lo = [x - w / 2, y, z - w / 2];
+  const hi = [x + w / 2, y + h, z + w / 2];
+  const o = [ox, oy, oz];
+  const d = [dx, dy, dz];
+  let tmin = 0;
+  let tmax = max;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]!) < 1e-9) {
+      if (o[a]! < lo[a]! || o[a]! > hi[a]!) return Infinity;
+      continue;
+    }
+    let t1 = (lo[a]! - o[a]!) / d[a]!;
+    let t2 = (hi[a]! - o[a]!) / d[a]!;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  return tmin;
+};

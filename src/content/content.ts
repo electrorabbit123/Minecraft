@@ -14,10 +14,12 @@ import physicsJson from '../../data/physics.json' with { type: 'json' };
 import itemsJson from '../../data/items.json' with { type: 'json' };
 import recipesJson from '../../data/recipes.json' with { type: 'json' };
 import lootJson from '../../data/loot.json' with { type: 'json' };
+import creaturesJson from '../../data/creatures.json' with { type: 'json' };
 import texturesJson from '../../assets/textures.json' with { type: 'json' };
 import { ItemRegistry, type RawItemDef } from '../items/items.ts';
 import { RecipeBook, type RawRecipe } from '../crafting/recipes.ts';
 import { LootTables, type LootTable } from '../loot/loot.ts';
+import { CreatureRegistry, type RawCreatureDef } from '../entities/creatures.ts';
 import { GameError } from '../core/errors.ts';
 import type { WorldSeed } from '../core/rng.ts';
 import { BlockRegistry, type RawBlockDef } from '../blocks/registry.ts';
@@ -43,6 +45,7 @@ export interface GameContent {
   readonly items: ItemRegistry;
   readonly recipes: RecipeBook;
   readonly loot: LootTables;
+  readonly creatures: CreatureRegistry;
   /** Combined fingerprint of everything that must match between client and server. */
   readonly fingerprint: string;
 }
@@ -56,6 +59,7 @@ export interface ContentPack {
   items: RawItemDef[];
   recipes: RawRecipe[];
   loot: Record<string, LootTable>;
+  creatures: RawCreatureDef[];
   /** Names of available textures, so item definitions can be checked against them. */
   textureNames: string[];
 }
@@ -69,6 +73,7 @@ export const BASE_PACK: ContentPack = {
   items: itemsJson as unknown as RawItemDef[],
   recipes: recipesJson as unknown as RawRecipe[],
   loot: lootJson as unknown as Record<string, LootTable>,
+  creatures: creaturesJson as unknown as RawCreatureDef[],
   textureNames: Object.keys(texturesJson),
 };
 
@@ -93,8 +98,10 @@ export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
   const items = ItemRegistry.fromData(pack.items, blocks, new Set(pack.textureNames));
   const recipes = RecipeBook.fromData(pack.recipes, items);
   const loot = LootTables.fromData(pack.loot, items, blocks);
-  const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}/${items.defs.size}/${recipes.all.length}`;
-  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, fingerprint };
+  const creatures = CreatureRegistry.fromData(pack.creatures, blocks, items, new Set(pack.textureNames));
+  for (const c of creatures.defs.values()) if (!loot.has(c.loot)) throw new Error(`Creature "${c.id}" has no loot table "${c.loot}"`);
+  const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}/${items.defs.size}/${recipes.all.length}/${creatures.defs.size}`;
+  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, creatures, fingerprint };
 };
 
 export interface ChunkGenerator {

@@ -1,0 +1,73 @@
+[
+ {
+  "id": "lw:mossback",
+  "category": "passive",
+  "health": 10,
+  "width": 0.9,
+  "height": 1.35,
+  "speed": 0.11,
+  "panicSpeed": 0.2,
+  "tempt": ["lw:grass_tuft", "lw:fern"],
+  "loot": "creatures/mossback",
+  "xp": [1, 3],
+  "spawn": { "biomes": ["temperate", "cold", "wet"], "on": ["lw:grass_block", "lw:moss_block"], "weight": 8, "group": [2, 4] },
+  "model": [
+   { "role": "body", "from": [-7, 10, -10], "to": [7, 20, 10], "tex": "mossback_hide" },
+   { "role": "body", "from": [-6, 20, -8], "to": [6, 22, 8], "tex": "mossback_moss" },
+   { "role": "head", "pivot": [0, 17, -10], "from": [-4, 13, -17], "to": [4, 21, -9], "tex": "mossback_hide", "front": "mossback_face" },
+   { "role": "head", "pivot": [0, 17, -10], "from": [-6, 19, -14], "to": [-4, 22, -12], "tex": "mossback_horn" },
+   { "role": "head", "pivot": [0, 17, -10], "from": [4, 19, -14], "to": [6, 22, -12], "tex": "mossback_horn" },
+   { "role": "leg_fl", "pivot": [-4, 10, -7], "from": [-7, 0, -9], "to": [-3, 10, -5], "tex": "mossback_leg" },
+   { "role": "leg_fr", "pivot": [4, 10, -7], "from": [3, 0, -9], "to": [7, 10, -5], "tex": "mossback_leg" },
+   { "role": "leg_bl", "pivot": [-4, 10, 7], "from": [-7, 0, 5], "to": [-3, 10, 9], "tex": "mossback_leg" },
+   { "role": "leg_br", "pivot": [4, 10, 7], "from": [3, 0, 5], "to": [7, 10, 9], "tex": "mossback_leg" }
+  ]
+ },
+ {
+  "id": "lw:bristlehog",
+  "category": "passive",
+  "health": 10,
+  "width": 0.8,
+  "height": 0.95,
+  "speed": 0.12,
+  "panicSpeed": 0.22,
+  "tempt": ["lw:apple", "lw:dusk_cap"],
+  "loot": "creatures/bristlehog",
+  "xp": [1, 3],
+  "spawn": { "biomes": ["temperate", "warm", "wet"], "on": ["lw:grass_block", "lw:moss_block", "lw:dirt"], "weight": 7, "group": [2, 3] },
+  "model": [
+   { "role": "body", "from": [-5, 6, -8], "to": [5, 14, 8], "tex": "bristlehog_hide" },
+   { "role": "body", "from": [-1, 14, -7], "to": [1, 16, 6], "tex": "bristlehog_bristle" },
+   { "role": "head", "pivot": [0, 11, -8], "from": [-4, 7, -14], "to": [4, 14, -8], "tex": "bristlehog_hide", "front": "bristlehog_face" },
+   { "role": "head", "pivot": [0, 11, -8], "from": [-2, 7, -16], "to": [2, 10, -14], "tex": "bristlehog_snout" },
+   { "role": "leg_fl", "pivot": [-3, 6, -5], "from": [-5, 0, -7], "to": [-2, 6, -4], "tex": "bristlehog_leg" },
+   { "role": "leg_fr", "pivot": [3, 6, -5], "from": [2, 0, -7], "to": [5, 6, -4], "tex": "bristlehog_leg" },
+   { "role": "leg_bl", "pivot": [-3, 6, 5], "from": [-5, 0, 4], "to": [-2, 6, 7], "tex": "bristlehog_leg" },
+   { "role": "leg_br", "pivot": [3, 6, 5], "from": [2, 0, 4], "to": [5, 6, 7], "tex": "bristlehog_leg" }
+  ]
+ },
+ {
+  "id": "lw:dunfowl",
+  "category": "passive",
+  "health": 4,
+  "width": 0.45,
+  "height": 0.75,
+  "speed": 0.1,
+  "panicSpeed": 0.2,
+  "flutter": true,
+  "tempt": ["lw:grass_tuft"],
+  "loot": "creatures/dunfowl",
+  "xp": [1, 2],
+  "spawn": { "biomes": ["temperate", "warm", "dry", "shore"], "on": ["lw:grass_block", "lw:sand", "lw:dirt"], "weight": 6, "group": [2, 4] },
+  "model": [
+   { "role": "body", "from": [-3, 4, -4], "to": [3, 10, 4], "tex": "dunfowl_feathers" },
+   { "role": "head", "pivot": [0, 9, -3], "from": [-2, 9, -6], "to": [2, 14, -2], "tex": "dunfowl_feathers", "front": "dunfowl_face" },
+   { "role": "head", "pivot": [0, 9, -3], "from": [-1, 10, -8], "to": [1, 12, -6], "tex": "dunfowl_beak" },
+   { "role": "head", "pivot": [0, 9, -3], "from": [-1, 14, -5], "to": [1, 16, -3], "tex": "dunfowl_crest" },
+   { "role": "wing_l", "pivot": [-3, 9, 0], "from": [-4, 5, -3], "to": [-3, 9, 3], "tex": "dunfowl_wing" },
+   { "role": "wing_r", "pivot": [3, 9, 0], "from": [3, 5, -3], "to": [4, 9, 3], "tex": "dunfowl_wing" },
+   { "role": "leg_fl", "pivot": [-1.5, 4, 0], "from": [-2, 0, -0.5], "to": [-1, 4, 0.5], "tex": "dunfowl_beak" },
+   { "role": "leg_fr", "pivot": [1.5, 4, 0], "from": [1, 0, -0.5], "to": [2, 4, 0.5], "tex": "dunfowl_beak" }
+  ]
+ }
+]

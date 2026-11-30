@@ -558,6 +558,64 @@ const GENERATORS: Record<string, Generator> = {
     }
   },
 
+  /** A cut of meat with a bone end. colors: [dark, mid, light, fat/highlight]. */
+  meat: (t, p, _r, seed) => {
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const dx = (x - 7) / 5.8, dy = (y - 8.5) / 4.2;
+        if (dx * dx + dy * dy > 1 + (valueNoise(seed, x, y, 4) - 0.5) * 0.3) continue;
+        const marbled = pixelHash(seed, x, y) > 0.86;
+        t.set(x, y, marbled ? p[3]! : tone(p.slice(0, 3), 0.6 - dx * 0.25 - dy * 0.3));
+      }
+    }
+    // Bone sticking out to the lower right.
+    for (let i = 0; i < 3; i++) t.set(12 + i, 11 + i, [235, 228, 210]);
+    t.set(15, 13, [250, 245, 232]);
+    t.set(14, 15, [250, 245, 232]);
+  },
+
+  /** A single feather on a diagonal quill. colors: [shade, mid, light, quill]. */
+  feather: (t, p) => {
+    for (let i = 2; i <= 13; i++) {
+      t.set(i, 15 - i, p[3]!);
+      const w = i < 5 ? 1 : i > 11 ? 1 : 2;
+      for (let k = 1; k <= w + 1; k++) {
+        t.set(i - k, 15 - i - k + 1, tone(p.slice(0, 3), 0.8));
+        t.set(i + k - 1, 15 - i + k, tone(p.slice(0, 3), 0.35));
+      }
+    }
+  },
+
+  /**
+   * A creature's face over its hide: two eyes plus a feature ("muzzle", "snout", "tusks", "bird").
+   * colors: [pupil, eye white, feature]. The whole tile is the front of the head.
+   */
+  creature_face: (t, p, r, _seed, lookup) => {
+    t.data.set(lookup(r.base ?? 'stone'));
+    const eye = (x: number, y: number): void => {
+      t.set(x, y, p[1]!);
+      t.set(x + 1, y, p[0]!);
+      t.set(x, y + 1, p[0]!);
+      t.set(x + 1, y + 1, p[0]!);
+    };
+    if (r.feature === 'snout') {
+      for (let y = 3; y <= 12; y++) for (let x = 2; x <= 13; x++) t.set(x, y, y === 3 || y === 12 || x === 2 || x === 13 ? p[1]! : p[2]!);
+      for (const x of [5, 9]) for (let y = 6; y <= 9; y++) t.set(x, y, p[0]!), t.set(x + 1, y, p[0]!);
+      return;
+    }
+    eye(3, 5);
+    eye(11, 5);
+    if (r.feature === 'muzzle') {
+      for (let y = 10; y <= 15; y++) for (let x = 4; x <= 11; x++) t.set(x, y, y === 10 ? t.get(x, y) : p[2]!);
+      t.set(5, 12, p[0]!);
+      t.set(10, 12, p[0]!);
+    } else if (r.feature === 'tusks') {
+      for (const x of [3, 12]) for (let y = 11; y <= 14; y++) t.set(x, y, p[1]!);
+    } else if (r.feature === 'bird') {
+      for (let x = 6; x <= 9; x++) t.set(x, 11, p[2]!);
+    }
+  },
+
   /** A round fruit with a stem and a leaf. colors: [skin dark, mid, light, highlight, stem, leaf]. */
   fruit: (t, p, _r, seed) => {
     const skin = p.slice(0, 4);

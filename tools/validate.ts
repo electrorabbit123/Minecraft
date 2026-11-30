@@ -41,6 +41,8 @@ const used = new Set(content.blocks.textureNames);
 for (const item of content.items.defs.values()) if (item.texture) used.add(item.texture);
 for (let i = 0; i < 10; i++) used.add(`crack_${i}`);
 for (const n of EFFECT_TEXTURES) used.add(n);
+for (const n of content.creatures.textureNames) used.add(n);
+for (const name of bakeTextures(textures, content.creatures.textureNames).missing) errors.push(`creature texture "${name}" has no recipe in assets/textures.json`);
 for (const name of bakeTextures(textures, [...EFFECT_TEXTURES]).missing) errors.push(`effect texture "${name}" has no recipe in assets/textures.json`);
 const itemTextures = bakeTextures(textures, content.items.defs.values().filter((i) => i.texture).map((i) => i.texture));
 for (const name of itemTextures.missing) errors.push(`texture "${name}" is referenced by an item but has no recipe in assets/textures.json`);

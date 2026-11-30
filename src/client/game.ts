@@ -31,6 +31,8 @@ import { MeshScheduler } from './mesh/meshScheduler.ts';
 import { addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
 import { cameraBasis } from './render/mat4.ts';
 import { ChestTracker } from './render/chests.ts';
+import { addCreature, rayHitsBox } from './render/creatureModel.ts';
+import type { CreatureDef } from '../entities/creatures.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
 import { computeSky, dayFraction, type Rgb } from './render/sky.ts';
 import type { Settings } from './settings.ts';
@@ -51,6 +53,34 @@ export interface ClientItemEntity {
   spawnedAt: number;
   updatedAt: number;
 }
+
+export interface ClientCreature {
+  id: number;
+  def: CreatureDef;
+  /** Latest server position and the one before it (for blending). */
+  x: number;
+  y: number;
+  z: number;
+  px: number;
+  py: number;
+  pz: number;
+  yaw: number;
+  pyaw: number;
+  updatedAt: number;
+  /** Last rendered position. */
+  rx: number;
+  ry: number;
+  rz: number;
+  walkPhase: number;
+  walk: number;
+  hurtAt: number;
+  dyingAt: number | null;
+}
+
+/** Reach for hitting creatures in survival. */
+const MELEE_REACH = 3.5;
+/** How long a dead creature stays on screen tipping over. */
+const DEATH_MS = 900;
 
 export type LoadStage = 'opening' | 'terrain' | 'meshing' | 'ready';
 
@@ -132,6 +162,10 @@ export class ClientGame {
   readonly entities = new Map<number, ClientItemEntity>();
   private readonly layerOf: ReadonlyMap<string, number>;
   private readonly entityMesh = new DynamicMeshBuilder();
+  /** Creatures the client knows about, with interpolation and animation state. */
+  readonly creatures = new Map<number, ClientCreature>();
+  /** Creature under the crosshair within melee reach (takes precedence over blocks). */
+  targetCreature: ClientCreature | null = null;
   /** Attribute values from active effects (movement_speed, mining_speed, jump_boost, ...). */
   attributes: Record<string, number> = {};
   effects: { id: string; level: number; ticks: number; at: number }[] = [];
@@ -444,6 +478,44 @@ export class ClientGame {
       case 'entityRemove':
         for (const id of msg.ids) this.entities.delete(id);
         break;
+      case 'creatureSpawn': {
+        const def = this.content.creatures.get(msg.kind);
+        if (!def) break;
+        const now = performance.now();
+        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, dyingAt: null });
+        break;
+      }
+      case 'creatureMove': {
+        const d = msg.data;
+        const now = performance.now();
+        for (let i = 0; i + 4 < d.length; i += 5) {
+          const c = this.creatures.get(d[i]!);
+          if (!c) continue;
+          c.px = c.rx;
+          c.py = c.ry;
+          c.pz = c.rz;
+          c.pyaw = c.yaw;
+          c.x = d[i + 1]!;
+          c.y = d[i + 2]!;
+          c.z = d[i + 3]!;
+          c.yaw = d[i + 4]!;
+          c.updatedAt = now;
+        }
+        break;
+      }
+      case 'creatureRemove':
+        for (const id of msg.ids) {
+          const c = this.creatures.get(id);
+          if (!c) continue;
+          if (msg.died) c.dyingAt = performance.now();
+          else this.creatures.delete(id);
+        }
+        break;
+      case 'creatureEvent': {
+        const c = this.creatures.get(msg.id);
+        if (c && msg.event === 'hurt') c.hurtAt = performance.now();
+        break;
+      }
       case 'digProgress':
         break;
       case 'pong':
@@ -511,6 +583,20 @@ export class ClientGame {
     const look = lookVector(this.body.yaw, this.body.pitch);
     const reach = this.mode === 'build' ? this.content.physics.player.creativeReach : this.content.physics.player.reach;
     this.target = this.mode === 'spectate' ? null : raycastBlocks(this.world, blocks, eyeX, eyeY, eyeZ, look.x, look.y, look.z, reach);
+    // A creature closer than the targeted block takes precedence (melee reach is shorter).
+    this.targetCreature = null;
+    if (this.mode !== 'spectate') {
+      const melee = this.mode === 'build' ? reach : MELEE_REACH;
+      let best = Math.min(melee, this.target ? this.target.distance : Infinity);
+      for (const c of this.creatures.values()) {
+        if (c.dyingAt !== null) continue;
+        const t = rayHitsBox(eyeX, eyeY, eyeZ, look.x, look.y, look.z, c.rx, c.ry, c.rz, c.def.width, c.def.height, melee);
+        if (t < best) {
+          best = t;
+          this.targetCreature = c;
+        }
+      }
+    }
     const input = this.input;
 
     for (let i = 0; i < 9; i++) if (input.consumePress(`hotbar_${i + 1}` as 'hotbar_1', now)) this.selectSlot(i);
@@ -523,6 +609,10 @@ export class ClientGame {
     const pickPressed = input.consumePress('pick_block', now);
     const hit = this.target;
     if (this.mode === 'spectate' || this.dead) return;
+    if (attackPressed && this.targetCreature) {
+      this.endpoint?.send({ t: 'attack', id: this.targetCreature.id });
+      return;
+    }
     // Eating: hold the use button with food in hand (unless pointing at a block with a window).
     const heldFood = items.get(this.heldStack()?.item ?? '')?.food;
     const pointingAtWindow = hit !== null && (() => {
@@ -607,7 +697,7 @@ export class ClientGame {
   private tickDigging(): void {
     const { blocks, items } = this.content;
     const hit = this.target;
-    const holding = this.mode === 'survive' && this.isReady && this.input.isDown('attack') && hit !== null;
+    const holding = this.mode === 'survive' && this.isReady && this.input.isDown('attack') && hit !== null && this.targetCreature === null;
     if (!holding || !hit) {
       if (this.dig) {
         this.endpoint?.send({ t: 'dig', x: this.dig.x, y: this.dig.y, z: this.dig.z, action: 'abort' });
@@ -884,6 +974,37 @@ export class ClientGame {
     } else this.nextFlashAt = now + 3000;
   }
 
+  /** Creatures: positions blended between server updates, walk cycle from actual movement. */
+  private buildCreatures(em: DynamicMeshBuilder, camX: number, camZ: number, now: number, dt: number): void {
+    const time = this.settings.reducedMotion ? 0 : now / 1000;
+    for (const [id, c] of this.creatures) {
+      if (c.dyingAt !== null && now - c.dyingAt > DEATH_MS) {
+        this.creatures.delete(id);
+        continue;
+      }
+      const k = Math.min(1, (now - c.updatedAt) / this.tickMs);
+      const x = c.px + (c.x - c.px) * k;
+      const y = c.py + (c.y - c.py) * k;
+      const z = c.pz + (c.z - c.pz) * k;
+      let dyaw = c.yaw - c.pyaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      const yaw = c.pyaw + dyaw * k;
+      const moved = Math.hypot(x - c.rx, z - c.rz);
+      const speed = dt > 0 ? moved / dt : 0;
+      c.walk += (Math.min(1, speed / 2.5) - c.walk) * Math.min(1, dt * 10);
+      c.walkPhase += moved * 4.5;
+      const airborne = Math.abs(y - c.ry) > 0.004 && dt > 0;
+      c.rx = x;
+      c.ry = y;
+      c.rz = z;
+      if (Math.abs(x - camX) > 100 || Math.abs(z - camZ) > 100) continue;
+      const light = this.world.getLight(Math.floor(x), Math.floor(y + c.def.height * 0.5), Math.floor(z));
+      const dying = c.dyingAt === null ? 0 : Math.min(1, (now - c.dyingAt) / (DEATH_MS * 0.6));
+      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne }, light >> 4, light & 15);
+    }
+  }
+
   /** Rain or snow streaks in the columns around the camera that are open to the sky. */
   private buildWeather(em: DynamicMeshBuilder, camX: number, camY: number, camZ: number, now: number): void {
     const level = this.rainLevel;
@@ -957,6 +1078,7 @@ export class ClientGame {
     }
     const dt = this.lastDynamicAt ? Math.min(0.1, (now - this.lastDynamicAt) / 1000) : 0;
     this.lastDynamicAt = now;
+    this.buildCreatures(em, camX, camZ, now, dt);
     this.chests.update(dt, this.settings.reducedMotion);
     this.buildWeather(em, camX, camY, camZ, now);
     this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));

@@ -45,6 +45,12 @@ import { encodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
 import { DIFFICULTIES, newVitals, sanitizeVitals, serializeVitals, type Difficulty, type Vitals } from '../survival/vitals.ts';
 import { SurvivalSystem } from './survivalSystem.ts';
+import { CreatureSystem } from './creatureSystem.ts';
+import { addExhaustion } from '../survival/vitals.ts';
+
+const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
+  if (p.mode === 'survive') addExhaustion(p.vitals, amount, s.difficulty);
+};
 import { EFFECT_IDS, EffectSet, type EffectId } from '../survival/effects.ts';
 import type { ItemStack } from '../items/items.ts';
 import { Stats } from '../survival/stats.ts';
@@ -65,6 +71,8 @@ const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
 const CHUNK_SENDS_PER_TICK = 8;
 const NEIGHBOUR_UPDATE_BUDGET = 4096;
+/** Most blocks one /fill may change. */
+const FILL_LIMIT = 32768;
 /** Ticks everyone must have been in bed before the night passes. */
 const SLEEP_TICKS = 100;
 
@@ -128,6 +136,12 @@ export class ServerPlayer implements ItemPlayer {
   spawnPoint: { x: number; y: number; z: number } | null = null;
   sleeping: { x: number; y: number; z: number; since: number } | null = null;
   dead = false;
+  /** Tick of the last melee swing (attack recovery). */
+  lastAttackTick = -1000;
+  /** Item held in the main hand, for creatures that follow food. */
+  heldItem(): string | null {
+    return this.items.held()?.item ?? null;
+  }
   /** Waiting to be placed at a spawn point after dying. */
   respawning = false;
   eating: { slot: number; item: string; done: number; total: number } | null = null;
@@ -171,6 +185,7 @@ export class GameServer {
   /** True when the world was found with its session flag still set (previous run did not shut down cleanly). */
   readonly recoveredFromCrash: boolean;
   readonly itemEntities: ItemEntities;
+  readonly creatures: CreatureSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
   readonly survival: SurvivalSystem;
@@ -208,6 +223,15 @@ export class GameServer {
     };
     this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
     this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
+    this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
+    this.creatures.onKill = (playerId, c, xp) => {
+      const p = this.players.find((q) => q.id === playerId);
+      if (!p) return;
+      p.items.xp += xp;
+      p.dirty = true;
+      p.stats.add('creatures_killed');
+      p.stats.addFor('killed', c.def.id);
+    };
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
@@ -232,26 +256,32 @@ export class GameServer {
     this.blockEntities.onRemoved = (be) => this.itemSystem.onBlockEntityRemoved(this.players, be);
     const items = this.itemEntities;
     const bes = this.blockEntities;
+    const creatures = this.creatures;
+    // Saved entities of each chunk: dropped items and creatures, each restored by its own system.
+    const restoreAll = (chunk: Chunk, report: boolean): void => {
+      const recs = chunk.savedEntities;
+      const a = items.restore(recs.filter((r) => r.type !== 'lw:creature'));
+      const b = creatures.restore(recs.filter((r) => r.type === 'lw:creature'));
+      if (report && a.skipped + b.skipped > 0) log.warn('Skipped saved entities this build does not understand', { cx: chunk.cx, cz: chunk.cz, skipped: a.skipped + b.skipped });
+      chunk.savedEntities = [];
+    };
     this.streamer.liveData = {
-      has: (chunk) => bes.has(chunk) || items.snapshotChunk(chunk.cx, chunk.cz).length > 0,
+      has: (chunk) => bes.has(chunk) || items.snapshotChunk(chunk.cx, chunk.cz).length > 0 || creatures.snapshotChunk(chunk.cx, chunk.cz).length > 0,
       snapshot: (chunk) => {
         bes.snapshot(chunk);
-        chunk.savedEntities = items.snapshotChunk(chunk.cx, chunk.cz);
+        chunk.savedEntities = [...items.snapshotChunk(chunk.cx, chunk.cz), ...creatures.snapshotChunk(chunk.cx, chunk.cz)];
       },
       detach: (chunk) => {
         bes.detach(chunk);
-        chunk.savedEntities = items.captureChunk(chunk.cx, chunk.cz);
+        chunk.savedEntities = [...items.captureChunk(chunk.cx, chunk.cz), ...creatures.captureChunk(chunk.cx, chunk.cz)];
       },
       reattach: (chunk) => {
         bes.restore(chunk);
-        items.restore(chunk.savedEntities);
-        chunk.savedEntities = [];
+        restoreAll(chunk, false);
       },
       restore: (chunk) => {
         bes.restore(chunk);
-        const r = items.restore(chunk.savedEntities);
-        if (r.skipped > 0) log.warn('Skipped saved entities this build does not understand', { cx: chunk.cx, cz: chunk.cz, skipped: r.skipped });
-        chunk.savedEntities = [];
+        restoreAll(chunk, true);
       },
     };
     this.world.onBlockChange((x, y, z, oldState, newState) => this.handleBlockChange(x, y, z, oldState, newState));
@@ -283,6 +313,7 @@ export class GameServer {
       defaultMode: options.mode,
       difficulty: options.difficulty ?? 'normal',
       weather: { kind: 'clear', ticks: 12000 },
+      rules: { creatureSpawning: true, weatherCycle: true },
       spawn: GameServer.findWorldSpawn(content, seedText),
       sessionOpen: false,
     };
@@ -371,6 +402,7 @@ export class GameServer {
   }
 
   private disconnect(player: ServerPlayer): void {
+    this.creatures.forgetPlayer(player.id);
     if (player.phase === 'closed') return;
     const wasPlaying = player.phase === 'playing' || player.phase === 'spawning';
     player.phase = 'closed';
@@ -428,6 +460,9 @@ export class GameServer {
         break;
       case 'respawn':
         if (player.phase === 'playing') this.handleRespawn(player);
+        break;
+      case 'attack':
+        if (player.phase === 'playing') this.handleAttack(player, msg.id);
         break;
       case 'leaveBed':
         if (player.sleeping) this.wake(player, false);
@@ -837,6 +872,46 @@ export class GameServer {
     return { x: x + dx * sign, y, z: z + dz * sign };
   }
 
+  /** The sun is up (creatures that need daylight, spawning). */
+  isDaylight(): boolean {
+    const f = (((this.meta.dayTime % this.dimension.dayLength) + this.dimension.dayLength) % this.dimension.dayLength) / this.dimension.dayLength;
+    return f < 0.5;
+  }
+
+  /**
+   * Melee hit on a creature. Reach and line of sight are checked on the server; damage comes from
+   * the held weapon and is reduced when swinging again before it has recovered.
+   */
+  private handleAttack(player: ServerPlayer, id: number): void {
+    if (player.mode === 'spectate') return;
+    const c = this.creatures.all.get(id);
+    if (!c) return;
+    const eyeY = player.y + this.content.physics.player.eyeHeight;
+    const reach = (player.mode === 'build' ? this.content.physics.player.creativeReach : 3.5) + 1;
+    const cx = Math.max(c.x - c.def.width / 2, Math.min(player.x, c.x + c.def.width / 2));
+    const cy = Math.max(c.y, Math.min(eyeY, c.y + c.def.height));
+    const cz = Math.max(c.z - c.def.width / 2, Math.min(player.z, c.z + c.def.width / 2));
+    if (Math.hypot(cx - player.x, cy - eyeY, cz - player.z) > reach) {
+      this.audit(player, 'reach', `attack creature ${id}`);
+      return;
+    }
+    const held = player.items.held();
+    const tool = held ? this.content.items.get(held.item)?.tool : null;
+    const cooldown = Math.max(1, Math.round(20 / (tool?.attackSpeed ?? 4)));
+    const charge = Math.min(1, (this.tickCount - player.lastAttackTick) / cooldown);
+    player.lastAttackTick = this.tickCount;
+    const base = tool?.damage ?? 1;
+    const amount = base * (0.2 + 0.8 * charge * charge) * (player.mode === 'build' ? 1 : 1);
+    const dealt = this.creatures.damage(c, amount, { playerId: player.id, fromX: player.x, fromZ: player.z, knockback: 0.4 * (0.5 + 0.5 * charge) });
+    if (dealt <= 0) return;
+    player.stats.add('damage_dealt', Math.round(dealt * 10));
+    addExhaustionFor(this.survival, player, 0.1);
+    if (player.mode === 'survive' && held && tool) {
+      const wear = wearFor(this.content.items, held, 'attack');
+      if (wear > 0) this.itemSystem.setHeld(player, applyWear(this.content.items, held, wear));
+    }
+  }
+
   /** Night (the sun well below the horizon) or a thunderstorm. */
   canSleepNow(): boolean {
     const f = (((this.meta.dayTime % this.dimension.dayLength) + this.dimension.dayLength) % this.dimension.dayLength) / this.dimension.dayLength;
@@ -929,6 +1004,7 @@ export class GameServer {
 
   private tickWeather(): void {
     const w = this.meta.weather;
+    if (!this.meta.rules.weatherCycle) return;
     if (--w.ticks > 0) return;
     if (w.kind === 'clear') {
       const next: WeatherKind = this.random.float() < 0.25 ? 'thunder' : 'rain';
@@ -1020,6 +1096,7 @@ export class GameServer {
 
   private handleBlockChange(x: number, y: number, z: number, oldState: number, newState: number): void {
     this.light.onBlockChanged(x, y, z, oldState, newState);
+    this.creatures.onBlockChange();
     this.blockUpdates.push(x, y, z, newState);
     // A removed container spills its contents into the world.
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
@@ -1095,6 +1172,9 @@ export class GameServer {
         return stack.count - left;
       },
     );
+    this.creatures.spawningEnabled = this.meta.rules.creatureSpawning;
+    this.creatures.tick(playing, this.isDaylight());
+    this.creatures.replicate(playing);
     this.survival.tick(playing);
     this.tickSleep();
     this.tickWeather();
@@ -1323,7 +1403,18 @@ export class GameServer {
       name: 'kill',
       permission: PermissionLevel.Player,
       help: 'command.kill.help',
-      forms: [{ args: [], run: (ctx) => void this.survival.damage(ctx.caller, Number.MAX_SAFE_INTEGER, 'kill') }],
+      forms: [
+        { args: [], run: (ctx) => void this.survival.damage(ctx.caller, Number.MAX_SAFE_INTEGER, 'kill') },
+        {
+          args: [{ name: 'what', type: 'enum', values: ['creatures'] }],
+          run: (ctx) => {
+            if (this.permissionOf(ctx.caller) < PermissionLevel.Operator) return ctx.reply({ level: 'error', key: 'command.no_permission', params: { name: 'kill' } });
+            const n = this.creatures.count;
+            for (const c of [...this.creatures.all.values()]) this.creatures.remove(c.id);
+            ctx.reply({ level: 'info', key: 'command.kill.creatures', params: { count: n } });
+          },
+        },
+      ],
     });
     this.commands.register({
       name: 'heal',
@@ -1410,6 +1501,76 @@ export class GameServer {
             const kind = a.kind as WeatherKind;
             this.setWeather(kind, a.seconds !== undefined ? (a.seconds as number) * 20 : this.randomWeatherTicks(kind));
             ctx.reply({ level: 'info', key: 'command.weather.set', params: { weather: kind } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'summon',
+      permission: PermissionLevel.Operator,
+      help: 'command.summon.help',
+      forms: [
+        {
+          args: [{ name: 'creature', type: 'word' }, { name: 'x', type: 'coord', axis: 'x', optional: true }, { name: 'y', type: 'coord', axis: 'y', optional: true }, { name: 'z', type: 'coord', axis: 'z', optional: true }],
+          run: (ctx, a) => {
+            const raw = String(a.creature);
+            const id = raw.includes(':') ? raw : `lw:${raw}`;
+            const p = ctx.caller;
+            // Default: two blocks in front of the caller.
+            const look = lookVector(p.yaw, 0);
+            const x = a.x !== undefined ? (a.x as number) : p.x + look.x * 2;
+            const z = a.z !== undefined ? (a.z as number) : p.z + look.z * 2;
+            const y = a.y !== undefined ? (a.y as number) : p.y;
+            if (!this.content.creatures.get(id)) return ctx.reply({ level: 'error', key: 'command.summon.unknown', params: { creature: raw.slice(0, 40) } });
+            const c = this.creatures.spawn(id, x, y, z, { yaw: p.yaw + Math.PI });
+            ctx.reply(c ? { level: 'info', key: 'command.summon.done', params: { creature: id } } : { level: 'error', key: 'command.summon.full' });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'fill',
+      permission: PermissionLevel.Operator,
+      help: 'command.fill.help',
+      forms: [
+        {
+          args: [
+            { name: 'x1', type: 'coord', axis: 'x' }, { name: 'y1', type: 'coord', axis: 'y' }, { name: 'z1', type: 'coord', axis: 'z' },
+            { name: 'x2', type: 'coord', axis: 'x' }, { name: 'y2', type: 'coord', axis: 'y' }, { name: 'z2', type: 'coord', axis: 'z' },
+            { name: 'block', type: 'word' },
+          ],
+          run: (ctx, a) => {
+            const raw = String(a.block);
+            const id = raw.includes(':') ? raw : `lw:${raw}`;
+            const def = this.content.blocks.defs.get(id);
+            if (!def || def.tags.has('dev')) return ctx.reply({ level: 'error', key: 'command.fill.unknown', params: { block: raw.slice(0, 40) } });
+            const f = (v: unknown): number => Math.floor(v as number);
+            const [x1, x2] = [f(a.x1), f(a.x2)].sort((p, q) => p - q) as [number, number];
+            const [y1, y2] = [f(a.y1), f(a.y2)].sort((p, q) => p - q) as [number, number];
+            const [z1, z2] = [f(a.z1), f(a.z2)].sort((p, q) => p - q) as [number, number];
+            const volume = (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1);
+            if (volume > FILL_LIMIT) return ctx.reply({ level: 'error', key: 'command.fill.too_big', params: { volume, limit: FILL_LIMIT } });
+            let changed = 0;
+            for (let y = y1; y <= y2; y++) for (let z = z1; z <= z2; z++) for (let x = x1; x <= x2; x++) {
+              if (!this.world.isLoaded(x, z) || !this.world.inYRange(y)) continue;
+              if (this.setBlock(x, y, z, def.defaultState, ctx.caller)) changed++;
+            }
+            ctx.reply({ level: 'info', key: 'command.fill.done', params: { count: changed } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'gamerule',
+      permission: PermissionLevel.Operator,
+      help: 'command.gamerule.help',
+      forms: [
+        {
+          args: [{ name: 'rule', type: 'enum', values: ['creaturespawning', 'weathercycle'] }, { name: 'value', type: 'enum', values: ['true', 'false'], optional: true }],
+          run: (ctx, a) => {
+            const key = a.rule === 'creaturespawning' ? 'creatureSpawning' : 'weatherCycle';
+            if (a.value !== undefined) this.meta.rules[key] = a.value === 'true';
+            ctx.reply({ level: 'info', key: 'command.gamerule.value', params: { rule: key, value: String(this.meta.rules[key]) } });
           },
         },
       ],
