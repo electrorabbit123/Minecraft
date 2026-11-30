@@ -61,6 +61,8 @@ export interface SurvivalPlayer extends ItemPlayer {
 export interface SurvivalHooks {
   /** A player died (for the death notice to others). */
   onDeath(p: SurvivalPlayer, cause: string, by?: string): void;
+  /** Landed after a fall onto the block at x,y,z. */
+  onLand?(p: SurvivalPlayer, x: number, y: number, z: number): void;
 }
 
 export class SurvivalSystem {
@@ -143,6 +145,8 @@ export class SurvivalSystem {
     } else if (v.fallFrom !== null) {
       const amount = fallDamage(v.fallFrom, p.y);
       p.stats.add('distance_fallen', Math.round(Math.max(0, v.fallFrom - p.y) * 100));
+      // Landing hard on farmland tramples it.
+      if (v.fallFrom - p.y > 0.9) this.hooks.onLand?.(p, Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z));
       v.fallFrom = null;
       if (amount > 0) this.damage(p, amount, 'fall');
     }

@@ -14,6 +14,8 @@ export type ArgSpec =
   | { name: string; type: 'int'; min?: number; max?: number; optional?: boolean }
   | { name: string; type: 'number'; min?: number; max?: number; optional?: boolean }
   | { name: string; type: 'word'; optional?: boolean }
+  /** A block id with optional properties, e.g. grain_crop[age=7]. */
+  | { name: string; type: 'blockstate'; optional?: boolean }
   | { name: string; type: 'enum'; values: readonly string[]; optional?: boolean }
   /** A coordinate; `~` or `~5` is relative to the caller's current position on that axis. */
   | { name: string; type: 'coord'; axis: 'x' | 'y' | 'z'; optional?: boolean };
@@ -57,6 +59,8 @@ const parseArg = (spec: ArgSpec, token: string, origin: { x: number; y: number; 
     }
     case 'word':
       return /^[a-z0-9_:./-]{1,96}$/i.test(token) ? token : null;
+    case 'blockstate':
+      return /^[a-z0-9_:./-]{1,64}(\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*\])?$/i.test(token) ? token.toLowerCase() : null;
     case 'enum':
       return spec.values.includes(token.toLowerCase()) ? token.toLowerCase() : null;
     case 'coord': {

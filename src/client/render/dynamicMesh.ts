@@ -135,7 +135,7 @@ export const addItemEntity = (
   const bob = Math.sin(timeSec * 2 + seed) * 0.05 + 0.08;
   // Bigger piles show more copies, so a stack reads differently from a single item.
   const copies = count >= 32 ? 3 : count >= 8 ? 2 : 1;
-  const blockDef = def.block ? blocks.defs.get(def.block) : undefined;
+  const blockDef = def.block && !def.texture ? blocks.defs.get(def.block) : undefined;
   const cube = blockDef ? blocks.cubeModel(blockDef.defaultState) : undefined;
   for (let c = 0; c < copies; c++) {
     const ox = c === 0 ? 0 : (c === 1 ? 0.08 : -0.06);

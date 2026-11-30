@@ -2110,5 +2110,154 @@
    "#f07020"
   ],
   "seed": 493
+ },
+ "farmland_dry": {
+  "gen": "furrows",
+  "colors": [
+   "#5a3e24",
+   "#6e4c2c",
+   "#7c5834",
+   "#8a643c"
+  ],
+  "seed": 500
+ },
+ "farmland_wet": {
+  "gen": "furrows",
+  "colors": [
+   "#2e1e10",
+   "#3a2614",
+   "#46301a",
+   "#523820"
+  ],
+  "seed": 501
+ },
+ "grain_stage_0": {
+  "gen": "stalks",
+  "colors": [
+   "#3a7a22",
+   "#4e9a2e",
+   "#2a5a18"
+  ],
+  "seed": 510,
+  "scale": 0
+ },
+ "grain_stage_1": {
+  "gen": "stalks",
+  "colors": [
+   "#4e9a2e",
+   "#6aae38",
+   "#2a5a18"
+  ],
+  "seed": 511,
+  "scale": 1
+ },
+ "grain_stage_2": {
+  "gen": "stalks",
+  "colors": [
+   "#8aae38",
+   "#a8b840",
+   "#2a5a18"
+  ],
+  "seed": 512,
+  "scale": 2
+ },
+ "grain_stage_3": {
+  "gen": "stalks",
+  "colors": [
+   "#c8a838",
+   "#e0c050",
+   "#2a5a18"
+  ],
+  "seed": 513,
+  "scale": 3
+ },
+ "sweetroot_stage_0": {
+  "gen": "leafy",
+  "colors": [
+   "#3a7a22",
+   "#4e9a2e",
+   "#c86a3a"
+  ],
+  "seed": 520,
+  "scale": 0
+ },
+ "sweetroot_stage_1": {
+  "gen": "leafy",
+  "colors": [
+   "#3e8a26",
+   "#58a432",
+   "#c86a3a"
+  ],
+  "seed": 521,
+  "scale": 1
+ },
+ "sweetroot_stage_2": {
+  "gen": "leafy",
+  "colors": [
+   "#469a2a",
+   "#64b236",
+   "#c86a3a"
+  ],
+  "seed": 522,
+  "scale": 2
+ },
+ "sweetroot_stage_3": {
+  "gen": "leafy",
+  "colors": [
+   "#4ea42e",
+   "#72c03c",
+   "#c86a3a"
+  ],
+  "seed": 523,
+  "scale": 3
+ },
+ "item_grain_seeds": {
+  "gen": "seeds",
+  "colors": [
+   "#5a4a1a",
+   "#8a7a3a",
+   "#b8a858"
+  ],
+  "seed": 530
+ },
+ "item_grain": {
+  "gen": "stalks",
+  "colors": [
+   "#c8a838",
+   "#e0c050",
+   "#8a7020"
+  ],
+  "seed": 531,
+  "scale": 3
+ },
+ "item_bread": {
+  "gen": "loaf",
+  "colors": [
+   "#7a4a1e",
+   "#a86a30",
+   "#d09048",
+   "#f0c080"
+  ],
+  "seed": 532
+ },
+ "item_sweetroot": {
+  "gen": "root",
+  "colors": [
+   "#8a3a14",
+   "#c8602a",
+   "#e88a4a",
+   "#4e9a2e"
+  ],
+  "seed": 533
+ },
+ "item_compost": {
+  "gen": "lump",
+  "colors": [
+   "#2a1e12",
+   "#3a2a18",
+   "#4a3a20",
+   "#5a4a28"
+  ],
+  "seed": 534
  }
 }

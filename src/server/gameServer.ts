@@ -47,6 +47,7 @@ import { DIFFICULTIES, newVitals, sanitizeVitals, serializeVitals, type Difficul
 import { SurvivalSystem } from './survivalSystem.ts';
 import { CreatureSystem } from './creatureSystem.ts';
 import { FluidSystem } from './fluids.ts';
+import { GrowthSystem } from './growth.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -194,6 +195,7 @@ export class GameServer {
   readonly itemEntities: ItemEntities;
   readonly creatures: CreatureSystem;
   readonly fluids: FluidSystem;
+  readonly growth: GrowthSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
   readonly survival: SurvivalSystem;
@@ -232,6 +234,7 @@ export class GameServer {
     this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
     this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
     this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
+    this.growth = new GrowthSystem(this.world, content, this.random, { setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state) });
     this.fluids = new FluidSystem(this.world, content.blocks, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       washedAway: (x, y, z, state) => {
@@ -274,6 +277,7 @@ export class GameServer {
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => this.itemSystem.onBlockEntityChanged(this.players, be);
     this.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, meta.difficulty, {
+      onLand: (_p, x, y, z) => this.growth.trample(x, y, z),
       onDeath: (p, cause, by) => {
         const params: Record<string, string> = { name: p.name, ...(by ? { creature: `@creature.${by.replace(':', '.')}` } : {}) };
         for (const other of this.players) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params });
@@ -919,6 +923,17 @@ export class GameServer {
     }
     const state = this.world.getState(x, y, z);
     if (this.content.blocks.defOf(state).interaction === 'bed') return this.useBed(player, x, y, z, state);
+    // Tools used on blocks: a hoe tills soil, compost feeds plants.
+    const held = player.items.held();
+    const heldDef = held ? this.content.items.get(held.item) : undefined;
+    if (held && heldDef?.tool?.type === 'hoe') {
+      if (this.growth.till(x, y, z) && player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
+      return;
+    }
+    if (held && heldDef?.tags.has('fertilizer')) {
+      if (this.growth.fertilize(x, y, z) && player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+      return;
+    }
     this.itemSystem.openBlock(player, x, y, z, state);
   }
 
@@ -1421,6 +1436,7 @@ export class GameServer {
 
     this.processNeighbourUpdates();
     this.fluids.tick();
+    this.growth.tick(this.players.filter((p) => p.phase === 'playing'));
     this.blockEntities.tick();
     const playing = this.players.filter((p) => p.phase === 'playing');
     this.itemEntities.tick(
@@ -1800,13 +1816,15 @@ export class GameServer {
           args: [
             { name: 'x1', type: 'coord', axis: 'x' }, { name: 'y1', type: 'coord', axis: 'y' }, { name: 'z1', type: 'coord', axis: 'z' },
             { name: 'x2', type: 'coord', axis: 'x' }, { name: 'y2', type: 'coord', axis: 'y' }, { name: 'z2', type: 'coord', axis: 'z' },
-            { name: 'block', type: 'word' },
+            { name: 'block', type: 'blockstate' },
           ],
           run: (ctx, a) => {
             const raw = String(a.block);
-            const id = raw.includes(':') ? raw : `lw:${raw}`;
+            const full = raw.includes(':') ? raw : `lw:${raw}`;
+            const id = full.split('[')[0]!;
             const def = this.content.blocks.defs.get(id);
             if (!def || def.tags.has('dev')) return ctx.reply({ level: 'error', key: 'command.fill.unknown', params: { block: raw.slice(0, 40) } });
+            const fillState = full.includes('[') ? this.content.blocks.parseState(full) : def.defaultState;
             const f = (v: unknown): number => Math.floor(v as number);
             const [x1, x2] = [f(a.x1), f(a.x2)].sort((p, q) => p - q) as [number, number];
             const [y1, y2] = [f(a.y1), f(a.y2)].sort((p, q) => p - q) as [number, number];
@@ -1816,7 +1834,7 @@ export class GameServer {
             let changed = 0;
             for (let y = y1; y <= y2; y++) for (let z = z1; z <= z2; z++) for (let x = x1; x <= x2; x++) {
               if (!this.world.isLoaded(x, z) || !this.world.inYRange(y)) continue;
-              if (this.setBlock(x, y, z, def.defaultState, ctx.caller)) changed++;
+              if (this.setBlock(x, y, z, fillState, ctx.caller)) changed++;
             }
             ctx.reply({ level: 'info', key: 'command.fill.done', params: { count: changed } });
           },

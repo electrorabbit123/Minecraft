@@ -1435,5 +1435,34 @@
    "count": 1
   },
   "category": "tools"
+ },
+ {
+  "id": "lw:bread",
+  "type": "shaped",
+  "pattern": [
+   "GGG"
+  ],
+  "key": {
+   "G": "lw:grain"
+  },
+  "result": {
+   "item": "lw:bread",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:compost",
+  "type": "shapeless",
+  "ingredients": [
+   "#compostable",
+   "#compostable",
+   "#compostable"
+  ],
+  "result": {
+   "item": "lw:compost",
+   "count": 2
+  },
+  "category": "misc"
  }
 ]

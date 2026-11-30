@@ -522,6 +522,27 @@
       ]
      }
     ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:grain_seeds",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.125
+       }
+      ]
+     }
+    ]
    }
   ]
  },
@@ -537,6 +558,27 @@
        {
         "condition": "tool",
         "type": "shears"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "not_tool",
+      "type": "shears"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:sweetroot",
+      "conditions": [
+       {
+        "condition": "random_chance",
+        "chance": 0.05
        }
       ]
      }
@@ -950,6 +992,94 @@
      {
       "type": "item",
       "item": "lw:scorchstone"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/grain_crop": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:grain",
+        "conditions": [
+         {
+          "condition": "block_property",
+          "property": "age",
+          "value": "7"
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:grain_seeds"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "rolls": 1,
+    "conditions": [
+     {
+      "condition": "block_property",
+      "property": "age",
+      "value": "7"
+     }
+    ],
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:grain_seeds",
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 0,
+        "max": 3
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/sweetroot_crop": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "alternatives",
+      "children": [
+       {
+        "type": "item",
+        "item": "lw:sweetroot",
+        "conditions": [
+         {
+          "condition": "block_property",
+          "property": "age",
+          "value": "7"
+         }
+        ],
+        "functions": [
+         {
+          "function": "set_count",
+          "min": 1,
+          "max": 4
+         }
+        ]
+       },
+       {
+        "type": "item",
+        "item": "lw:sweetroot"
+       }
+      ]
      }
     ]
    }

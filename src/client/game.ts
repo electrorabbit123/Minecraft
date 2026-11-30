@@ -663,6 +663,12 @@ export class ClientGame {
     }
     // Rafts and fishing poles act on a single click.
     const heldTags = items.get(this.heldStack()?.item ?? '')?.tags;
+    // Hoes and compost act on the block looked at.
+    const heldTool = items.get(this.heldStack()?.item ?? '')?.tool;
+    if (usePressed && hit && ((heldTool && heldTool.type === 'hoe') || heldTags?.has('fertilizer'))) {
+      this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z });
+      return;
+    }
     if (usePressed && heldTags && (heldTags.has('fishing_pole') || heldTags.has('vehicle') || heldTags.has('bucket') || heldTags.has('bucket_full'))) {
       this.endpoint?.send({ t: 'useItem', state: 'start' });
       return;

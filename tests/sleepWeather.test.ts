@@ -101,7 +101,8 @@ test('beds: two halves, break together with one drop, set the spawn point, sleep
   c.send({ t: 'command', text: '/gamemode creative' });
   await h.run(2);
   const bedsOnGround = (): number => [...h.server.itemEntities.all.values()].filter((e) => e.stack.item === 'lw:bed').reduce((n, e) => n + e.stack.count, 0);
-  const bedsBefore = bedsOnGround();
+  // Beds anywhere (on the ground or carried): breaking the placed bed must add exactly one.
+  const bedsBefore = bedsOnGround() + c.count('lw:bed');
   c.send({ t: 'command', text: '/gamemode survival' });
   await h.run(2);
   c.send({ t: 'command', text: `/tp ${site.x - 0.5} ${site.y + 1} ${site.z + 0.5}` });
@@ -112,7 +113,7 @@ test('beds: two halves, break together with one drop, set the spawn point, sleep
   await h.run(3);
   assert.equal(h.server.world.getState(site.x, site.y + 1, site.z), blocks.airState);
   assert.equal(h.server.world.getState(site.x + 1, site.y + 1, site.z), blocks.airState, 'the head went with it');
-  assert.equal(bedsOnGround() - bedsBefore, 1, 'one bed dropped');
+  assert.equal(bedsOnGround() + c.count('lw:bed') - bedsBefore, 1, 'one bed dropped');
   // With the bed gone, dying returns the player to the world spawn and says so.
   c.send({ t: 'command', text: '/kill' });
   await h.run(2);

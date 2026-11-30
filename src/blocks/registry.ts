@@ -46,6 +46,10 @@ const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
    * chunk mesh, slightly smaller than a full block, and turned toward the placer.
    */
   chest: [{ name: 'facing', values: ['north', 'south', 'west', 'east'] }],
+  /** Tilled soil: dry or moist (darker), slightly lower than a full block. */
+  farmland: [{ name: 'moist', values: ['false', 'true'] }],
+  /** A crop: a cross of leaves that changes texture as it grows (age 0..7 over its stage textures). */
+  crop: [{ name: 'age', values: ['0', '1', '2', '3', '4', '5', '6', '7'] }],
   /** A two-cell bed: a foot and a head, the head lying in the facing direction from the foot. */
   bed: [
     { name: 'facing', values: ['north', 'south', 'west', 'east'] },
@@ -66,7 +70,7 @@ export interface BlockProperty {
 /** Shape of an entry in data/blocks.json. See docs/DATA_FORMATS.md. */
 export interface RawBlockDef {
   id: string;
-  model: { type: string; textures?: Record<string, string>; texture?: string; tint?: Record<string, string> | string };
+  model: { type: string; textures?: Record<string, string>; texture?: string; tint?: Record<string, string> | string; stages?: string[] };
   hardness?: number;
   resistance?: number;
   tool?: string;
@@ -240,7 +244,7 @@ export class BlockRegistry {
         tags: new Set(r.tags ?? []),
         friction: r.friction ?? 0.6,
         renderLayer: isNone ? RenderLayer.None : LAYER_NAMES[r.render ?? 'opaque']!,
-        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed'),
+        collision: r.collision ?? (type === 'cube' || type === 'pillar' || type === 'slab' || type === 'facing' || type === 'machine' || type === 'chest' || type === 'bed' || type === 'farmland'),
         replaceable: r.replaceable ?? (isNone || type === 'fluid'),
         cullSame: r.cullSame ?? type === 'fluid',
         supportBelow: r.supportBelow ?? [],
@@ -328,6 +332,16 @@ export class BlockRegistry {
         return need(['front', 'side', 'top', 'bottom', 'inside']);
       case 'bed':
         return need(['top_foot', 'top_head', 'side', 'bottom']);
+      case 'farmland':
+        return need(['top_dry', 'top_wet', 'side', 'bottom']);
+      case 'crop': {
+        const stages = (m as { stages?: unknown }).stages;
+        if (!Array.isArray(stages) || stages.length === 0 || stages.length > 8 || stages.some((t) => typeof t !== 'string')) {
+          report.error(`${where}: model "crop" needs "stages": 1..8 texture names`);
+          return [];
+        }
+        return stages as string[];
+      }
       case 'cross':
       case 'torch':
       case 'fluid':
@@ -389,6 +403,26 @@ export class BlockRegistry {
         kind = ModelKind.Cube;
         boxes = FULL_BOX;
         isFull = true;
+        break;
+      }
+      case 'farmland': {
+        const t = r.model.textures!;
+        const top = layerOf.get(props.moist === 'true' ? t.top_wet! : t.top_dry!)!;
+        const side = layerOf.get(t.side!)!;
+        const bottom = layerOf.get(t.bottom!)!;
+        const box: Box = { x0: 0, y0: 0, z0: 0, x1: 1, y1: 15 / 16, z1: 1 };
+        this.quadModels[state] = boxQuads(box, [bottom, top, side, side, side, side], [0, 0, 0, 0, 0, 0]);
+        this.cubeModels[state] = { layers: [bottom, top, side, side, side, side], tints: [0, 0, 0, 0, 0, 0], rot: [0, 0, 0, 0, 0, 0] };
+        kind = ModelKind.Quads;
+        boxes = [0, 0, 0, 1, 15 / 16, 1];
+        break;
+      }
+      case 'crop': {
+        const stages = (r.model as { stages?: string[] }).stages!;
+        const age = Number(props.age);
+        const tex = stages[Math.min(stages.length - 1, Math.floor((age * stages.length) / 8))]!;
+        this.quadModels[state] = crossQuads(layerOf.get(tex)!, singleTint);
+        kind = ModelKind.Quads;
         break;
       }
       case 'bed': {

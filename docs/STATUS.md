@@ -173,6 +173,18 @@ Known limitations
   lower water and over edges; magma pushes only faintly.
 - Fluid surfaces slope: each top corner averages the cells that share it.
 - Buckets: scoop sources, pour them out.
+- Random block ticks: three random cells per non-empty section per tick, in chunks within four
+  chunks of a player.
+- Farming: a hoe tills dirt or grass into farmland (moist within four blocks of water, back to dirt
+  when dry and unplanted or covered, trampled by landing on it from a fall). Grain (seeds from
+  grass tufts) and sweetroot (rarely from ferns) grow through eight stages with enough light,
+  twice as fast on moist farmland; ripe grain gives grain and extra seeds, ripe sweetroot several
+  roots. Bread from three grain.
+- Saplings grow into trees of their kind (round, cone or tall) when there is room. Grass spreads to
+  lit dirt beside it and dies under solid blocks.
+- Compost (from three plant items) advances crops two to four stages, may grow a sapling at once,
+  and sprouts grass and flowers around a grass block.
+- /fill accepts block states, e.g. grain_crop[age=7].
 
 ## M6-M12: not started
 See docs/PLAN.md.

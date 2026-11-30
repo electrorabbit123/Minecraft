@@ -648,6 +648,66 @@ const GENERATORS: Record<string, Generator> = {
     for (const [x, y] of [[2, 12], [3, 13], [2, 13], [1, 12], [3, 14], [1, 13]] as const) t.set(x, y, p[3]!);
   },
 
+  /** Tilled soil: dark furrow lines across mottled earth. colors: dark -> light. */
+  furrows: (t, p, _r, seed) => {
+    mottle(t, p, seed, 3, 0.4);
+    for (let y = 0; y < TILE; y++) if (y % 4 === 1) for (let x = 0; x < TILE; x++) t.set(x, y, p[0]!);
+    for (let y = 0; y < TILE; y++) if (y % 4 === 2) for (let x = 0; x < TILE; x++) t.shade(x, y, 0.8);
+  },
+
+  /** Cereal stalks; `scale` 0..3 is the growth stage (taller, ears at the top when ripe). */
+  stalks: (t, p, r, seed) => {
+    const stage = r.scale ?? 3;
+    const top = 13 - stage * 3;
+    for (const x0 of [2, 5, 8, 11, 14]) {
+      const x = x0 + Math.floor(pixelHash(seed, x0, 0) * 2) - 1;
+      for (let y = TILE - 1; y >= top; y--) t.set(x, y, y > 12 ? p[2]! : p[0]!);
+      if (stage >= 2) for (let y = top; y < top + 3; y++) t.set(x + 1, y, p[1]!);
+    }
+  },
+
+  /** Leafy root crop tops; `scale` 0..3 is the stage, showing the root at the base when grown. */
+  leafy: (t, p, r, seed) => {
+    const stage = r.scale ?? 3;
+    const h = 4 + stage * 3;
+    for (let n = 0; n < 10 + stage * 6; n++) {
+      const x = Math.floor(pixelHash(seed, n, 0) * 12) + 2;
+      const y = TILE - 1 - Math.floor(pixelHash(seed, n, 1) * h);
+      t.set(x, y, pixelHash(seed, n, 2) > 0.5 ? p[0]! : p[1]!);
+      t.set(x, Math.min(TILE - 1, y + 1), p[0]!);
+    }
+    if (stage === 3) for (const x of [5, 6, 9, 10]) t.set(x, TILE - 1, p[2]!);
+  },
+
+  /** A small heap of seeds. colors: dark -> light. */
+  seeds: (t, p, _r, seed) => {
+    for (let n = 0; n < 9; n++) {
+      const x = 4 + Math.floor(pixelHash(seed, n, 0) * 8);
+      const y = 6 + Math.floor(pixelHash(seed, n, 1) * 6);
+      t.set(x, y, p[2]!);
+      t.set(x + 1, y, p[1]!);
+      t.set(x, y + 1, p[0]!);
+    }
+  },
+
+  /** A loaf of bread. colors: dark crust -> light crumb. */
+  loaf: (t, p) => {
+    for (let y = 5; y <= 12; y++) {
+      const half = Math.round(Math.sqrt(Math.max(0, 1 - ((y - 8.5) / 4) ** 2)) * 6.5);
+      for (let x = 8 - half; x < 8 + half; x++) t.set(x, y, tone(p, y <= 6 ? 0.9 : y >= 11 ? 0.1 : 0.55));
+    }
+    for (const x of [5, 8, 11]) t.set(x, 6, p[1]!);
+  },
+
+  /** A tapering root with leaves. colors: [dark, mid, light, leaf]. */
+  root: (t, p) => {
+    for (let i = 0; i < 10; i++) {
+      const w = Math.max(0, 3 - Math.floor(i / 3));
+      for (let k = -w; k <= w; k++) t.set(6 + i + k, 5 + i - k, tone(p.slice(0, 3), 0.5 - k * 0.15));
+    }
+    for (const [x, y] of [[4, 4], [3, 3], [5, 2], [4, 1], [6, 3], [2, 5]] as const) t.set(x, y, p[3]!);
+  },
+
   /** A pail, optionally full. colors: [dark metal, metal, light metal, contents]. */
   bucket: (t, p) => {
     for (let y = 5; y <= 13; y++) {

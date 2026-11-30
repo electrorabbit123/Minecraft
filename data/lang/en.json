@@ -503,5 +503,13 @@
   "item.lw.bucket": "Bucket",
   "item.lw.water_bucket": "Water Bucket",
   "item.lw.magma_bucket": "Magma Bucket",
-  "block.lw.scorchstone": "Scorchstone"
+  "block.lw.scorchstone": "Scorchstone",
+  "item.lw.grain_seeds": "Grain Seeds",
+  "item.lw.grain": "Grain",
+  "item.lw.bread": "Bread",
+  "item.lw.sweetroot": "Sweetroot",
+  "item.lw.compost": "Compost",
+  "block.lw.farmland": "Farmland",
+  "block.lw.grain_crop": "Grain",
+  "block.lw.sweetroot_crop": "Sweetroot"
 }

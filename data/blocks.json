@@ -8,8 +8,8 @@
   { "id": "lw:cobble", "model": { "type": "cube", "textures": { "all": "cobble" } }, "hardness": 2, "resistance": 6, "tool": "pickaxe", "tags": ["mineable"] },
   { "id": "lw:stone_bricks", "model": { "type": "cube", "textures": { "all": "stone_bricks" } }, "hardness": 1.8, "resistance": 6, "tool": "pickaxe", "tags": ["mineable"] },
 
-  { "id": "lw:dirt", "model": { "type": "cube", "textures": { "all": "dirt" } }, "hardness": 0.5, "tool": "shovel", "sound": "soil", "tags": ["mineable", "soil"] },
-  { "id": "lw:grass_block", "model": { "type": "cube", "textures": { "top": "grass_top", "side": "grass_side", "bottom": "dirt" }, "tint": { "top": "grass", "side": "grass_masked" } }, "hardness": 0.6, "tool": "shovel", "sound": "grass", "tags": ["mineable", "soil", "grassy"] },
+  { "id": "lw:dirt", "model": { "type": "cube", "textures": { "all": "dirt" } }, "hardness": 0.5, "tool": "shovel", "sound": "soil", "tags": ["tillable", "mineable", "soil"] },
+  { "id": "lw:grass_block", "model": { "type": "cube", "textures": { "top": "grass_top", "side": "grass_side", "bottom": "dirt" }, "tint": { "top": "grass", "side": "grass_masked" } }, "hardness": 0.6, "tool": "shovel", "sound": "grass", "tags": ["tillable", "mineable", "soil", "grassy"] },
   { "id": "lw:moss_block", "model": { "type": "cube", "textures": { "all": "moss" } }, "hardness": 0.3, "tool": "hoe", "sound": "grass", "tags": ["mineable", "soil"] },
   { "id": "lw:mud", "model": { "type": "cube", "textures": { "all": "mud" } }, "hardness": 0.5, "tool": "shovel", "sound": "soil", "tags": ["mineable", "soil"] },
   { "id": "lw:clay", "model": { "type": "cube", "textures": { "all": "clay" } }, "hardness": 0.6, "tool": "shovel", "sound": "soil", "tags": ["mineable"] },
@@ -46,13 +46,13 @@
   { "id": "lw:azurite_ore", "model": { "type": "cube", "textures": { "all": "azurite_ore" } }, "hardness": 3.5, "tool": "pickaxe", "tier": 2, "tags": ["mineable", "ore"] },
   { "id": "lw:glimmer_ore", "model": { "type": "cube", "textures": { "all": "glimmer_ore" } }, "hardness": 4, "tool": "pickaxe", "tier": 3, "luminance": 5, "tags": ["mineable", "ore", "light_source"] },
 
-  { "id": "lw:grass_tuft", "model": { "type": "cross", "texture": "grass_tuft", "tint": "grass" }, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["soil"], "tags": ["bedding", "plant", "flammable"] },
-  { "id": "lw:fern", "model": { "type": "cross", "texture": "fern", "tint": "grass" }, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["soil"], "tags": ["bedding", "plant", "flammable"] },
+  { "id": "lw:grass_tuft", "model": { "type": "cross", "texture": "grass_tuft", "tint": "grass" }, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["soil"], "tags": ["compostable", "bedding", "plant", "flammable"] },
+  { "id": "lw:fern", "model": { "type": "cross", "texture": "fern", "tint": "grass" }, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["soil"], "tags": ["compostable", "bedding", "plant", "flammable"] },
   { "id": "lw:sunbloom", "model": { "type": "cross", "texture": "sunbloom" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "flower", "flammable"] },
   { "id": "lw:dawnpetal", "model": { "type": "cross", "texture": "dawnpetal" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "flower", "flammable"] },
   { "id": "lw:frostbell", "model": { "type": "cross", "texture": "frostbell" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil", "snowy"], "tags": ["plant", "flower", "flammable"] },
-  { "id": "lw:dry_shrub", "model": { "type": "cross", "texture": "dry_shrub" }, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["sandy", "soil", "baked_clay"], "tags": ["bedding", "plant", "flammable"] },
-  { "id": "lw:dusk_cap", "model": { "type": "cross", "texture": "dusk_cap" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil", "base_stone"], "tags": ["plant", "mushroom"] },
+  { "id": "lw:dry_shrub", "model": { "type": "cross", "texture": "dry_shrub" }, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["sandy", "soil", "baked_clay"], "tags": ["compostable", "bedding", "plant", "flammable"] },
+  { "id": "lw:dusk_cap", "model": { "type": "cross", "texture": "dusk_cap" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil", "base_stone"], "tags": ["compostable", "plant", "mushroom"] },
   { "id": "lw:glowcap", "model": { "type": "cross", "texture": "glowcap" }, "hardness": 0, "sound": "grass", "render": "cutout", "luminance": 9, "supportBelow": ["soil", "base_stone"], "tags": ["plant", "mushroom", "light_source"] },
 
   { "id": "lw:stone_slab", "model": { "type": "slab", "textures": { "all": "stone" } }, "hardness": 1.5, "resistance": 6, "tool": "pickaxe", "tags": ["mineable", "slab"] },
@@ -60,11 +60,14 @@
   { "id": "lw:alder_slab", "model": { "type": "slab", "textures": { "all": "alder_planks" } }, "hardness": 2, "resistance": 3, "tool": "axe", "sound": "wood", "tags": ["mineable", "slab", "flammable"] },
   { "id": "lw:bricks", "model": { "type": "cube", "textures": { "all": "bricks" } }, "hardness": 2, "resistance": 6, "tool": "pickaxe", "tags": ["mineable"] },
   { "id": "lw:scorchstone", "model": { "type": "cube", "textures": { "all": "scorchstone" } }, "hardness": 30, "resistance": 600, "tool": "pickaxe", "tier": 3, "sound": "stone", "tags": ["mineable", "base_stone"] },
+  { "id": "lw:farmland", "model": { "type": "farmland", "textures": { "top_dry": "farmland_dry", "top_wet": "farmland_wet", "side": "dirt", "bottom": "dirt" } }, "hardness": 0.6, "tool": "shovel", "sound": "soil", "loot": "blocks/dirt", "tags": ["mineable", "farmland", "noitem"] },
+  { "id": "lw:grain_crop", "model": { "type": "crop", "stages": ["grain_stage_0", "grain_stage_1", "grain_stage_2", "grain_stage_3"] }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["farmland"], "tags": ["plant", "crop", "noitem"] },
+  { "id": "lw:sweetroot_crop", "model": { "type": "crop", "stages": ["sweetroot_stage_0", "sweetroot_stage_1", "sweetroot_stage_2", "sweetroot_stage_3"] }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["farmland"], "tags": ["plant", "crop", "noitem"] },
   { "id": "lw:workbench", "model": { "type": "cube", "textures": { "top": "workbench_top", "bottom": "alder_planks", "side": "workbench_side" } }, "hardness": 2.5, "tool": "axe", "sound": "wood", "requiresTool": false, "interaction": "crafting", "tags": ["mineable", "flammable", "station"] },
   { "id": "lw:bed", "model": { "type": "bed", "textures": { "top_foot": "bed_top_foot", "top_head": "bed_top_head", "side": "bed_side", "bottom": "alder_planks" } }, "hardness": 0.2, "tool": "axe", "sound": "wood", "interaction": "bed", "supportBelow": ["#solid"], "tags": ["flammable", "bed"] },
   { "id": "lw:chest", "model": { "type": "chest", "textures": { "inside": "chest_inside", "front": "chest_front", "side": "chest_side", "top": "chest_top", "bottom": "chest_top" } }, "hardness": 2.5, "tool": "axe", "sound": "wood", "requiresTool": false, "blockEntity": "chest", "tags": ["mineable", "container", "flammable"] },
   { "id": "lw:furnace", "litLuminance": 13, "model": { "type": "machine", "textures": { "front": "furnace_front", "front_lit": "furnace_front_lit", "side": "furnace_side", "top": "furnace_top", "bottom": "furnace_top" } }, "hardness": 3.5, "tool": "pickaxe", "blockEntity": "furnace", "tags": ["mineable", "container", "station"] },
-  { "id": "lw:alder_sapling", "model": { "type": "cross", "texture": "alder_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "sapling", "flammable"] },
-  { "id": "lw:fir_sapling", "model": { "type": "cross", "texture": "fir_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "sapling", "flammable"] },
-  { "id": "lw:palebark_sapling", "model": { "type": "cross", "texture": "palebark_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["plant", "sapling", "flammable"] }
+  { "id": "lw:alder_sapling", "model": { "type": "cross", "texture": "alder_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] },
+  { "id": "lw:fir_sapling", "model": { "type": "cross", "texture": "fir_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] },
+  { "id": "lw:palebark_sapling", "model": { "type": "cross", "texture": "palebark_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] }
 ]

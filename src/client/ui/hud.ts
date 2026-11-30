@@ -24,7 +24,7 @@ export const blockNameKey = (id: string): string => `block.${id.replace(':', '.'
 /** Localization key for any item: block items use the block's name. */
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
-export const itemNameKey = (items: ItemRegistry, id: string): string => (items.get(id)?.block ? blockNameKey(id) : `item.${id.replace(':', '.')}`);
+export const itemNameKey = (items: ItemRegistry, id: string): string => (items.get(id)?.block === id ? blockNameKey(id) : `item.${id.replace(':', '.')}`);
 
 /** Renders small icons for blocks and items from the same baked tiles the world uses. */
 export class BlockIcons {

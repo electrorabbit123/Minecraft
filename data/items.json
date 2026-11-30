@@ -798,7 +798,8 @@
   "id": "lw:apple",
   "texture": "item_apple",
   "tags": [
-   "fruit"
+   "fruit",
+   "compostable"
   ],
   "food": {
    "nutrition": 4,
@@ -1049,5 +1050,48 @@
   ],
   "places": "lw:magma",
   "fuel": 20000
+ },
+ {
+  "id": "lw:grain_seeds",
+  "texture": "item_grain_seeds",
+  "plants": "lw:grain_crop",
+  "tags": [
+   "seeds",
+   "compostable"
+  ]
+ },
+ {
+  "id": "lw:grain",
+  "texture": "item_grain",
+  "tags": [
+   "grain"
+  ]
+ },
+ {
+  "id": "lw:bread",
+  "texture": "item_bread",
+  "food": {
+   "nutrition": 5,
+   "saturation": 0.6
+  }
+ },
+ {
+  "id": "lw:sweetroot",
+  "texture": "item_sweetroot",
+  "plants": "lw:sweetroot_crop",
+  "tags": [
+   "compostable"
+  ],
+  "food": {
+   "nutrition": 3,
+   "saturation": 0.6
+  }
+ },
+ {
+  "id": "lw:compost",
+  "texture": "item_compost",
+  "tags": [
+   "fertilizer"
+  ]
  }
 ]
