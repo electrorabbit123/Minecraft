@@ -246,3 +246,9 @@ test('chests: tracked from chunks and block changes, lids ease open and shut, th
   tracker.removeChunk(0, 0);
   assert.equal(tracker.chests.size, 0);
 });
+
+test('pixel icons: every map is rectangular and fully coloured', async () => {
+  const { validatePixelIcons, PIXEL_ICON_NAMES } = await import('../src/client/ui/pixelIcons.ts');
+  assert.deepEqual(validatePixelIcons(), []);
+  for (const n of ['heart-full', 'heart-half', 'heart-empty', 'food-full', 'bubble', 'armor-full']) assert.ok(PIXEL_ICON_NAMES.includes(n));
+});

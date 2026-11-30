@@ -269,7 +269,9 @@ test('fs store: a whole world survives save, close and reopen on disk', async ()
     h = await openHarness(new FsStore(dir), id);
     client = await h.join();
     await h.run(20);
-    if (placed) assert.equal(client.world.getState(x, y + 1, z), blocks.stateOf('lw:stone_bricks'));
+    // Disk reads finish in the background; under load that can take more than 20 ticks.
+    await h.until(() => h.server.streamer.loadedFromDiskCount > 20, 'chunks loaded from disk');
+    if (placed) await h.until(() => client.world.getState(x, y + 1, z) === blocks.stateOf('lw:stone_bricks'), 'the placed block came back');
     assert.ok(h.server.streamer.loadedFromDiskCount > 20);
     await h.server.shutdown();
     // The byte writer import keeps the framing helpers honest about their own format.

@@ -151,5 +151,12 @@ Known limitations
 - Known issue: the browser tests fail about 1 run in 6 on this machine's software renderer
   (slow frames); the step that fails varies and passes on rerun.
 
+## Graphics pass (original blocky style)
+- Pixel-art HUD icons drawn from small character maps at start-up (hearts, food, air, armor:
+  full, half and empty), shown crisp with nearest-neighbour scaling.
+- Chunky bevelled stone panels, raised buttons that light up and sink, sunken square slots, a
+  hard-framed hotbar selection, tooltips, notices and fields in the same style; a tiled soil
+  background behind the title menus. All scoped so high-contrast mode keeps its plain styling.
+
 ## M5-M12: not started
 See docs/PLAN.md.

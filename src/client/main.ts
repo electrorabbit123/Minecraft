@@ -13,6 +13,7 @@ import { IdbStore } from '../server/save/idbStore.ts';
 import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
 import { ClientGame, type WorkerUrls } from './game.ts';
 import { InventoryView } from './ui/inventoryScreen.ts';
+import { installPixelIcons } from './ui/pixelIcons.ts';
 import { setLanguage, t } from './i18n.ts';
 import { Input, type Action } from './input.ts';
 import { buildTextureLayers } from './render/atlas.ts';
@@ -94,6 +95,7 @@ class App {
     this.input = new Input(this.settings.bindings);
     this.input.attach(this.canvas);
     this.input.onPress = (action) => this.onAction(action);
+    installPixelIcons();
     this.hud = new Hud(this.uiRoot, this.icons, this.content.items);
     this.inventoryView = new InventoryView(this.content.items, this.content.recipes, this.icons, {
       op: (op, slot, button, hotbar, all) => this.game?.windowOp(op, slot, button, hotbar, all),

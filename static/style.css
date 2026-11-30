@@ -241,3 +241,150 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .high-contrast .inv-slot { border-color: #fff; background: #000; }
 .high-contrast .book-entry.ok { border-color: #fff; }
 .high-contrast .book-entry.missing { border-style: dashed; }
+
+/* =====================================================================================
+ * Blocky theme: chunky bevelled stone panels, square slots and pixel-art HUD icons.
+ * Every rule here is scoped to :root:not(.high-contrast) so the high-contrast mode keeps its own
+ * plain, maximum-contrast styling.
+ * ===================================================================================== */
+:root:not(.high-contrast) {
+  --stone: #4a4642;
+  --stone-light: #77716a;
+  --stone-dark: #211f1d;
+  --stone-edge: #0b0a09;
+  --slot: #23211f;
+  --slot-light: #5d5852;
+  --slot-dark: #0f0e0d;
+  --accent: #f2c14e;
+  --radius: 0;
+  --bevel-out: inset 2px 2px 0 var(--stone-light), inset -2px -2px 0 var(--stone-dark);
+  --bevel-in: inset 2px 2px 0 var(--slot-dark), inset -2px -2px 0 var(--slot-light);
+  --shadow-text: 2px 2px 0 rgba(0, 0, 0, 0.75);
+}
+:root:not(.high-contrast) .panel,
+:root:not(.high-contrast) .dialog,
+:root:not(.high-contrast) .recipe-book {
+  background: var(--stone);
+  border: 2px solid var(--stone-edge);
+  box-shadow: var(--bevel-out), 0 6px 0 rgba(0, 0, 0, 0.35);
+}
+:root:not(.high-contrast) .panel h1,
+:root:not(.high-contrast) .panel h2,
+:root:not(.high-contrast) .logo { text-shadow: var(--shadow-text); letter-spacing: 0.02em; }
+:root:not(.high-contrast) .logo { font-weight: 800; text-transform: uppercase; color: var(--accent); text-shadow: 3px 3px 0 #5a3a0a, 6px 6px 0 rgba(0, 0, 0, 0.45); }
+:root:not(.high-contrast) .screen-title,
+:root:not(.high-contrast) .screen-loading,
+:root:not(.high-contrast) .screen-error {
+  /* A field of soil-coloured tiles behind the menus. */
+  background:
+    linear-gradient(rgba(10, 8, 6, 0.55), rgba(10, 8, 6, 0.55)),
+    repeating-conic-gradient(#4a3524 0 25%, #3f2d1f 0 50%) 0 0 / 2.5rem 2.5rem;
+}
+
+/* Buttons: raised stone that lights up when hovered and sinks when pressed. */
+:root:not(.high-contrast) .btn,
+:root:not(.high-contrast) .tab,
+:root:not(.high-contrast) .palette-item,
+:root:not(.high-contrast) .book-toggle,
+:root:not(.high-contrast) .book-tab {
+  border: 2px solid var(--stone-edge);
+  border-radius: 0;
+  background: #6c6862;
+  box-shadow: inset 2px 2px 0 #a19b93, inset -2px -3px 0 #3a3733;
+  color: #fff;
+  text-shadow: var(--shadow-text);
+  font-weight: 600;
+}
+:root:not(.high-contrast) .btn:hover,
+:root:not(.high-contrast) .tab:hover,
+:root:not(.high-contrast) .palette-item:hover,
+:root:not(.high-contrast) .book-toggle:hover,
+:root:not(.high-contrast) .book-tab:hover { background: #7a86a6; box-shadow: inset 2px 2px 0 #b4bfd8, inset -2px -3px 0 #45506a; }
+:root:not(.high-contrast) .btn:active { transform: none; box-shadow: inset 2px 3px 0 #3a3733, inset -2px -2px 0 #8a847c; }
+:root:not(.high-contrast) .btn.primary,
+:root:not(.high-contrast) .book-tab.active,
+:root:not(.high-contrast) .tab[aria-selected="true"] { background: #b88a2c; box-shadow: inset 2px 2px 0 #f2c66a, inset -2px -3px 0 #6a4a10; color: #fff; }
+:root:not(.high-contrast) .btn.primary:hover { background: #c99a38; }
+:root:not(.high-contrast) .btn.quiet { background: #55514c; }
+:root:not(.high-contrast) .btn.danger { background: #8a3a2e; box-shadow: inset 2px 2px 0 #c0685a, inset -2px -3px 0 #4a1a12; }
+
+/* Text fields and lists sink into the stone. */
+:root:not(.high-contrast) .field input[type="text"],
+:root:not(.high-contrast) .field select,
+:root:not(.high-contrast) input[type="search"],
+:root:not(.high-contrast) .command-line input,
+:root:not(.high-contrast) .book-search {
+  border: 2px solid var(--stone-edge);
+  border-radius: 0;
+  background: #121110;
+  box-shadow: var(--bevel-in);
+}
+:root:not(.high-contrast) .world,
+:root:not(.high-contrast) .error-detail { border: 2px solid var(--stone-edge); border-radius: 0; background: rgba(0, 0, 0, 0.25); box-shadow: var(--bevel-in); }
+:root:not(.high-contrast) .bar { border: 2px solid var(--stone-edge); border-radius: 0; background: #121110; }
+:root:not(.high-contrast) .bar-fill { background: linear-gradient(#8fd84a 0 60%, #5ea02a 60%); }
+
+/* Inventory and hotbar slots: square, sunken, with a crisp frame. */
+:root:not(.high-contrast) .inv-slot,
+:root:not(.high-contrast) .book-entry {
+  border: 2px solid var(--stone-edge);
+  border-radius: 0;
+  background: var(--slot);
+  box-shadow: var(--bevel-in);
+}
+:root:not(.high-contrast) .inv-slot:hover,
+:root:not(.high-contrast) .inv-slot:focus-visible,
+:root:not(.high-contrast) .book-entry:hover { background: #3c3935; border-color: #fff; }
+:root:not(.high-contrast) .inv-slot.role-output { border-color: var(--accent); }
+:root:not(.high-contrast) .book-entry.ok { border-color: #5f9a3a; }
+:root:not(.high-contrast) .book-entry.missing { border-color: #7a3a32; }
+:root:not(.high-contrast) .hotbar {
+  border: 2px solid var(--stone-edge);
+  border-radius: 0;
+  background: rgba(20, 18, 16, 0.78);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.12), inset -2px -2px 0 rgba(0, 0, 0, 0.5);
+  gap: 2px;
+}
+:root:not(.high-contrast) .hotbar .slot { border-radius: 0; border: 2px solid #0b0a09; background: rgba(35, 33, 31, 0.85); box-shadow: var(--bevel-in); }
+:root:not(.high-contrast) .hotbar .slot.selected { border: 3px solid #fff; box-shadow: 0 0 0 2px #0b0a09, var(--bevel-in); transform: scale(1.06); z-index: 1; }
+:root:not(.high-contrast) .count { font-weight: 800; text-shadow: 2px 2px 0 #2a2a2a; }
+:root:not(.high-contrast) .item-tooltip { border: 2px solid #2a1a4a; border-radius: 0; background: rgba(16, 6, 22, 0.94); box-shadow: inset 0 0 0 1px #5a3a9a; }
+:root:not(.high-contrast) .item-tooltip strong { text-shadow: var(--shadow-text); }
+:root:not(.high-contrast) .notice,
+:root:not(.high-contrast) .coords,
+:root:not(.high-contrast) .item-name,
+:root:not(.high-contrast) .effect,
+:root:not(.high-contrast) .prompt { border-radius: 0; border: 2px solid rgba(0, 0, 0, 0.6); text-shadow: var(--shadow-text); }
+
+/* Pixel-art HUD icons (drawn at start-up, see ui/pixelIcons.ts). */
+:root:not(.high-contrast) .heart,
+:root:not(.high-contrast) .drumstick,
+:root:not(.high-contrast) .bubble,
+:root:not(.high-contrast) .shield {
+  width: 1.15rem;
+  height: 1.15rem;
+  clip-path: none;
+  border-radius: 0;
+  transform: none;
+  box-shadow: none;
+  background: transparent center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+:root:not(.high-contrast) .heart.full { background-image: var(--px-heart-full); }
+:root:not(.high-contrast) .heart.half { background-image: var(--px-heart-half); }
+:root:not(.high-contrast) .heart.empty { background-image: var(--px-heart-empty); }
+:root:not(.high-contrast) .drumstick.full { background-image: var(--px-food-full); }
+:root:not(.high-contrast) .drumstick.half { background-image: var(--px-food-half); }
+:root:not(.high-contrast) .drumstick.empty { background-image: var(--px-food-empty); }
+:root:not(.high-contrast) .bubble.full { background-image: var(--px-bubble); }
+:root:not(.high-contrast) .bubble.empty { background-image: none; }
+:root:not(.high-contrast) .shield.full { background-image: var(--px-armor-full); }
+:root:not(.high-contrast) .shield.half { background-image: var(--px-armor-half); }
+:root:not(.high-contrast) .shield.empty { background-image: var(--px-armor-empty); }
+:root:not(.high-contrast) .stat-row,
+:root:not(.high-contrast) .armor-bar { gap: 0; }
+:root:not(.high-contrast) .xp-bar { height: 0.55rem; border: 2px solid #000; border-radius: 0; background: #1a2410; }
+:root:not(.high-contrast) .xp-fill { background: linear-gradient(#c6f56e 0 50%, #7ec236 50%); }
+:root:not(.high-contrast) .xp-level { color: #c6f56e; font-weight: 900; text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000; }
+:root:not(.high-contrast) .crosshair::before,
+:root:not(.high-contrast) .crosshair::after { box-shadow: none; mix-blend-mode: difference; }
