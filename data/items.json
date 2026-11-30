@@ -1127,5 +1127,105 @@
    "rail_vehicle"
   ],
   "spawns": "lw:chest_cart"
+ },
+ {
+  "id": "lw:white_dye",
+  "texture": "item_white_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:grey_dye",
+  "texture": "item_grey_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:black_dye",
+  "texture": "item_black_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:brown_dye",
+  "texture": "item_brown_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:red_dye",
+  "texture": "item_red_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:orange_dye",
+  "texture": "item_orange_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:yellow_dye",
+  "texture": "item_yellow_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:green_dye",
+  "texture": "item_green_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:cyan_dye",
+  "texture": "item_cyan_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:blue_dye",
+  "texture": "item_blue_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:purple_dye",
+  "texture": "item_purple_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:pink_dye",
+  "texture": "item_pink_dye",
+  "tags": [
+   "dye"
+  ]
+ },
+ {
+  "id": "lw:notebook",
+  "texture": "item_notebook",
+  "maxStack": 1,
+  "tags": [
+   "book"
+  ]
+ },
+ {
+  "id": "lw:signed_book",
+  "texture": "item_signed_book",
+  "maxStack": 16,
+  "tags": [
+   "book"
+  ]
  }
 ]

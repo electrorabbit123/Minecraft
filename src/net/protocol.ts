@@ -10,6 +10,7 @@
  * check game rules (reach, permissions, rate limits). The client is never the authority on
  * anything but its own input.
  */
+import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINES, SIGN_LINE_LENGTH, sanitizeBook, sanitizeSignLines, type BannerDesign, type BookData } from '../items/decor.ts';
 import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
@@ -195,7 +196,24 @@ export type ClientMessage =
   | CloseWindowMsg
   | WindowOpMsg
   | DropHeldMsg
-  | CreativeSetMsg;
+  | CreativeSetMsg
+  | SignTextMsg
+  | BookMsg;
+
+/** New text for a sign the player is editing. */
+export interface SignTextMsg {
+  t: 'signText';
+  x: number;
+  y: number;
+  z: number;
+  lines: string[];
+}
+/** Saves the held notebook's pages; with a title, signs it (it can then only be read). */
+export interface BookMsg {
+  t: 'book';
+  pages: string[];
+  title?: string;
+}
 
 /* ------------------------------------ server -> client ------------------------------------ */
 
@@ -296,7 +314,7 @@ export interface PongMsg {
 export interface WireStack {
   item: string;
   count: number;
-  data?: { damage?: number; name?: string };
+  data?: { damage?: number; name?: string; banner?: BannerDesign; book?: BookData };
 }
 /** Full contents of the player's own inventory (41 slots) and the selected hotbar slot. */
 export interface InventoryMsg {
@@ -377,6 +395,23 @@ export interface ExplosionMsg {
   y: number;
   z: number;
   power: number;
+}
+/** A sign's text or a banner's design at a block (or neither: it is gone). */
+export interface DecorMsg {
+  t: 'decor';
+  x: number;
+  y: number;
+  z: number;
+  lines?: string[];
+  banner?: BannerDesign;
+}
+/** Opens the sign editor for a sign the player just placed or right-clicked. */
+export interface EditSignMsg {
+  t: 'editSign';
+  x: number;
+  y: number;
+  z: number;
+  lines: string[];
 }
 /** A sound at a place in the world (door opening, ...). Names are the client's sound list. */
 export interface SoundMsg {
@@ -489,6 +524,8 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | DecorMsg
+  | EditSignMsg
   | SoundMsg
   | ExplosionMsg
   | RidingMsg
@@ -569,6 +606,17 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
       if (!isInt(raw.face, 0, 5) || !isNum(raw.hitY, 0, 1) || !isValidId(raw.block)) return null;
       return { t: 'place', x: raw.x, y: raw.y, z: raw.z, face: raw.face, hitY: raw.hitY, block: raw.block };
+    case 'signText':
+      if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
+      if (!Array.isArray(raw.lines) || raw.lines.length > SIGN_LINES || !raw.lines.every((l) => typeof l === 'string' && l.length <= SIGN_LINE_LENGTH * 2)) return null;
+      return { t: 'signText', x: raw.x, y: raw.y, z: raw.z, lines: sanitizeSignLines(raw.lines) };
+    case 'book': {
+      if (!Array.isArray(raw.pages) || raw.pages.length > BOOK_PAGES || !raw.pages.every((p) => typeof p === 'string' && p.length <= BOOK_PAGE_LENGTH * 2)) return null;
+      if (raw.title !== undefined && (typeof raw.title !== 'string' || raw.title.length > BOOK_TITLE_LENGTH * 2)) return null;
+      const book = sanitizeBook({ pages: raw.pages, title: raw.title, author: 'x' });
+      if (!book) return null;
+      return { t: 'book', pages: book.pages, ...(book.title ? { title: book.title } : {}) };
+    }
     case 'viewDistance':
       if (!isInt(raw.value, 1, 64)) return null;
       return { t: 'viewDistance', value: raw.value };

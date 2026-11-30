@@ -173,3 +173,47 @@ precision highp float;
 uniform vec4 uColor;
 out vec4 outColor;
 void main() { outColor = uColor; }`;
+
+/**
+ * Decals: sign text and banner cloth, drawn from a separate 2D texture of per-block images.
+ * Vertex: position relative to the camera, uv, and light (sky, block) 0..1. Lit like terrain.
+ */
+export const DECAL_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec2 aLight;
+uniform mat4 uViewProj;
+out vec2 vUv;
+out vec2 vLight;
+out float vDist;
+void main() {
+  vUv = aUv;
+  vLight = aLight;
+  vDist = length(aPos);
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}`;
+
+export const DECAL_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec2 vLight;
+in float vDist;
+uniform sampler2D uTex;
+uniform float uSkyLight;
+uniform vec3 uAmbient;
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+uniform float uGamma;
+out vec4 outColor;
+float curve(float l) { return l / (4.0 - 3.0 * l); }
+void main() {
+  vec4 t = texture(uTex, vUv);
+  if (t.a < 0.35) discard;
+  vec3 light = max(max(curve(vLight.x) * uSkyLight * uAmbient * 0.86, curve(vLight.y) * vec3(1.0, 0.87, 0.70) * 0.86), vec3(0.028));
+  vec3 rgb = t.rgb * light;
+  float f = clamp((vDist - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);
+  rgb = mix(rgb, uFogColor, f * f);
+  rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / uGamma));
+  outColor = vec4(rgb, 1.0);
+}`;

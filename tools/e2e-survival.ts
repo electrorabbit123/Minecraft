@@ -539,6 +539,19 @@ try {
     await page.waitForTimeout(1200);
     await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
     await page.screenshot({ path: `${shots}/17-signals.png` });
+    // A sign (written through the real editor message) and a banner; then the circuit overlay.
+    await put(1, 0, 7, 'alder_sign[mount=south]');
+    await put(-1, 0, 8, 'banner[mount=south]');
+    await page.evaluate(`${g}.saveSign(${o.x + 1}, ${o.y}, ${o.z + 7}, ['Signal lab', 'mind the', 'pistons', ''])`);
+    await page.waitForFunction(`${g}.decor.has('${o.x + 1},${o.y},${o.z + 7}')`, undefined, { timeout: 10_000 });
+    check(true, 'a sign\'s text reaches the client');
+    await page.keyboard.press('F6');
+    await page.waitForTimeout(400);
+    check((await page.evaluate(`${g}.circuitOverlay`)) === true, 'F6 turns on the circuit overlay');
+    await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${shots}/18-signs-overlay.png` });
+    await page.keyboard.press('F6');
   }
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {

@@ -10,6 +10,7 @@ import type { LoadStage } from '../game.ts';
 import { t } from '../i18n.ts';
 import { ACTIONS, DEFAULT_BINDINGS, findConflicts, type Action } from '../input.ts';
 import { SETTING_RANGES, type NumericSetting, type Settings } from '../settings.ts';
+import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINE_LENGTH } from '../../items/decor.ts';
 import { button, confirmDialog, el, field, focusFirst, slider, toggle, trapFocus } from './dom.ts';
 
 export interface PlaceableBlock {
@@ -46,9 +47,28 @@ export interface AppActions {
   itemName(id: string): string;
   /** Opens the statistics screen and asks the server for the numbers. */
   openStats(): void;
+  /** Sends a sign's new text. */
+  saveSign(x: number, y: number, z: number, lines: string[]): void;
+  /** Saves the held notebook's pages; with a title, signs it. */
+  saveBook(pages: string[], title?: string): void;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats';
+export interface SignEdit {
+  x: number;
+  y: number;
+  z: number;
+  lines: string[];
+}
+
+export interface BookView {
+  pages: string[];
+  title?: string;
+  author?: string;
+  /** False for signed books (read only). */
+  editable: boolean;
+}
+
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'sign' | 'book';
 
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept'] as const;
@@ -133,6 +153,11 @@ export class Screens {
       this.actions.closeWindow();
       return true;
     }
+    if (name === 'sign' || name === 'book') {
+      // Leaving saves what was written.
+      this.closeEditor?.();
+      return true;
+    }
     if (name === 'palette' || name === 'command') {
       this.clear();
       this.actions.resume();
@@ -183,7 +208,94 @@ export class Screens {
         return this.stats();
       case 'window':
         return el('div', { class: 'window-host' }, this.actions.inventoryRoot());
+      case 'sign':
+        return this.sign(arg as SignEdit);
+      case 'book':
+        return this.book(arg as BookView);
     }
+  }
+
+  /** Saves and closes the open sign or book editor (set while one is open). */
+  private closeEditor: (() => void) | null = null;
+
+  private sign(edit: SignEdit): HTMLElement {
+    const inputs = edit.lines.map((line, i) => el('input', { type: 'text', value: line, maxLength: SIGN_LINE_LENGTH, autocomplete: 'off', spellcheck: false, class: 'sign-line', 'aria-label': t('sign.line', { n: i + 1 }) }));
+    const done = (): void => {
+      this.closeEditor = null;
+      this.actions.saveSign(edit.x, edit.y, edit.z, inputs.map((i) => i.value));
+      this.clear();
+      this.actions.resume();
+    };
+    this.closeEditor = done;
+    // Enter moves to the next line; on the last line it finishes.
+    inputs.forEach((input, i) =>
+      input.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (i < inputs.length - 1) inputs[i + 1]!.focus();
+        else done();
+      }),
+    );
+    return this.panel('sign.title', el('div', { class: 'sign-board' }, ...inputs), button('sign.done', done, { variant: 'primary', id: 'btn-sign-done' }));
+  }
+
+  private book(view: BookView): HTMLElement {
+    const pages = view.pages.length > 0 ? [...view.pages] : [''];
+    let page = 0;
+    const counter = el('p', { class: 'hint book-counter', role: 'status' });
+    const text = el('textarea', { class: 'book-page', maxLength: BOOK_PAGE_LENGTH, rows: 12, spellcheck: true, 'aria-label': t('book.page', { n: 1, count: pages.length }) }) as HTMLTextAreaElement;
+    text.readOnly = !view.editable;
+    const show = (): void => {
+      text.value = pages[page] ?? '';
+      counter.textContent = t('book.page', { n: page + 1, count: pages.length });
+      text.setAttribute('aria-label', counter.textContent);
+      prev.disabled = page === 0;
+      next.disabled = page >= pages.length - 1;
+    };
+    text.addEventListener('input', () => (pages[page] = text.value));
+    const prev = button('book.prev', () => {
+      page = Math.max(0, page - 1);
+      show();
+    });
+    const next = button('book.next', () => {
+      page = Math.min(pages.length - 1, page + 1);
+      show();
+    });
+    const finish = (title?: string): void => {
+      this.closeEditor = null;
+      if (view.editable) this.actions.saveBook(pages, title);
+      this.clear();
+      this.actions.resume();
+    };
+    this.closeEditor = () => finish();
+    const controls = el('div', { class: 'row' }, prev, next);
+    const children: (Node | null)[] = [];
+    if (view.title) children.push(el('p', { class: 'hint', text: t('book.by', { author: view.author ?? '?' }) }));
+    children.push(text, counter, controls);
+    if (view.editable) {
+      const add = button('book.add_page', () => {
+        if (pages.length >= BOOK_PAGES) return;
+        pages.push('');
+        page = pages.length - 1;
+        show();
+        text.focus();
+      });
+      const titleInput = el('input', { type: 'text', maxLength: BOOK_TITLE_LENGTH, autocomplete: 'off', 'aria-label': t('book.sign_title') });
+      const signRow = el('div', { class: 'book-sign', hidden: true }, el('label', { text: t('book.sign_title') }, titleInput), el('p', { class: 'hint', text: t('book.sign_warning') }), button('book.sign_confirm', () => {
+        if (titleInput.value.trim()) finish(titleInput.value.trim());
+      }, { variant: 'primary' }));
+      controls.append(add, button('book.sign', () => {
+        signRow.hidden = false;
+        titleInput.focus();
+      }));
+      children.push(signRow);
+    }
+    children.push(button('book.done', () => finish(), { variant: view.editable ? undefined : 'primary', id: 'btn-book-done' }));
+    queueMicrotask(show);
+    const panel = el('div', { class: 'panel book-panel' }, el('h1', { text: view.title ?? t('book.title') }));
+    for (const c of children) if (c) panel.append(c);
+    show();
+    return el('div', { 'aria-label': view.title ?? t('book.title') }, panel);
   }
 
   private panel(titleKey: string, ...children: (Node | null)[]): HTMLElement {

@@ -18,6 +18,7 @@ const LEVEL = (name: string): BlockProperty => ({ name, values: B(Array.from({ l
 export const FACING6: BlockProperty = { name: 'facing', values: B(['down', 'up', 'north', 'south', 'west', 'east']) };
 /** On unless locked by a signal (true first, so placed blocks start working). */
 const ENABLED: BlockProperty = { name: 'enabled', values: B(['true', 'false']) };
+const MOUNT: BlockProperty = { name: 'mount', values: B(['north', 'south', 'west', 'east', 'wall_north', 'wall_south', 'wall_west', 'wall_east']) };
 const ATTACH: BlockProperty = { name: 'attach', values: B(['down', 'up', 'north', 'south', 'west', 'east']) };
 
 export const RAIL_SHAPES = ['north_south', 'east_west', 'ascending_north', 'ascending_south', 'ascending_west', 'ascending_east', 'south_east', 'south_west', 'north_west', 'north_east'] as const;
@@ -54,6 +55,9 @@ export const SHAPE_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   hopper: [{ name: 'facing', values: B(['down', 'north', 'south', 'west', 'east']) }, ENABLED],
   /** A short straight pipe that drops items straight through, fast. */
   chute: [ENABLED],
+  /** Standing (facing the way its front shows) or fixed to a wall (wall_<facing>). */
+  sign: [MOUNT],
+  banner: [MOUNT],
 };
 
 /** Texture keys each shape model needs in data/blocks.json. */
@@ -81,6 +85,8 @@ export const SHAPE_TEXTURES: Record<string, readonly string[]> = {
   piston_head: ['front', 'front_sticky', 'side'],
   hopper: ['outside', 'inside', 'top'],
   chute: ['outside', 'inside'],
+  sign: ['texture'],
+  banner: ['pole'],
 };
 
 /** Texture keys that stand for four brightness variants (see SHAPE_TEXTURES.wire). */
@@ -420,6 +426,24 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
       const outer = box(3 * P, 0, 3 * P, 13 * P, 1, 13 * P);
       return { quads, selection: flat([outer]), collision: flat(walls) };
     }
+    case 'sign': {
+      const mount = props.mount ?? 'north';
+      const wall = mount.startsWith('wall_');
+      const f = wall ? mount.slice(5) : mount;
+      const parts = wall ? [box(0, 4 * P, 14 * P, 1, 12 * P, 1)] : [box(0, 7 * P, 7 * P, 1, 15 * P, 9 * P), box(7 * P, 0, 7 * P, 9 * P, 7 * P, 9 * P)];
+      const boxes = parts.map((b) => rotate(b, f));
+      return { quads: boxes.flatMap((b) => boxQuads(b, all('texture'), none)), selection: flat(boxes), collision: [] };
+    }
+    case 'banner': {
+      const mount = props.mount ?? 'north';
+      const wall = mount.startsWith('wall_');
+      const f = wall ? mount.slice(5) : mount;
+      // The cloth is drawn by the client from the banner's design; this is the pole and crossbar.
+      const parts = wall ? [box(P, 14 * P, 14 * P, 15 * P, 15 * P, 1)] : [box(7 * P, 0, 9 * P, 9 * P, 1, 11 * P), box(P, 14 * P, 8.5 * P, 15 * P, 15 * P, 9.5 * P)];
+      const boxes = parts.map((b) => rotate(b, f));
+      const outline = rotate(wall ? box(P, 0, 14 * P, 15 * P, 15 * P, 1) : box(P, 0, 7 * P, 15 * P, 1, 11 * P), f);
+      return { quads: boxes.flatMap((b) => boxQuads(b, all('pole'), none)), selection: flat([outline]), collision: [] };
+    }
     case 'sensor': {
       const b = box(0, 0, 0, 1, 6 * P, 1);
       const top = tex(props.inverted === 'true' ? 'top_inverted' : 'top'), side = tex('side');
@@ -438,6 +462,37 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
     default:
       return { quads: [], selection: [], collision: [] };
   }
+};
+
+/**
+ * Where a sign's text or a banner's cloth goes, as four corners in block coordinates (top-left,
+ * top-right, bottom-right, bottom-left as seen from the front), or null for other blocks.
+ */
+export const decalFrame = (type: string, mount: string): [number, number, number][] | null => {
+  const wall = mount.startsWith('wall_');
+  const f = wall ? mount.slice(5) : mount;
+  let x0: number, x1: number, y0: number, y1: number, z: number;
+  if (type === 'sign') {
+    [x0, x1] = [P, 15 * P];
+    [y0, y1] = wall ? [4.5 * P, 11.5 * P] : [7.5 * P, 14.5 * P];
+    z = (wall ? 14 * P : 7 * P) - 0.002;
+  } else if (type === 'banner') {
+    [x0, x1] = [2 * P, 14 * P];
+    [y0, y1] = wall ? [0.5 * P, 14 * P] : [1 * P, 14 * P];
+    z = wall ? 14.6 * P : 8 * P;
+  } else return null;
+  // Facing north the front looks toward -z. Someone reading it stands at -z looking toward +z,
+  // so their right hand points to -x and the top-left corner is (x1, y1).
+  const corners: [number, number, number][] = [
+    [x1, y1, z],
+    [x0, y1, z],
+    [x0, y0, z],
+    [x1, y0, z],
+  ];
+  return corners.map(([x, y, cz]) => {
+    const [tx, tz] = turnXZ(x, cz, f);
+    return [tx, y, tz];
+  });
 };
 
 /* -------------------------------------------- connections -------------------------------------------- */

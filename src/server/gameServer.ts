@@ -52,6 +52,7 @@ import { GrowthSystem } from './growth.ts';
 import { FireSystem } from './fire.ts';
 import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
+import { sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { Machines } from './machines.ts';
 import { Hoppers } from './hoppers.ts';
 import { addExhaustion } from '../survival/vitals.ts';
@@ -415,7 +416,10 @@ export class GameServer {
       const lit = this.content.blocks.withProperty(state, 'lit', be.lit ? 'true' : 'false');
       if (lit !== state) this.setBlock(be.x, be.y, be.z, lit);
     };
-    this.blockEntities.onRemoved = (be) => this.itemSystem.onBlockEntityRemoved(this.players, be);
+    this.blockEntities.onRemoved = (be) => {
+      this.itemSystem.onBlockEntityRemoved(this.players, be);
+      if (be.type === 'sign' || be.type === 'banner') this.sendDecor(be.x, be.y, be.z, null);
+    };
     const items = this.itemEntities;
     const bes = this.blockEntities;
     const creatures = this.creatures;
@@ -647,6 +651,12 @@ export class GameServer {
       }
       case 'dismount':
         this.dismount(player);
+        break;
+      case 'signText':
+        if (player.phase === 'playing') this.editSign(player, msg.x, msg.y, msg.z, msg.lines);
+        break;
+      case 'book':
+        if (player.phase === 'playing') this.writeBook(player, msg.pages, msg.title);
         break;
       case 'leaveBed':
         if (player.sleeping) this.wake(player, false);
@@ -1044,6 +1054,11 @@ export class GameServer {
     if (this.content.blocks.defOf(state).interaction === 'bed') return this.useBed(player, x, y, z, state);
     if (this.content.blocks.defOf(state).interaction === 'door') return this.toggleOpening(x, y, z, state, player);
     if (this.content.blocks.defOf(state).interaction === 'signal' && this.signals.use(x, y, z)) return;
+    if (this.content.blocks.defOf(state).interaction === 'sign') {
+      const be = this.blockEntities.ensureFor(x, y, z);
+      if (be?.type === 'sign') player.endpoint.send({ t: 'editSign', x, y, z, lines: be.lines });
+      return;
+    }
     // Tools used on blocks: a hoe tills soil, compost feeds plants.
     const held = player.items.held();
     const heldDef = held ? this.content.items.get(held.item) : undefined;
@@ -1526,6 +1541,15 @@ export class GameServer {
     }
     player.editTokens--;
     this.setBlock(result.x, result.y, result.z, result.state, player);
+    if (def.blockEntity === 'banner' || def.blockEntity === 'sign') {
+      const be = this.blockEntities.ensureFor(result.x, result.y, result.z);
+      if (be?.type === 'banner' && held.data?.banner) be.design = sanitizeBanner(held.data.banner);
+      if (be?.type === 'sign' || be?.type === 'banner') {
+        be.container.markChanged();
+        this.sendDecor(be.x, be.y, be.z, be);
+        if (be.type === 'sign') player.endpoint.send({ t: 'editSign', x: be.x, y: be.y, z: be.z, lines: be.lines });
+      }
+    }
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', def.id);
     if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
@@ -1628,6 +1652,36 @@ export class GameServer {
     return Math.floor(1 + (fill / be.container.size) * 14);
   }
 
+  private decorMessage(be: { x: number; y: number; z: number; type: string; lines?: string[]; design?: BannerDesign }): ServerMessage {
+    return be.type === 'sign' ? { t: 'decor', x: be.x, y: be.y, z: be.z, lines: be.lines } : { t: 'decor', x: be.x, y: be.y, z: be.z, banner: be.design };
+  }
+
+  /** Tells players who have this chunk about a sign or banner (or that it is gone, with null). */
+  private sendDecor(x: number, y: number, z: number, be: { x: number; y: number; z: number; type: string; lines?: string[]; design?: BannerDesign } | null): void {
+    const key = chunkKey(blockToChunk(x), blockToChunk(z));
+    const msg: ServerMessage = be ? this.decorMessage(be) : { t: 'decor', x, y, z };
+    for (const p of this.players) if (p.sent.has(key)) p.endpoint.send(msg);
+  }
+
+  /** A player wrote on a sign within reach. */
+  private editSign(player: ServerPlayer, x: number, y: number, z: number, lines: string[]): void {
+    if (player.mode === 'spectate' || Math.hypot(x + 0.5 - player.x, y + 0.5 - player.y, z + 0.5 - player.z) > 8) return;
+    const be = this.blockEntities.get(x, y, z);
+    if (be?.type !== 'sign') return;
+    be.lines = sanitizeSignLines(lines);
+    be.container.markChanged();
+    this.sendDecor(x, y, z, be);
+  }
+
+  /** Saves the held notebook, or signs it into a finished book with the player as author. */
+  private writeBook(player: ServerPlayer, pages: string[], title?: string): void {
+    const held = player.items.held();
+    if (!held || held.item !== 'lw:notebook') return;
+    const book = sanitizeBook({ pages, title, author: player.name });
+    if (!book) return;
+    this.itemSystem.setHeld(player, book.title ? { item: 'lw:signed_book', count: 1, data: { book } } : { item: 'lw:notebook', count: 1, data: { book } });
+  }
+
   /** Tells players near a place to play a sound there. */
   playSound(name: string, x: number, y: number, z: number): void {
     for (const p of this.players) {
@@ -1695,6 +1749,12 @@ export class GameServer {
     this.blockUpdates.push(x, y, z, newState);
     // A removed container spills its contents into the world.
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
+    // New signs and banners, however they appeared, are announced to clients.
+    const decorType = this.content.blocks.defOf(newState).blockEntity;
+    if ((decorType === 'sign' || decorType === 'banner') && this.content.blocks.defOf(oldState).blockEntity !== decorType) {
+      const be = this.blockEntities.ensureFor(x, y, z);
+      if (be?.type === 'sign' || be?.type === 'banner') this.sendDecor(x, y, z, be);
+    }
     const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
     if (chunk && this.currentEditor) chunk.playerModified = true;
     // Breaking either half of a bed removes the other (without a second drop).
@@ -1869,6 +1929,9 @@ export class GameServer {
       player.endpoint.send({ t: 'chunk', cx: n.cx, cz: n.cz, data }, [data.buffer as ArrayBuffer]);
       player.sent.add(n.key);
       // Chests already open in this chunk show open to the newcomer too.
+      for (const be of this.blockEntities.all()) {
+        if ((be.type === 'sign' || be.type === 'banner') && blockToChunk(be.x) === n.cx && blockToChunk(be.z) === n.cz) player.endpoint.send(this.decorMessage(be));
+      }
       for (const be of this.itemSystem.openChests()) {
         if (blockToChunk(be.x) === n.cx && blockToChunk(be.z) === n.cz) player.endpoint.send({ t: 'chestLid', x: be.x, y: be.y, z: be.z, open: true });
       }

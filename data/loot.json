@@ -1589,5 +1589,21 @@
     ]
    }
   ]
+ },
+ "blocks/alder_sign": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:alder_sign"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/banner": {
+  "pools": []
  }
 }

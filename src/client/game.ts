@@ -10,6 +10,7 @@
  * previous and current physics state. Camera smoothing never feeds back into physics.
  */
 import { Sounds } from './sounds.ts';
+import { DecalAtlas, type DecorInfo } from './render/decals.ts';
 import { dirFromYaw, lookVector, DIR_NAMES, type Direction } from '../core/coords.ts';
 import { describeError } from '../core/errors.ts';
 import { getLogger, logHub } from '../core/log.ts';
@@ -105,6 +106,10 @@ export interface GameCallbacks {
   onSleep(sleeping: boolean, morning: boolean): void;
   /** Statistics arrived (after requestStats). */
   onStats(values: Record<string, number>): void;
+  /** The server asks the player to write on a sign. */
+  onEditSign(x: number, y: number, z: number, lines: string[]): void;
+  /** The player opened a notebook or a signed book. */
+  onOpenBook(view: { pages: string[]; title?: string; author?: string; editable: boolean }): void;
   /** The session cannot continue (worker crashed, rejected, world failed to open). */
   onFatal(key: string, detail: string): void;
 }
@@ -233,6 +238,9 @@ export class ClientGame {
   private renderStats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
 
   readonly sounds = new Sounds();
+  /** Signs and banners the server has told us about, by "x,y,z". */
+  readonly decor = new Map<string, DecorInfo>();
+  private readonly decals = new DecalAtlas();
 
   constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks) {
     this.canvas = canvas;
@@ -316,6 +324,101 @@ export class ClientGame {
   async createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty = 'normal'): Promise<string> {
     const created = await this.control({ ctl: 'create', options: { name, seed, mode, difficulty } }, 'created');
     return created.meta.id;
+  }
+
+  /** Shows signal levels over nearby wire and signal parts (F6). */
+  circuitOverlay = false;
+  private overlayCanvas: HTMLCanvasElement | null = null;
+  private overlayWasOn = false;
+
+  /** What the circuit overlay prints for a block, or null for nothing. */
+  private circuitLabel(state: number): { text: string; on: boolean } | null {
+    const b = this.content.blocks;
+    const t = b.defOf(state).modelType;
+    const p = (n: string): string => b.getProperty(state, n) ?? '';
+    switch (t) {
+      case 'wire':
+        return { text: p('power'), on: p('power') !== '0' };
+      case 'comparator':
+        return { text: `${p('output')}${p('mode') === 'subtract' ? '−' : ''}`, on: p('output') !== '0' };
+      case 'relay':
+        return { text: `${p('powered') === 'true' ? '■' : '□'}${p('delay')}${p('locked') === 'true' ? 'L' : ''}`, on: p('powered') === 'true' };
+      case 'sensor':
+        return { text: p('power'), on: p('power') !== '0' };
+      case 'lever':
+      case 'button':
+      case 'plate':
+      case 'latch':
+      case 'timer':
+      case 'observer':
+        return { text: p('powered') === 'true' ? 'ON' : 'off', on: p('powered') === 'true' };
+      case 'signal_torch':
+      case 'lamp':
+        return { text: p('lit') === 'true' ? 'ON' : 'off', on: p('lit') === 'true' };
+      case 'piston':
+        return { text: p('extended') === 'true' ? 'OUT' : 'in', on: p('extended') === 'true' };
+      case 'hopper':
+      case 'chute':
+        return p('enabled') === 'false' ? { text: 'LOCK', on: true } : null;
+      default:
+        return null;
+    }
+  }
+
+  private drawCircuitOverlay(camX: number, camY: number, camZ: number): void {
+    if (!this.circuitOverlay && !this.overlayWasOn) return;
+    if (!this.overlayCanvas) {
+      const c = document.createElement('canvas');
+      c.className = 'circuit-overlay';
+      c.setAttribute('aria-hidden', 'true');
+      Object.assign(c.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
+      this.canvas.parentElement?.append(c);
+      this.overlayCanvas = c;
+    }
+    const c = this.overlayCanvas;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    this.overlayWasOn = this.circuitOverlay;
+    const m = this.renderer.lastViewProj;
+    if (!this.circuitOverlay || !m) return;
+    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const R = 10;
+    const bx = Math.floor(camX), by = Math.floor(camY), bz = Math.floor(camZ);
+    for (let y = by - 5; y <= by + 4; y++) {
+      for (let z = bz - R; z <= bz + R; z++) {
+        for (let x = bx - R; x <= bx + R; x++) {
+          const label = this.circuitLabel(this.world.getState(x, y, z));
+          if (!label) continue;
+          const px = x + 0.5 - camX, py = y + 0.35 - camY, pz = z + 0.5 - camZ;
+          const cw = m[3]! * px + m[7]! * py + m[11]! * pz + m[15]!;
+          if (cw <= 0.1) continue;
+          const sx = ((m[0]! * px + m[4]! * py + m[8]! * pz + m[12]!) / cw * 0.5 + 0.5) * w;
+          const sy = (1 - ((m[1]! * px + m[5]! * py + m[9]! * pz + m[13]!) / cw * 0.5 + 0.5)) * h;
+          if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
+          const tw = ctx.measureText(label.text).width + 6;
+          ctx.fillStyle = label.on ? 'rgba(150, 30, 20, 0.85)' : 'rgba(20, 20, 24, 0.7)';
+          ctx.fillRect(sx - tw / 2, sy - 8, tw, 16);
+          ctx.fillStyle = label.on ? '#ffe2c0' : '#c8c8cc';
+          ctx.fillText(label.text, sx, sy);
+        }
+      }
+    }
+  }
+
+  saveSign(x: number, y: number, z: number, lines: string[]): void {
+    this.endpoint?.send({ t: 'signText', x, y, z, lines });
+  }
+
+  saveBook(pages: string[], title?: string): void {
+    this.endpoint?.send({ t: 'book', pages, ...(title ? { title } : {}) });
   }
 
   applySettings(settings: Settings): void {
@@ -424,6 +527,8 @@ export class ClientGame {
         break;
       case 'unload':
         this.world.removeChunk(msg.cx, msg.cz);
+        for (const [k, d] of this.decor) if (Math.floor(d.x / 16) === msg.cx && Math.floor(d.z / 16) === msg.cz) this.decor.delete(k);
+        this.decals.prune(this.decor);
         this.chests.removeChunk(msg.cx, msg.cz);
         this.scheduler.removeChunk(msg.cx, msg.cz);
         break;
@@ -550,6 +655,19 @@ export class ClientGame {
         this.riding = msg.id === null ? null : { id: msg.id, seat: msg.seat };
         this.body.vx = this.body.vy = this.body.vz = 0;
         break;
+      case 'editSign':
+        this.callbacks.onEditSign(msg.x, msg.y, msg.z, msg.lines);
+        break;
+      case 'decor': {
+        const k = `${msg.x},${msg.y},${msg.z}`;
+        if (msg.lines || msg.banner) this.decor.set(k, { x: msg.x, y: msg.y, z: msg.z, lines: msg.lines, banner: msg.banner });
+        else {
+          this.decor.delete(k);
+          this.decals.prune(this.decor);
+        }
+        this.decals.invalidate(k);
+        break;
+      }
       case 'sound':
         this.sounds.play(msg.name, msg.x, msg.y, msg.z, this.body.x, this.body.y + 1.6, this.body.z, this.body.yaw);
         break;
@@ -687,6 +805,12 @@ export class ClientGame {
     const heldTool = items.get(this.heldStack()?.item ?? '')?.tool;
     if (usePressed && hit && ((heldTool && heldTool.type === 'hoe') || heldTags?.has('fertilizer') || heldTags?.has('igniter'))) {
       this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z });
+      return;
+    }
+    if (usePressed && heldTags?.has('book') && !(hit && (blocks.defOf(hit.state).interaction || blocks.defOf(hit.state).blockEntity) && !input.isDown('crouch'))) {
+      const held = this.heldStack()!;
+      const book = held.data?.book;
+      this.callbacks.onOpenBook({ pages: book?.pages ?? [''], title: book?.title, author: book?.author, editable: held.item === 'lw:notebook' });
       return;
     }
     if (usePressed && heldTags && (heldTags.has('fishing_pole') || heldTags.has('vehicle') || heldTags.has('bucket') || heldTags.has('bucket_full'))) {
@@ -1010,6 +1134,23 @@ export class ClientGame {
     if (this.stage !== 'ready') return;
     const sprinting = this.body.state === 1 && !this.settings.reducedMotion ? 4 : 0;
     this.buildDynamic(camX, camY, camZ, now);
+    const blocks = this.content.blocks;
+    const decals = this.decals.build(
+      this.decor,
+      camX,
+      camY,
+      camZ,
+      (x, y, z) => {
+        const st = this.world.getState(x, y, z);
+        const type = blocks.defOf(st).modelType;
+        return type === 'sign' || type === 'banner' ? { type, mount: blocks.getProperty(st, 'mount') ?? 'north' } : null;
+      },
+      (x, y, z) => {
+        const l = this.world.getLight(x, y, z);
+        return [(l >> 4) / 15, (l & 15) / 15];
+      },
+    );
+    this.renderer.uploadDecals(this.decals.uploads);
     this.renderer.resize(this.settings.pixelRatio * Math.min(window.devicePixelRatio || 1, 2));
     this.renderStats = this.renderer.render({
       x: camX,
@@ -1027,7 +1168,9 @@ export class ClientGame {
       selection,
       entities: this.entityMesh.quads > 0 ? this.dynamicOf(this.entityMesh) : null,
       overlay: this.overlayMesh.quads > 0 ? this.dynamicOf(this.overlayMesh) : null,
+      decals,
     });
+    this.drawCircuitOverlay(camX, camY, camZ);
   };
 
   private dynamicOf(m: DynamicMeshBuilder): { data: ArrayBuffer; quads: number; originX: number; originY: number; originZ: number } {

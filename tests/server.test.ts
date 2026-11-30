@@ -371,6 +371,8 @@ test('persistence: an abnormal shutdown is detected and the last saved state loa
   client = await h.join();
   await h.run(20);
   assert.equal(client.welcome!.recoveredFromCrash, true);
+  // The chunk arrives once read from disk, which can take longer under load.
+  await h.until(() => client.world.getState(first.x, first.y, first.z) !== 0 || client.world.getChunk(Math.floor(first.x / 16), Math.floor(first.z / 16)) !== undefined, 'the edited chunk arrived');
   assert.equal(client.world.getState(first.x, first.y, first.z), blocks.stateOf('lw:cobble'), 'saved edit survived');
   assert.equal(client.world.getState(first.x, first.y + 1, first.z), blocks.airState, 'unsaved edit is gone, nothing else is damaged');
   await h.server.shutdown();

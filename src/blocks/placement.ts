@@ -52,6 +52,15 @@ export const canSurvive = (blocks: BlockRegistry, world: BlockReader, x: number,
     const [ax, ay, az] = ATTACH_STEP[a]!;
     if (blocks.opaque[world.getState(x + ax, y + ay, z + az)] !== 1) return false;
   }
+  // Signs and banners: on a wall they need the block behind them; standing, the block below.
+  if (def.modelType === 'sign' || def.modelType === 'banner') {
+    const mount = blocks.getProperty(state, 'mount') ?? 'north';
+    if (mount.startsWith('wall_')) {
+      const [dx, dz] = FACING_STEP[mount.slice(5)]!;
+      return blocks.solid[world.getState(x - dx, y, z - dz)] === 1;
+    }
+    return blocks.solid[world.getState(x, y - 1, z)] === 1;
+  }
   // The top half of a door stands on its bottom half (which needs the ground).
   if (def.modelType === 'door' && blocks.getProperty(state, 'half') === 'upper') return blocks.blockIndex[world.getState(x, y - 1, z)] === def.index;
   if (def.supportBelow.length === 0) return true;
@@ -130,6 +139,11 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
       const look = pitch > Math.PI / 4 ? 'up' : pitch < -Math.PI / 4 ? 'down' : DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!;
       const opposite: Record<string, string> = { up: 'down', down: 'up', north: 'south', south: 'north', west: 'east', east: 'west' };
       state = blocks.withProperty(state, 'facing', def.modelType === 'observer' ? look : opposite[look]!);
+    } else if (def.modelType === 'sign' || def.modelType === 'banner') {
+      // On top of a block: standing, its front toward the player. On a side: fixed to that wall.
+      if (face === Dir.Down) return null;
+      const opposite: Record<string, string> = { north: 'south', south: 'north', west: 'east', east: 'west' };
+      state = blocks.withProperty(state, 'mount', face === Dir.Up ? opposite[DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!]! : `wall_${DIR_NAMES[face]}`);
     } else if (def.modelType === 'hopper') {
       // The spout points into the block that was clicked (down when clicking a top face).
       const into = DIR_NAMES[DIR_OPPOSITE[face]!]!;

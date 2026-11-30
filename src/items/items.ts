@@ -5,6 +5,7 @@
  * placeable block). An item *stack* is runtime data: which item, how many, and per-stack data such
  * as remaining durability. Stacks are plain objects so they serialise and cross threads unchanged.
  */
+import { sanitizeBanner, sanitizeBook, type BannerDesign, type BookData } from './decor.ts';
 import { ValidationReport } from '../core/errors.ts';
 import { Registry, isValidId } from '../core/registry.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
@@ -96,6 +97,10 @@ export interface StackData {
   damage?: number;
   /** Player-given name, already sanitised. */
   name?: string;
+  /** A banner's design (banner items). */
+  banner?: BannerDesign;
+  /** Pages, and once signed the title and author (notebooks and signed books). */
+  book?: BookData;
 }
 
 export interface ItemStack {
@@ -218,6 +223,11 @@ export class ItemRegistry {
         const name = sanitizeName(d.name);
         if (name) data.name = name;
       }
+      if (def.tags.has('banner') && d.banner) data.banner = sanitizeBanner(d.banner);
+      if (def.tags.has('book') && d.book) {
+        const book = sanitizeBook(d.book);
+        if (book) data.book = book;
+      }
       if (Object.keys(data).length > 0) stack.data = data;
     }
     return stack;
@@ -234,7 +244,7 @@ export const canMerge = (a: ItemStack, b: ItemStack): boolean => {
   if (a.item !== b.item) return false;
   const da = a.data ?? {};
   const db = b.data ?? {};
-  return da.damage === db.damage && da.name === db.name;
+  return da.damage === db.damage && da.name === db.name && JSON.stringify(da.banner ?? null) === JSON.stringify(db.banner ?? null) && JSON.stringify(da.book ?? null) === JSON.stringify(db.book ?? null);
 };
 
 export const durabilityLeft = (reg: ItemRegistry, s: ItemStack): number | null => {

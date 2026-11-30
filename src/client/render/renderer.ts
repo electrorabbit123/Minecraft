@@ -18,7 +18,8 @@ import { GameError } from '../../core/errors.ts';
 import { getLogger } from '../../core/log.ts';
 import { VERTEX_BYTES, type LayerMesh, type MeshOutput } from '../mesh/mesher.ts';
 import { boxInFrustum, cameraBasis, frustumPlanes, multiply, perspective, viewRotation } from './mat4.ts';
-import { CHUNK_FS, CHUNK_VS, LINE_FS, LINE_VS, SKY_FS, SKY_VS } from './shaders.ts';
+import { CHUNK_FS, CHUNK_VS, DECAL_FS, DECAL_VS, LINE_FS, LINE_VS, SKY_FS, SKY_VS } from './shaders.ts';
+import { DECAL_FLOATS, DECAL_TEXTURE, SLOT_H, SLOT_W, type DecalFrame, type DecalUpload } from './decals.ts';
 import type { SkyState } from './sky.ts';
 import { TILE } from './textureGen.ts';
 
@@ -48,6 +49,8 @@ export interface FrameState {
   entities?: DynamicMesh | null;
   /** Per-frame geometry drawn blended on top (breaking cracks). */
   overlay?: DynamicMesh | null;
+  /** Sign text and banner cloth quads (positions relative to the camera). */
+  decals?: DecalFrame | null;
 }
 
 export interface DynamicMesh {
@@ -135,6 +138,10 @@ export class Renderer {
   private readonly chunkProgram: Program;
   private readonly skyProgram: Program;
   private readonly lineProgram: Program;
+  private readonly decalProgram: Program;
+  private readonly decalTexture: WebGLTexture;
+  private readonly decalVao: WebGLVertexArrayObject;
+  private readonly decalVbo: WebGLBuffer;
   private readonly texture: WebGLTexture;
   private readonly indexBuffer: WebGLBuffer;
   private readonly skyVao: WebGLVertexArrayObject;
@@ -148,6 +155,8 @@ export class Renderer {
   private contextLost = false;
   /** Scratch list reused every frame to avoid garbage. */
   private readonly visible: SectionMesh[] = [];
+  /** The last frame's camera-relative view-projection (for screen-space overlays). */
+  lastViewProj: Float32Array | null = null;
   stats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
 
   constructor(canvas: HTMLCanvasElement, tiles: readonly Uint8ClampedArray[], minY: number, anisotropy = 1) {
@@ -207,6 +216,68 @@ export class Renderer {
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
     gl.bindVertexArray(null);
     for (let i = 0; i < 2; i++) this.dynamic.push(this.createLayer());
+
+    // Decals: a plain 2D texture of per-block images, filled in slot by slot.
+    this.decalProgram = new Program(gl, 'decal', DECAL_VS, DECAL_FS);
+    this.decalTexture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.decalTexture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, DECAL_TEXTURE, DECAL_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.decalVao = gl.createVertexArray()!;
+    this.decalVbo = gl.createBuffer()!;
+    gl.bindVertexArray(this.decalVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.decalVbo);
+    const stride = DECAL_FLOATS * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 20);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    gl.bindVertexArray(null);
+  }
+
+  /** Copies freshly painted decal images into their slots. */
+  uploadDecals(uploads: DecalUpload[]): void {
+    if (uploads.length === 0) return;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.decalTexture);
+    const cols = DECAL_TEXTURE / SLOT_W;
+    for (const u of uploads) gl.texSubImage2D(gl.TEXTURE_2D, 0, (u.slot % cols) * SLOT_W, Math.floor(u.slot / cols) * SLOT_H, gl.RGBA, gl.UNSIGNED_BYTE, u.image);
+    uploads.length = 0;
+  }
+
+  private drawDecals(frame: FrameState, viewProj: Float32Array, fogColor: ArrayLike<number>, fogStart: number, fogEnd: number): void {
+    const d = frame.decals;
+    if (!d || d.quads === 0) return;
+    const gl = this.gl;
+    const p = this.decalProgram;
+    gl.useProgram(p.program);
+    gl.uniformMatrix4fv(p.loc('uViewProj'), false, viewProj);
+    gl.uniform1f(p.loc('uSkyLight'), frame.sky.skyLight);
+    gl.uniform3fv(p.loc('uAmbient'), frame.sky.ambient);
+    gl.uniform3f(p.loc('uFogColor'), fogColor[0]!, fogColor[1]!, fogColor[2]!);
+    gl.uniform2f(p.loc('uFog'), fogStart, fogEnd);
+    gl.uniform1f(p.loc('uGamma'), frame.gamma);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.decalTexture);
+    gl.uniform1i(p.loc('uTex'), 1);
+    gl.bindVertexArray(this.decalVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.decalVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, d.data.subarray(0, d.quads * 4 * DECAL_FLOATS), gl.STREAM_DRAW);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1, -2);
+    gl.drawElements(gl.TRIANGLES, d.quads * 6, gl.UNSIGNED_INT, 0);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.enable(gl.CULL_FACE);
+    gl.activeTexture(gl.TEXTURE0);
+    this.stats.drawCalls++;
+    this.stats.triangles += d.quads * 2;
   }
 
   /** A vertex array + buffer configured for the chunk vertex format. */
@@ -362,6 +433,7 @@ export class Renderer {
     const far = frame.renderDistance * 16 * 1.25 + 96;
     const basis = cameraBasis(frame.yaw, frame.pitch);
     const viewProj = multiply(perspective(fov, aspect, 0.06, far), viewRotation(basis));
+    this.lastViewProj = viewProj;
     const sky = frame.sky;
     const fogColor = frame.submerged ? frame.submerged.color : sky.fog;
     const fogEnd = frame.submerged ? frame.submerged.density : frame.renderDistance * 16 - 4;
@@ -465,6 +537,7 @@ export class Renderer {
     gl.disable(gl.CULL_FACE);
     this.drawDynamic(0, frame.entities, frame);
     gl.enable(gl.CULL_FACE);
+    this.drawDecals(frame, viewProj, fogColor, fogStart, fogEnd);
 
     /* ---- selection outline ---- */
     if (frame.selection && frame.selection.length >= 6) this.drawSelection(frame, viewProj);
@@ -545,5 +618,9 @@ export class Renderer {
     gl.deleteProgram(this.chunkProgram.program);
     gl.deleteProgram(this.skyProgram.program);
     gl.deleteProgram(this.lineProgram.program);
+    gl.deleteProgram(this.decalProgram.program);
+    gl.deleteTexture(this.decalTexture);
+    gl.deleteBuffer(this.decalVbo);
+    gl.deleteVertexArray(this.decalVao);
   }
 }

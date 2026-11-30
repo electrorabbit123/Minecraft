@@ -8,6 +8,7 @@
  * Serialization: each type writes `{ type, version, data }` and validates on the way back in.
  * Unknown types or records that no longer match their block are skipped with a warning.
  */
+import { sanitizeBanner, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { blockToChunk } from '../core/coords.ts';
 import { getLogger } from '../core/log.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
@@ -53,7 +54,18 @@ export interface StoreEntity {
 
 export const STORE_SIZES = { dispenser: 9, dropper: 9, hopper: 5, filter: 5, chute: 1 } as const;
 
-export type BlockEntity = ChestEntity | MachineEntity | StoreEntity;
+/** Signs (four lines of text) and banners (a design). They store no items. */
+export interface DecorEntity {
+  type: 'sign' | 'banner';
+  x: number;
+  y: number;
+  z: number;
+  container: Container;
+  lines: string[];
+  design: BannerDesign;
+}
+
+export type BlockEntity = ChestEntity | MachineEntity | StoreEntity | DecorEntity;
 
 const posKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -94,6 +106,7 @@ export class BlockEntities {
     let be: BlockEntity;
     if (type === 'chest') be = { type: 'chest', x, y, z, container: new Container(CHEST_SIZE) };
     else if (type === 'furnace') be = { type: 'furnace', x, y, z, container: createMachineContainer(), state: newMachineState(), lit: false };
+    else if (type === 'sign' || type === 'banner') be = { type, x, y, z, container: new Container(0), lines: sanitizeSignLines([]), design: { base: 'white', layers: [] } };
     else if (type === 'dispenser' || type === 'dropper' || type === 'hopper' || type === 'filter' || type === 'chute') be = { type, x, y, z, container: new Container(STORE_SIZES[type]), cooldown: 0 };
     else {
       log.warn('Unknown block entity type', { type, x, y, z });
@@ -128,6 +141,8 @@ export class BlockEntities {
       const be = this.live.get(key);
       if (be) {
         spilled.push(...be.container.contents());
+        // A broken banner drops itself with its design (its loot table is empty).
+        if (be.type === 'banner') spilled.push({ item: 'lw:banner', count: 1, ...(be.design.base !== 'white' || be.design.layers.length > 0 ? { data: { banner: be.design } } : {}) });
         this.live.delete(key);
         this.active.delete(key);
         this.onRemoved?.(be);
@@ -164,8 +179,9 @@ export class BlockEntities {
   private serialize(be: BlockEntity): BlockEntityRecord {
     const slots = be.container.slots.map((s) => s ?? null);
     if (be.type === 'chest') return { type: 'chest', version: BLOCK_ENTITY_VERSION, data: { slots } };
-    if (be.type !== 'furnace') return { type: be.type, version: BLOCK_ENTITY_VERSION, data: { slots, cooldown: be.cooldown } };
-    return { type: 'furnace', version: BLOCK_ENTITY_VERSION, data: { slots, state: { ...be.state } } };
+    if (be.type === 'sign' || be.type === 'banner') return be.type === 'sign' ? { type: 'sign', version: BLOCK_ENTITY_VERSION, data: { lines: [...be.lines] } } : { type: 'banner', version: BLOCK_ENTITY_VERSION, data: { design: be.design } };
+    if (be.type === 'furnace') return { type: 'furnace', version: BLOCK_ENTITY_VERSION, data: { slots, state: { ...be.state } } };
+    return { type: be.type, version: BLOCK_ENTITY_VERSION, data: { slots, cooldown: 'cooldown' in be ? be.cooldown : 0 } };
   }
 
   private inChunk(be: BlockEntity, chunk: Chunk): boolean {
@@ -208,7 +224,9 @@ export class BlockEntities {
       if (!be) continue;
       const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
       for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
-      if (be.type !== 'chest' && be.type !== 'furnace') be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
+      if (be.type === 'sign') be.lines = sanitizeSignLines(rec.data.lines);
+      if (be.type === 'banner') be.design = sanitizeBanner(rec.data.design);
+      if ('cooldown' in be) be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
       if (be.type === 'furnace') {
         const st = rec.data.state as Partial<MachineState> | undefined;
         const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);

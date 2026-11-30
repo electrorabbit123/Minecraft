@@ -192,10 +192,13 @@ export class ItemSystem {
     }
     if (!def.blockEntity) return false;
     const be = this.blockEntities.ensureFor(x, y, z);
-    if (!be) return false;
+    if (!be || be.type === 'sign' || be.type === 'banner') return false;
     if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
     else if (be.type === 'furnace') this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
-    else this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container, be.type === 'filter' || be.type === 'chute' ? 'hopper' : be.type), be, { x, y, z });
+    else {
+      const kind = be.type === 'filter' || be.type === 'chute' ? 'hopper' : be.type;
+      this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container, kind), be, { x, y, z });
+    }
     return true;
   }
 

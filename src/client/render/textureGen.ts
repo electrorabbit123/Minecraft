@@ -1321,6 +1321,39 @@ const GENERATORS: Record<string, Generator> = {
     if (p[3]) for (let x = 5; x <= 10; x++) t.set(x, 8, p[3]);
   },
 
+  /** A little pot of dye. colors: [pot dark, pot light, dye]. */
+  dye_pot: (t, p) => {
+    for (let y = 6; y <= 13; y++) for (let x = 4; x <= 11; x++) t.set(x, y, x === 4 || y === 13 ? p[0]! : x === 11 ? p[0]! : p[1]!);
+    for (let x = 5; x <= 10; x++) for (let y = 6; y <= 8; y++) t.set(x, y, p[2]!);
+    for (let x = 5; x <= 10; x++) t.set(x, 5, p[0]!);
+    t.set(6, 7, [255, 255, 255]);
+  },
+
+  /** A book: `feature` notebook (with a quill) or signed (with a gold title band). colors: [cover dark, cover, pages, accent]. */
+  book: (t, p, r) => {
+    for (let y = 3; y <= 13; y++) for (let x = 3; x <= 12; x++) t.set(x, y, x === 3 ? p[0]! : x >= 11 ? p[2]! : p[1]!);
+    for (let y = 3; y <= 13; y++) t.set(12, y, p[0]!);
+    if (r.feature === 'signed') for (let x = 5; x <= 9; x++) t.set(x, 6, p[3]!);
+    else for (let i = 0; i < 7; i++) t.set(8 + Math.floor(i / 2), 9 - i, i < 2 ? p[3]! : [240, 240, 240]);
+  },
+
+  /** A small rolled banner on a pole. colors: [pole, cloth dark, cloth]. */
+  banner_icon: (t, p) => {
+    for (let y = 1; y <= 15; y++) t.set(3, y, p[0]!);
+    for (let x = 2; x <= 13; x++) t.set(x, 2, p[0]!);
+    for (let y = 3; y <= 13; y++) for (let x = 4; x <= 12; x++) t.set(x, y, x === 12 || y === 13 ? p[1]! : p[2]!);
+  },
+
+  /** A wooden sign on a post. colors: [dark, wood, light]. */
+  sign_icon: (t, p) => {
+    for (let y = 2; y <= 9; y++) for (let x = 1; x <= 14; x++) t.set(x, y, y === 2 ? p[2]! : y === 9 || x === 1 || x === 14 ? p[0]! : p[1]!);
+    for (const y of [4, 6]) for (let x = 3; x <= 12; x++) t.set(x, y, p[0]!);
+    for (let y = 10; y <= 15; y++) {
+      t.set(7, y, p[1]!);
+      t.set(8, y, p[0]!);
+    }
+  },
+
   /** A flat even colour with a faint lighter top row (pane edges, trims). */
   plain: (t, p) => {
     for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, y === 0 && p[1] ? p[1] : p[0]!);

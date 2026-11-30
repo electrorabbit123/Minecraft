@@ -222,7 +222,7 @@ Known limitations
   volume setting. So far doors, trapdoors and the switches and pistons of M6 use it; the full
   audio pass is M11.
 
-## M6 Automation: in progress
+## M6 Automation: done except where noted
 - Signals: power levels 0..15 carried by copper wire (six per copper ingot), losing a level per
   cell; a wire network takes its levels only from the strongest inputs touching it, so it cannot
   feed itself. Wire joins wire, climbs the faces of blocks onto wire above and drops over edges.
@@ -255,6 +255,19 @@ Known limitations
   in their bowl. Power locks them. Filters only take the item kind in their first slot (which
   stays as the pattern). Chutes pass items straight down every 2 ticks and drop them out of an
   open bottom. Comparators read all of these.
+- Signs: standing or on a wall; placing or right-clicking one opens a four-line editor. The text
+  is drawn on the sign, saved with it and seen by everyone.
+- Books: a notebook (hide, feather and coal) opens a page editor (up to 50 pages); signing it with
+  a title makes a signed book with the writer as author, which can only be read.
+- Dyes (12 colours from flowers, clays, coal and mixing) and banners (silk and a stick): a dye on
+  a plain banner sets its colour; dyes laid out in one of 19 patterns around a banner on a
+  workbench add a layer (up to 6). Banners keep their design when placed and broken.
+- Signs and banners are drawn through a separate decal texture: each gets its own painted image,
+  reused for the nearest 128.
+- Circuit overlay (F6, rebindable): labels nearby wire, switches, relays, comparators, lamps,
+  pistons and locked hoppers with their power level or state.
+- Not in M6: multi-block piston movement animation (blocks move in one step), banner patterns
+  shown on the item icon (the icon is generic), and colouring sign text.
 
 ## M7-M12: not started
 See docs/PLAN.md.

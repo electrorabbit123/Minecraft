@@ -228,6 +228,8 @@ class App {
       createWorld: (name, seed, mode, difficulty) => void this.play((game) => game.createWorld(name, seed, mode, difficulty)),
       leaveBed: () => this.game?.leaveBed(),
       itemName: (id) => (this.content.items.get(id) ? t(itemNameKey(this.content.items, id)) : id),
+      saveSign: (x, y, z, lines) => this.game?.saveSign(x, y, z, lines),
+      saveBook: (pages, title) => this.game?.saveBook(pages, title),
       openStats: () => {
         this.screens.open('stats');
         this.game?.requestStats();
@@ -349,6 +351,14 @@ class App {
           }
         },
         onStats: (values) => this.screens.updateStats(values),
+        onEditSign: (x, y, z, lines) => {
+          this.screens.show('sign', { x, y, z, lines });
+          if (document.pointerLockElement) document.exitPointerLock();
+        },
+        onOpenBook: (view) => {
+          this.screens.show('book', view);
+          if (document.pointerLockElement) document.exitPointerLock();
+        },
         onDeath: (cause, level, by) => {
           // Show the screen first so releasing the pointer is not taken as a request to pause.
           this.screens.show('death', { cause, level, creature: by ? t(`creature.${by.replace(':', '.')}`) : '' });
@@ -421,6 +431,11 @@ class App {
       return;
     }
     if (!game?.isReady) return;
+    if (action === 'circuit_overlay' && !this.screens.active) {
+      game.circuitOverlay = !game.circuitOverlay;
+      this.hud.notice('info', t(game.circuitOverlay ? 'overlay.circuits_on' : 'overlay.circuits_off'));
+      return;
+    }
     if (action === 'toggle_hud' && !this.screens.active) {
       this.hudHidden = !this.hudHidden;
       this.hud.setVisible(!this.hudHidden);

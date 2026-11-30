@@ -10,6 +10,7 @@
  *
  * Ingredients are an item id or "#tag". All recipes are validated together at startup.
  */
+import { craftBanner } from '../items/decor.ts';
 import { GameError, ValidationReport } from '../core/errors.ts';
 import { isValidId } from '../core/registry.ts';
 import { cloneStack, type ItemRegistry, type ItemStack } from '../items/items.ts';
@@ -36,6 +37,9 @@ export interface GridMatch {
   /** Grid slots consumed (one item each). */
   slots: number[];
 }
+
+/** The built-in recipe banner crafting reports (it is computed, not listed in data). */
+const BANNER_RECIPE: Recipe = { id: 'lw:banner_design', type: 'shapeless', ingredients: ['lw:banner'], result: { item: 'lw:banner', count: 1 }, category: 'misc', resultCount: 1 } as unknown as Recipe;
 
 export class RecipeBook {
   readonly items: ItemRegistry;
@@ -234,6 +238,12 @@ export class RecipeBook {
         };
         if (assign(0)) return { recipe: r, result: { item: r.result.item, count: r.resultCount }, slots: filled };
       }
+    }
+    // Banners: dyes add a base colour or a pattern layer (see items/decor.ts).
+    if (cells.includes('lw:banner') && this.items.get('lw:banner')) {
+      const banner = get(cells.indexOf('lw:banner'))?.data?.banner ?? null;
+      const design = craftBanner(cells, banner, (item) => (this.items.get(item)?.tags.has('dye') ? /^lw:(\w+)_dye$/.exec(item)?.[1] ?? null : null));
+      if (design) return { recipe: BANNER_RECIPE, result: { item: 'lw:banner', count: 1, data: { banner: design } }, slots: filled };
     }
     // Upgrades: the base item and the addition anywhere in a workbench grid, in either order.
     // The result keeps the base's per-stack data (wear, name).

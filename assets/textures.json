@@ -3051,5 +3051,153 @@
    "#8a8a92"
   ],
   "seed": 1009
+ },
+ "item_white_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#eceae2"
+  ],
+  "seed": 1100
+ },
+ "item_grey_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#808084"
+  ],
+  "seed": 1101
+ },
+ "item_black_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#201e22"
+  ],
+  "seed": 1102
+ },
+ "item_brown_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#764e2e"
+  ],
+  "seed": 1103
+ },
+ "item_red_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#ac2e26"
+  ],
+  "seed": 1104
+ },
+ "item_orange_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#de7824"
+  ],
+  "seed": 1105
+ },
+ "item_yellow_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#e8c434"
+  ],
+  "seed": 1106
+ },
+ "item_green_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#56802c"
+  ],
+  "seed": 1107
+ },
+ "item_cyan_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#288c96"
+  ],
+  "seed": 1108
+ },
+ "item_blue_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#344aa4"
+  ],
+  "seed": 1109
+ },
+ "item_purple_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#7838a0"
+  ],
+  "seed": 1110
+ },
+ "item_pink_dye": {
+  "gen": "dye_pot",
+  "colors": [
+   "#5a4a3a",
+   "#9a8a74",
+   "#de84a8"
+  ],
+  "seed": 1111
+ },
+ "item_notebook": {
+  "gen": "book",
+  "feature": "notebook",
+  "colors": [
+   "#4a2e1a",
+   "#7a4a2a",
+   "#e8e0c8",
+   "#2a2a2a"
+  ],
+  "seed": 1120
+ },
+ "item_signed_book": {
+  "gen": "book",
+  "feature": "signed",
+  "colors": [
+   "#2a1e3a",
+   "#4a2e6a",
+   "#e8e0c8",
+   "#e8c040"
+  ],
+  "seed": 1121
+ },
+ "item_banner": {
+  "gen": "banner_icon",
+  "colors": [
+   "#6e5230",
+   "#c8c6bc",
+   "#ecebe2"
+  ],
+  "seed": 1122
+ },
+ "item_sign": {
+  "gen": "sign_icon",
+  "colors": [
+   "#5a4024",
+   "#96733f",
+   "#b8935a"
+  ],
+  "seed": 1123
  }
 }

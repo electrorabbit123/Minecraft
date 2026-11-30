@@ -2127,5 +2127,202 @@
    "count": 4
   },
   "category": "misc"
+ },
+ {
+  "id": "lw:alder_sign",
+  "type": "shaped",
+  "pattern": [
+   "PPP",
+   "PPP",
+   " S "
+  ],
+  "key": {
+   "P": "lw:alder_planks",
+   "S": "lw:stick"
+  },
+  "result": {
+   "item": "lw:alder_sign",
+   "count": 3
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:banner",
+  "type": "shaped",
+  "pattern": [
+   "SSS",
+   "SSS",
+   " T "
+  ],
+  "key": {
+   "S": "lw:silk",
+   "T": "lw:stick"
+  },
+  "result": {
+   "item": "lw:banner",
+   "count": 1
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:white_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:cream_clay"
+  ],
+  "result": {
+   "item": "lw:white_dye",
+   "count": 4
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:black_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:coal"
+  ],
+  "result": {
+   "item": "lw:black_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:red_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:rust_clay"
+  ],
+  "result": {
+   "item": "lw:red_dye",
+   "count": 4
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:orange_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:ochre_clay"
+  ],
+  "result": {
+   "item": "lw:orange_dye",
+   "count": 4
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:yellow_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:sunbloom"
+  ],
+  "result": {
+   "item": "lw:yellow_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:green_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:fern"
+  ],
+  "result": {
+   "item": "lw:green_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:blue_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:frostbell"
+  ],
+  "result": {
+   "item": "lw:blue_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:pink_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:dawnpetal"
+  ],
+  "result": {
+   "item": "lw:pink_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:brown_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:dusk_cap"
+  ],
+  "result": {
+   "item": "lw:brown_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:purple_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:blue_dye",
+   "lw:red_dye"
+  ],
+  "result": {
+   "item": "lw:purple_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:grey_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:white_dye",
+   "lw:black_dye"
+  ],
+  "result": {
+   "item": "lw:grey_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:cyan_dye",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:blue_dye",
+   "lw:green_dye"
+  ],
+  "result": {
+   "item": "lw:cyan_dye",
+   "count": 2
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:notebook",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:hide",
+   "lw:feather",
+   "lw:coal"
+  ],
+  "result": {
+   "item": "lw:notebook",
+   "count": 1
+  },
+  "category": "misc"
  }
 ]
