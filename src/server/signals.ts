@@ -44,6 +44,7 @@ type V = readonly [number, number, number];
 const DIRS: readonly V[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const VEC: Record<string, V> = { east: [1, 0, 0], west: [-1, 0, 0], up: [0, 1, 0], down: [0, -1, 0], south: [0, 0, 1], north: [0, 0, -1] };
 const HORIZ: readonly [string, number, number][] = [['north', 0, -1], ['south', 0, 1], ['west', -1, 0], ['east', 1, 0]];
+const OPPOSITE: Record<string, string> = { east: 'west', west: 'east', up: 'down', down: 'up', south: 'north', north: 'south' };
 const same = (a: V, b: readonly number[]): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -69,7 +70,7 @@ const REACTIVE = new Set(['wire', 'signal_torch', 'relay', 'comparator', 'latch'
 export class SignalSystem {
   private readonly world: World;
   private readonly blocks: BlockRegistry;
-  private readonly hooks: SignalHooks;
+  readonly hooks: SignalHooks;
   private readonly due = new Map<string, { x: number; y: number; z: number; at: number }>();
   private readonly dirty = new Map<string, V>();
   private readonly toggles = new Map<string, number[]>();
@@ -132,6 +133,8 @@ export class SignalSystem {
         return this.prop(s, 'powered') === 'true' ? 15 : 0;
       case 'sensor':
         return Number(this.prop(s, 'power'));
+      case 'observer':
+        return this.prop(s, 'powered') === 'true' && same(VEC[OPPOSITE[this.prop(s, 'facing')]!]!, d) ? 15 : 0;
       default:
         return b.hasTag(s, 'signal_source') ? 15 : 0;
     }
@@ -152,6 +155,7 @@ export class SignalSystem {
       case 'relay':
       case 'latch':
       case 'comparator':
+      case 'observer':
         return this.emits(s, d);
       default:
         return 0;
@@ -248,6 +252,11 @@ export class SignalSystem {
 
   /** Marks the cells beside a change, and those beside any solid block next to it (power passes through blocks). */
   onBlockChange(x: number, y: number, z: number, oldState: number, newState: number): void {
+    // Observers looking at this cell give a pulse.
+    for (const d of DIRS) {
+      const o = this.st(x + d[0], y + d[1], z + d[2]);
+      if (this.type(o) === 'observer' && same(VEC[this.prop(o, 'facing')]!, [-d[0], -d[1], -d[2]])) this.schedule(x + d[0], y + d[1], z + d[2], 2);
+    }
     this.mark(x, y, z);
     for (const d of DIRS) {
       const nx = x + d[0], ny = y + d[1], nz = z + d[2];
@@ -515,6 +524,14 @@ export class SignalSystem {
         }
         return;
       }
+      case 'observer':
+        // A two-tick pulse.
+        if (this.prop(s, 'powered') === 'true') set(b.withProperty(s, 'powered', 'false'));
+        else {
+          set(b.withProperty(s, 'powered', 'true'));
+          this.schedule(x, y, z, 2);
+        }
+        return;
       case 'sensor': {
         const light = this.hooks.daylight(x, y, z);
         const power = this.prop(s, 'inverted') === 'true' ? 15 - light : light;

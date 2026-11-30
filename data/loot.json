@@ -1482,5 +1482,112 @@
     ]
    }
   ]
+ },
+ "blocks/piston": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:piston"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/sticky_piston": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:sticky_piston"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/piston_head": {
+  "pools": []
+ },
+ "blocks/observer": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:observer"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/dispenser": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:dispenser"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/dropper": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:dropper"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/hopper": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:hopper"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/filter": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:filter"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/chute": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:chute"
+     }
+    ]
+   }
+  ]
  }
 }

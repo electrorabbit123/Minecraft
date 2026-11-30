@@ -16,6 +16,8 @@ const WIRE_SIDE = (name: string): BlockProperty => ({ name, values: B(['none', '
 const LEVEL = (name: string): BlockProperty => ({ name, values: B(Array.from({ length: 16 }, (_, i) => String(i))) });
 /** Six-way facing, in face-direction order (down, up, north, south, west, east). */
 export const FACING6: BlockProperty = { name: 'facing', values: B(['down', 'up', 'north', 'south', 'west', 'east']) };
+/** On unless locked by a signal (true first, so placed blocks start working). */
+const ENABLED: BlockProperty = { name: 'enabled', values: B(['true', 'false']) };
 const ATTACH: BlockProperty = { name: 'attach', values: B(['down', 'up', 'north', 'south', 'west', 'east']) };
 
 export const RAIL_SHAPES = ['north_south', 'east_west', 'ascending_north', 'ascending_south', 'ascending_west', 'ascending_east', 'south_east', 'south_west', 'north_west', 'north_east'] as const;
@@ -48,6 +50,10 @@ export const SHAPE_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   sensor: [bool('inverted'), LEVEL('power')],
   /** The pushing plate and arm of an extended piston (no item; part of the piston). */
   piston_head: [FACING6, bool('sticky')],
+  /** A funnel that pulls items in from above and passes them out of its spout; a signal stops it. */
+  hopper: [{ name: 'facing', values: B(['down', 'north', 'south', 'west', 'east']) }, ENABLED],
+  /** A short straight pipe that drops items straight through, fast. */
+  chute: [ENABLED],
 };
 
 /** Texture keys each shape model needs in data/blocks.json. */
@@ -73,6 +79,8 @@ export const SHAPE_TEXTURES: Record<string, readonly string[]> = {
   timer: ['top', 'side', 'torch_on', 'torch_off'],
   sensor: ['top', 'top_inverted', 'side'],
   piston_head: ['front', 'front_sticky', 'side'],
+  hopper: ['outside', 'inside', 'top'],
+  chute: ['outside', 'inside'],
 };
 
 /** Texture keys that stand for four brightness variants (see SHAPE_TEXTURES.wire). */
@@ -383,6 +391,34 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
         selection: flat([plate, rod]),
         collision: flat([plate, rod]),
       };
+    }
+    case 'hopper': {
+      const out = tex('outside'), inn = tex('inside'), top = tex('top');
+      const bowl = [
+        box(0, 10 * P, 0, 1, 11 * P, 1), // floor of the bowl
+        box(0, 11 * P, 0, 2 * P, 1, 1),
+        box(14 * P, 11 * P, 0, 1, 1, 1),
+        box(2 * P, 11 * P, 0, 14 * P, 1, 2 * P),
+        box(2 * P, 11 * P, 14 * P, 14 * P, 1, 1),
+      ];
+      const quads: ModelQuad[] = [];
+      for (const b of bowl) quads.push(...boxQuads(b, [out, top, out, out, out, out], none));
+      // The inside of the bowl floor shows the darker inside texture.
+      quads.push(...boxQuads(box(2 * P, 10.9 * P, 2 * P, 14 * P, 11 * P, 14 * P), [inn, inn, inn, inn, inn, inn], none).filter((q) => q.face === 1));
+      const middle = box(4 * P, 4 * P, 4 * P, 12 * P, 10 * P, 12 * P);
+      quads.push(...boxQuads(middle, [out, out, out, out, out, out], none));
+      const spout = facing === 'down' ? box(6 * P, 0, 6 * P, 10 * P, 4 * P, 10 * P) : rotate(box(6 * P, 4 * P, 0, 10 * P, 8 * P, 4 * P), facing);
+      quads.push(...boxQuads(spout, [out, out, out, out, out, out], none));
+      const outline = [box(0, 10 * P, 0, 1, 1, 1), middle, spout];
+      return { quads, selection: flat(outline), collision: flat([box(0, 10 * P, 0, 1, 1, 1), middle, spout]) };
+    }
+    case 'chute': {
+      const out = tex('outside'), inn = tex('inside');
+      const walls = [box(3 * P, 0, 3 * P, 4 * P, 1, 13 * P), box(12 * P, 0, 3 * P, 13 * P, 1, 13 * P), box(4 * P, 0, 3 * P, 12 * P, 1, 4 * P), box(4 * P, 0, 12 * P, 12 * P, 1, 13 * P)];
+      const quads: ModelQuad[] = [];
+      for (const b of walls) quads.push(...boxQuads(b, [inn, inn, out, out, out, out], none));
+      const outer = box(3 * P, 0, 3 * P, 13 * P, 1, 13 * P);
+      return { quads, selection: flat([outer]), collision: flat(walls) };
     }
     case 'sensor': {
       const b = box(0, 0, 0, 1, 6 * P, 1);

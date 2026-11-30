@@ -200,6 +200,7 @@ test('chunks: a damaged chunk is reported, quarantined and regenerated, never si
   h = await openHarness(store, id);
   client = await h.join();
   await h.run(30);
+  await h.until(() => client.notices.some((n) => n.key === 'notice.chunk_corrupt'), 'the damaged chunk was read');
   assert.ok(client.notices.some((n) => n.key === 'notice.chunk_corrupt' && n.level === 'error'), 'the player is told a chunk was damaged');
   assert.ok((await store.list(`worlds/${id}/quarantine/`)).length >= 1, 'damaged bytes were kept');
   const chunk = h.server.world.getChunk(cx, cz)!;

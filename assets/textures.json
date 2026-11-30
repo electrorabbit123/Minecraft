@@ -2779,5 +2779,277 @@
    "#90a8ff"
   ],
   "seed": 965
+ },
+ "piston_front": {
+  "gen": "piston",
+  "feature": "front",
+  "colors": [
+   "#5e5e62",
+   "#76767a",
+   "#8e8e92",
+   "#6e5230",
+   "#96733f",
+   "#b8935a",
+   "#b4b4bc",
+   "#e8e4d0"
+  ],
+  "seed": 975
+ },
+ "piston_front_sticky": {
+  "gen": "piston",
+  "feature": "front_sticky",
+  "colors": [
+   "#5e5e62",
+   "#76767a",
+   "#8e8e92",
+   "#6e5230",
+   "#96733f",
+   "#b8935a",
+   "#b4b4bc",
+   "#e8e4d0"
+  ],
+  "seed": 982
+ },
+ "piston_back": {
+  "gen": "piston",
+  "feature": "back",
+  "colors": [
+   "#5e5e62",
+   "#76767a",
+   "#8e8e92",
+   "#6e5230",
+   "#96733f",
+   "#b8935a",
+   "#b4b4bc",
+   "#e8e4d0"
+  ],
+  "seed": 974
+ },
+ "piston_side": {
+  "gen": "piston",
+  "feature": "side",
+  "colors": [
+   "#5e5e62",
+   "#76767a",
+   "#8e8e92",
+   "#6e5230",
+   "#96733f",
+   "#b8935a",
+   "#b4b4bc",
+   "#e8e4d0"
+  ],
+  "seed": 974
+ },
+ "piston_inner": {
+  "gen": "piston",
+  "feature": "inner",
+  "colors": [
+   "#5e5e62",
+   "#76767a",
+   "#8e8e92",
+   "#6e5230",
+   "#96733f",
+   "#b8935a",
+   "#b4b4bc",
+   "#e8e4d0"
+  ],
+  "seed": 975
+ },
+ "piston_arm": {
+  "gen": "piston",
+  "feature": "arm",
+  "colors": [
+   "#5e5e62",
+   "#76767a",
+   "#8e8e92",
+   "#6e5230",
+   "#96733f",
+   "#b8935a",
+   "#b4b4bc",
+   "#e8e4d0"
+  ],
+  "seed": 973
+ },
+ "observer_front": {
+  "gen": "observer",
+  "feature": "front",
+  "colors": [
+   "#2e2e32",
+   "#5a5a60",
+   "#76767c",
+   "#8a1a14",
+   "#ff4a2a"
+  ],
+  "seed": 985
+ },
+ "observer_back": {
+  "gen": "observer",
+  "feature": "back",
+  "colors": [
+   "#2e2e32",
+   "#5a5a60",
+   "#76767c",
+   "#8a1a14",
+   "#ff4a2a"
+  ],
+  "seed": 984
+ },
+ "observer_back_on": {
+  "gen": "observer",
+  "feature": "back_on",
+  "colors": [
+   "#2e2e32",
+   "#5a5a60",
+   "#76767c",
+   "#8a1a14",
+   "#ff4a2a"
+  ],
+  "seed": 987
+ },
+ "observer_side": {
+  "gen": "observer",
+  "feature": "side",
+  "colors": [
+   "#2e2e32",
+   "#5a5a60",
+   "#76767c",
+   "#8a1a14",
+   "#ff4a2a"
+  ],
+  "seed": 984
+ },
+ "dispenser_front": {
+  "gen": "framed",
+  "base": "cobble",
+  "colors": [
+   "#3a3b40",
+   "#141416",
+   "#5a5a60"
+  ],
+  "seed": 990,
+  "feature": "eye"
+ },
+ "dispenser_front_vertical": {
+  "gen": "framed",
+  "base": "furnace_top",
+  "colors": [
+   "#3a3b40",
+   "#141416",
+   "#5a5a60"
+  ],
+  "seed": 991,
+  "feature": "eye"
+ },
+ "dropper_front": {
+  "gen": "framed",
+  "base": "cobble",
+  "colors": [
+   "#3a3b40",
+   "#141416"
+  ],
+  "seed": 992,
+  "feature": "slot"
+ },
+ "dropper_front_vertical": {
+  "gen": "framed",
+  "base": "furnace_top",
+  "colors": [
+   "#3a3b40",
+   "#141416"
+  ],
+  "seed": 993,
+  "feature": "slot"
+ },
+ "hopper_outside": {
+  "gen": "mottle",
+  "colors": [
+   "#2e2e32",
+   "#46464c",
+   "#5a5a62",
+   "#6e6e76"
+  ],
+  "seed": 1001,
+  "scale": 4,
+  "density": 0.3
+ },
+ "hopper_inside": {
+  "gen": "mottle",
+  "colors": [
+   "#16161a",
+   "#202024",
+   "#2a2a2e"
+  ],
+  "seed": 1002
+ },
+ "hopper_top": {
+  "gen": "framed",
+  "base": "hopper_outside",
+  "colors": [
+   "#202024"
+  ],
+  "seed": 1003,
+  "feature": "hollow"
+ },
+ "filter_outside": {
+  "gen": "mottle",
+  "colors": [
+   "#5a3018",
+   "#7a4420",
+   "#9a5a2c",
+   "#b4703a"
+  ],
+  "seed": 1004,
+  "scale": 4,
+  "density": 0.3
+ },
+ "filter_top": {
+  "gen": "framed",
+  "base": "filter_outside",
+  "colors": [
+   "#3a2010"
+  ],
+  "seed": 1005,
+  "feature": "hollow"
+ },
+ "chute_outside": {
+  "gen": "mottle",
+  "colors": [
+   "#2e2e32",
+   "#46464c",
+   "#5a5a62",
+   "#6e6e76"
+  ],
+  "seed": 1006,
+  "scale": 2,
+  "density": 0.4
+ },
+ "item_hopper": {
+  "gen": "funnel",
+  "colors": [
+   "#2e2e32",
+   "#5a5a62",
+   "#8a8a92"
+  ],
+  "seed": 1007
+ },
+ "item_filter": {
+  "gen": "funnel",
+  "colors": [
+   "#5a3018",
+   "#9a5a2c",
+   "#d08848",
+   "#ffd070"
+  ],
+  "seed": 1008
+ },
+ "item_chute": {
+  "gen": "funnel",
+  "feature": "pipe",
+  "colors": [
+   "#2e2e32",
+   "#5a5a62",
+   "#8a8a92"
+  ],
+  "seed": 1009
  }
 }

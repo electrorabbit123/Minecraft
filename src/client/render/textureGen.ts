@@ -460,6 +460,18 @@ const GENERATORS: Record<string, Generator> = {
         // Warm glow on the frame around the opening.
         for (let x = 3; x <= 12; x++) t.shade(x, 13, 1.35);
         break;
+      case 'eye':
+        // A round dark opening (dispensers): a ring with a shadowed middle.
+        for (let y = 3; y <= 12; y++) for (let x = 3; x <= 12; x++) {
+          const r = Math.hypot(x - 7.5, y - 7.5);
+          if (r < 4.6) t.set(x, y, r > 3.6 ? p[0]! : p[1]!);
+        }
+        if (p[2]) t.set(6, 6, p[2]);
+        break;
+      case 'slot':
+        // A wide letterbox opening (droppers).
+        for (let y = 6; y <= 9; y++) for (let x = 3; x <= 12; x++) t.set(x, y, y === 6 || x === 3 || x === 12 ? p[0]! : p[1]!);
+        break;
       case 'tools':
         // A saw blade and a hammer head hanging on the side.
         for (let x = 3; x <= 7; x++) t.set(x, 5, p[1]!);
@@ -1210,6 +1222,103 @@ const GENERATORS: Record<string, Generator> = {
         t.set(x, y, frame ? p[0]! : tone(p.slice(1), 0.3 + valueNoise(seed, x, y, 4) * 0.6));
       }
     }
+  },
+
+  /**
+   * Piston faces. `feature`: front (plank pad with an iron cross), front_sticky (the pad coated
+   * with pale silk), back (stone with an iron boss), side (a plank band over stone), inner (the
+   * stone mouth the arm comes out of), arm (plank rod).
+   * colors: [stone dark, stone, stone light, wood dark, wood, wood light, iron, silk].
+   */
+  piston: (t, p, r, seed) => {
+    const stone = p.slice(0, 3), wood = p.slice(3, 6);
+    const iron = p[6]!, silk = p[7] ?? p[5]!;
+    const fill = (pal: Rgb[], x0: number, y0: number, x1: number, y1: number): void => {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) t.set(x, y, tone(pal, 0.3 + valueNoise(seed, x, y, 4) * 0.5 - (y % 4 === 3 && pal === wood ? 0.25 : 0)));
+    };
+    switch (r.feature) {
+      case 'front':
+      case 'front_sticky':
+        fill(wood, 0, 0, 15, 15);
+        for (let i = 0; i < TILE; i++) {
+          t.set(i, 0, p[3]!);
+          t.set(i, 15, p[3]!);
+          t.set(0, i, p[3]!);
+          t.set(15, i, p[3]!);
+        }
+        for (let i = 3; i <= 12; i++) {
+          t.set(i, 7, iron);
+          t.set(7, i, iron);
+        }
+        if (r.feature === 'front_sticky') for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (valueNoise(seed + 9, x, y, 4) > 0.35) t.set(x, y, silk, 255);
+        break;
+      case 'back':
+        fill(stone, 0, 0, 15, 15);
+        for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) t.set(x, y, x === 5 || y === 5 ? p[2]! : iron);
+        break;
+      case 'side':
+        fill(stone, 0, 4, 15, 15);
+        fill(wood, 0, 0, 15, 3);
+        for (let x = 0; x < TILE; x++) t.set(x, 4, p[0]!);
+        break;
+      case 'inner':
+        fill(stone, 0, 0, 15, 15);
+        for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) t.set(x, y, p[0]!);
+        break;
+      default:
+        fill(wood, 0, 0, 15, 15);
+        break;
+    }
+  },
+
+  /**
+   * Observer faces. `feature`: front (a grim stone face with two slit eyes), back / back_on (a
+   * port, glowing when it pulses), side (an arrow from the face to the back).
+   * colors: [dark, stone, light, eye, glow].
+   */
+  observer: (t, p, r, seed) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, tone(p.slice(0, 3), 0.25 + valueNoise(seed, x, y, 4) * 0.5));
+    for (let i = 0; i < TILE; i++) {
+      t.set(i, 0, p[0]!);
+      t.set(0, i, p[0]!);
+    }
+    switch (r.feature) {
+      case 'front':
+        for (const x0 of [3, 9]) for (let x = x0; x < x0 + 4; x++) {
+          t.set(x, 6, p[0]!);
+          t.set(x, 7, p[3]!);
+        }
+        for (let x = 5; x <= 10; x++) t.set(x, 11, p[0]!);
+        break;
+      case 'back':
+      case 'back_on':
+        for (let y = 6; y <= 9; y++) for (let x = 6; x <= 9; x++) t.set(x, y, r.feature === 'back_on' ? p[4]! : p[0]!);
+        break;
+      default:
+        for (let y = 3; y <= 12; y++) t.set(7, y, p[0]!);
+        for (let k = 0; k < 3; k++) {
+          t.set(7 - k, 12 - k, p[0]!);
+          t.set(7 + k, 12 - k, p[0]!);
+        }
+        break;
+    }
+  },
+
+  /** A funnel icon (hoppers, filters) or a pipe (`feature: pipe`). colors: [dark, mid, light, accent]. */
+  funnel: (t, p, r) => {
+    if (r.feature === 'pipe') {
+      for (let y = 1; y <= 14; y++) for (let x = 5; x <= 10; x++) t.set(x, y, tone(p.slice(0, 3), x === 5 ? 0.9 : x === 10 ? 0.1 : 0.5));
+      for (let x = 4; x <= 11; x++) {
+        t.set(x, 1, p[0]!);
+        t.set(x, 14, p[0]!);
+      }
+      return;
+    }
+    for (let y = 2; y <= 6; y++) for (let x = 1; x <= 14; x++) t.set(x, y, tone(p.slice(0, 3), y === 2 ? 0.9 : x === 1 || x === 14 ? 0.1 : 0.5));
+    for (let x = 3; x <= 12; x++) t.set(x, 3, p[0]!);
+    for (let y = 7; y <= 10; y++) for (let x = 4; x <= 11; x++) t.set(x, y, tone(p.slice(0, 3), x === 4 ? 0.8 : x === 11 ? 0.1 : 0.45));
+    for (let y = 11; y <= 14; y++) for (let x = 6; x <= 9; x++) t.set(x, y, tone(p.slice(0, 3), x === 6 ? 0.8 : 0.3));
+    if (p[3]) for (let x = 5; x <= 10; x++) t.set(x, 8, p[3]);
   },
 
   /** A flat even colour with a faint lighter top row (pane edges, trims). */

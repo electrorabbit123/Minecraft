@@ -42,7 +42,7 @@ export interface MachineEntity {
 
 /** Plain storage that machines work on: dispensers and droppers (9 slots), hoppers (5 slots). */
 export interface StoreEntity {
-  type: 'dispenser' | 'dropper' | 'hopper';
+  type: 'dispenser' | 'dropper' | 'hopper' | 'filter' | 'chute';
   x: number;
   y: number;
   z: number;
@@ -51,7 +51,7 @@ export interface StoreEntity {
   cooldown: number;
 }
 
-export const STORE_SIZES = { dispenser: 9, dropper: 9, hopper: 5 } as const;
+export const STORE_SIZES = { dispenser: 9, dropper: 9, hopper: 5, filter: 5, chute: 1 } as const;
 
 export type BlockEntity = ChestEntity | MachineEntity | StoreEntity;
 
@@ -94,7 +94,7 @@ export class BlockEntities {
     let be: BlockEntity;
     if (type === 'chest') be = { type: 'chest', x, y, z, container: new Container(CHEST_SIZE) };
     else if (type === 'furnace') be = { type: 'furnace', x, y, z, container: createMachineContainer(), state: newMachineState(), lit: false };
-    else if (type === 'dispenser' || type === 'dropper' || type === 'hopper') be = { type, x, y, z, container: new Container(STORE_SIZES[type]), cooldown: 0 };
+    else if (type === 'dispenser' || type === 'dropper' || type === 'hopper' || type === 'filter' || type === 'chute') be = { type, x, y, z, container: new Container(STORE_SIZES[type]), cooldown: 0 };
     else {
       log.warn('Unknown block entity type', { type, x, y, z });
       return null;
@@ -208,7 +208,7 @@ export class BlockEntities {
       if (!be) continue;
       const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
       for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
-      if (be.type === 'dispenser' || be.type === 'dropper' || be.type === 'hopper') be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
+      if (be.type !== 'chest' && be.type !== 'furnace') be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
       if (be.type === 'furnace') {
         const st = rec.data.state as Partial<MachineState> | undefined;
         const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -219,6 +219,11 @@ export class BlockEntities {
       }
     }
     chunk.blockEntities.clear();
+  }
+
+  /** Every live block entity (for systems that sweep their own kind, like hoppers). */
+  all(): IterableIterator<BlockEntity> {
+    return this.live.values();
   }
 
   /** Ensures every block that needs a block entity has one (e.g. after generation placed one). */

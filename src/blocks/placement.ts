@@ -18,6 +18,8 @@ export interface PlacementInput {
   readonly def: BlockDef;
   /** Placer's yaw (radians); facing blocks turn their front toward the placer. */
   readonly yaw?: number;
+  /** Placer's pitch (radians, positive up): six-way blocks can face up or down. */
+  readonly pitch?: number;
 }
 
 export interface PlacementResult {
@@ -122,6 +124,16 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
     } else if (def.modelType === 'relay' || def.modelType === 'comparator' || def.modelType === 'latch') {
       // Signals run away from the player.
       state = blocks.withProperty(state, 'facing', DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!);
+    } else if (def.modelType === 'piston' || def.modelType === 'facing6' || def.modelType === 'observer') {
+      // Six ways from the look direction: pistons and dispensers face the player, observers look away.
+      const pitch = input.pitch ?? 0;
+      const look = pitch > Math.PI / 4 ? 'up' : pitch < -Math.PI / 4 ? 'down' : DIR_NAMES[dirFromYaw(input.yaw ?? 0)]!;
+      const opposite: Record<string, string> = { up: 'down', down: 'up', north: 'south', south: 'north', west: 'east', east: 'west' };
+      state = blocks.withProperty(state, 'facing', def.modelType === 'observer' ? look : opposite[look]!);
+    } else if (def.modelType === 'hopper') {
+      // The spout points into the block that was clicked (down when clicking a top face).
+      const into = DIR_NAMES[DIR_OPPOSITE[face]!]!;
+      state = blocks.withProperty(state, 'facing', into === 'up' ? 'down' : into);
     } else if (isConnectingType(def.modelType)) {
       state = connectedState(blocks, world, x, y, z, state);
     }

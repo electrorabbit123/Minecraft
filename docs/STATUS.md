@@ -241,6 +241,20 @@ Known limitations
   (primed), boost rails (speed carts up when powered, brake them when not, kick a cart off a
   wall; power runs along up to 8 boost rails), trip rails (put a rider off).
 - Work is event-driven and budgeted per tick; clocks and sensors restart when their chunk loads.
+- Pistons and sticky pistons (six ways; they face the player): push up to 12 blocks, crush plants,
+  torches, fluids and other bodiless things (they drop), refuse unbreakable blocks, storage,
+  doors and beds, carry players, creatures and dropped items along, and sticky ones pull the
+  block in front back. Breaking a head pulls its piston in; breaking a piston takes its head.
+- Observers watch the block in front and give a two-tick pulse out of their back when it changes.
+- Dispensers (9 slots) act once per signal: shoot arrows, pour a full bucket and keep the empty
+  one, scoop a source with an empty bucket, prime blast kegs, use compost, light fires, set carts
+  on rails, and throw anything else. Droppers throw items or hand them to a container in front.
+- Item transport: hoppers (5 slots) move one item every 8 ticks out of their spout into any
+  storage (chests, machines, other hoppers, chest carts; furnaces take ore from above and fuel
+  from the side, and give up only their output below), pull from storage above and pick up items
+  in their bowl. Power locks them. Filters only take the item kind in their first slot (which
+  stays as the pattern). Chutes pass items straight down every 2 ticks and drop them out of an
+  open bottom. Comparators read all of these.
 
 ## M7-M12: not started
 See docs/PLAN.md.

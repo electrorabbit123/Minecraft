@@ -52,6 +52,8 @@ import { GrowthSystem } from './growth.ts';
 import { FireSystem } from './fire.ts';
 import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
+import { Machines } from './machines.ts';
+import { Hoppers } from './hoppers.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -204,6 +206,8 @@ export class GameServer {
   readonly growth: GrowthSystem;
   readonly fire: FireSystem;
   readonly signals: SignalSystem;
+  readonly machines: Machines;
+  readonly hoppers: Hoppers;
   readonly explosions: ExplosionSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
@@ -343,6 +347,47 @@ export class GameServer {
       p.stats.addFor('killed', c.def.id);
     };
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
+    this.machines = new Machines(this.world, content, this.blockEntities, this.random, {
+      setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
+      sound: (name, x, y, z) => this.playSound(name, x, y, z),
+      breakBlock: (x, y, z, state) => {
+        for (const drop of this.content.loot.blockDrops(state, { random: this.random }, true)) this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
+      },
+      shoveBodies: (cells, d) => this.shoveBodies(cells, d),
+      throwItem: (stack, x, y, z, vx, vy, vz) => void this.itemEntities.spawn(stack, x, y, z, vx, vy, vz),
+      shootArrow: (x, y, z, dx, dy, dz) => void this.creatures.fireArrow('', x, y, z, dx, dy, dz, 0.7),
+      primeKeg: (x, y, z) => void this.creatures.primeKeg(x, y, z, 80),
+      fertilize: (x, y, z) => this.growth.fertilize(x, y, z),
+      ignite: (x, y, z) => this.fire.ignite(x, y, z),
+      placeCart: (creature, x, y, z) => {
+        const t = this.content.blocks.defOf(this.world.getState(x, y, z)).modelType;
+        if (t !== 'rail' && t !== 'rail_powered') return false;
+        return this.creatures.spawn(creature, x + 0.5, y, z + 0.5, { persistent: true }) !== null;
+      },
+    });
+    this.hoppers = new Hoppers(this.world, content, this.blockEntities, {
+      creatureStorage: (x, y, z) => {
+        for (const c of this.creatures.all.values()) if (c.container && Math.floor(c.x) === x && Math.floor(c.y + 0.1) === y && Math.floor(c.z) === z) return c.container;
+        return null;
+      },
+      takeItems: (minX, minY, minZ, maxX, maxY, maxZ, take) => {
+        for (const e of [...this.itemEntities.all.values()]) {
+          if (e.x < minX || e.x >= maxX || e.y < minY || e.y >= maxY || e.z < minZ || e.z >= maxZ) continue;
+          const n = take(e.stack);
+          if (n <= 0) continue;
+          if (n >= e.stack.count) this.itemEntities.remove(e.id);
+          else e.stack = { ...e.stack, count: e.stack.count - n };
+          break;
+        }
+      },
+      throwItem: (stack, x, y, z) => void this.itemEntities.spawn(stack, x, y, z, 0, -0.2, 0, 4),
+    });
+    for (const t of ['piston', 'facing6', 'hopper', 'chute']) this.signals.machineTypes.add(t);
+    this.signals.hooks.machine = (x, y, z, state, power) => {
+      const t = this.content.blocks.defOf(state).modelType;
+      if (t === 'hopper' || t === 'chute') this.hoppers.onPower(x, y, z, state, power, (ax, ay, az, st) => void this.setBlock(ax, ay, az, st));
+      else this.machines.onPower(x, y, z, state, power);
+    };
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.blockEntities.onChanged = (be) => {
       this.itemSystem.onBlockEntityChanged(this.players, be);
@@ -1462,7 +1507,7 @@ export class GameServer {
       this.audit(player, 'bad_target', `place against untargetable block at ${msg.x},${msg.y},${msg.z}`);
       return fail();
     }
-    const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def, yaw: player.yaw });
+    const result = resolvePlacement(blocks, this.world, { x: msg.x, y: msg.y, z: msg.z, face: msg.face as Direction, hitY: msg.hitY, def, yaw: player.yaw, pitch: player.pitch });
     if (!result || !this.world.inYRange(result.y)) return fail();
     if (def.modelType === 'bed') return this.placeBed(player, result.x, result.y, result.z, held, fail);
     if (def.modelType === 'door') return this.placeDoor(player, result.x, result.y, result.z, result.state, held, fail);
@@ -1509,6 +1554,34 @@ export class GameServer {
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', blocks.defOf(lower).id);
     if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+  }
+
+  /** Carries every body overlapping these cells one block along d (pistons pushing). */
+  private shoveBodies(cells: readonly (readonly [number, number, number])[], d: readonly [number, number, number]): void {
+    const hits = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean =>
+      cells.some(([x, y, z]) => maxX > x && minX < x + 1 && maxY > y && minY < y + 1 && maxZ > z && minZ < z + 1);
+    for (const p of this.players) {
+      if (p.phase !== 'playing' || p.dead || p.mode === 'spectate') continue;
+      if (!hits(p.x - 0.3, p.y, p.z - 0.3, p.x + 0.3, p.y + 1.8, p.z + 0.3)) continue;
+      p.x += d[0];
+      p.y += d[1];
+      p.z += d[2];
+      this.survival.resetFall(p);
+      this.correct(p, 'teleport');
+    }
+    for (const c of this.creatures.all.values()) {
+      const w = c.def.width / 2;
+      if (!hits(c.x - w, c.y, c.z - w, c.x + w, c.y + c.def.height, c.z + w)) continue;
+      c.x += d[0];
+      c.y += d[1];
+      c.z += d[2];
+    }
+    for (const e of this.itemEntities.all.values()) {
+      if (!hits(e.x - 0.125, e.y, e.z - 0.125, e.x + 0.125, e.y + 0.25, e.z + 0.125)) continue;
+      e.x += d[0];
+      e.y += d[1];
+      e.z += d[2];
+    }
   }
 
   /** Bodies on pressure plates and carts on detector rails press them. */
@@ -1618,6 +1691,7 @@ export class GameServer {
     this.fluids.onBlockChange(x, y, z);
     this.fire.onBlockChange(x, y, z);
     this.signals.onBlockChange(x, y, z, oldState, newState);
+    this.machines.onBlockChange(x, y, z, oldState, newState);
     this.blockUpdates.push(x, y, z, newState);
     // A removed container spills its contents into the world.
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
@@ -1704,6 +1778,7 @@ export class GameServer {
     this.signals.tick();
     this.growth.tick(this.players.filter((p) => p.phase === 'playing'));
     this.blockEntities.tick();
+    this.hoppers.tick();
     const playing = this.players.filter((p) => p.phase === 'playing');
     this.itemEntities.tick(
       playing.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, alive: p.mode !== 'spectate' && !p.dead })),

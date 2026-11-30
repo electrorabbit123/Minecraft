@@ -195,7 +195,7 @@ export class ItemSystem {
     if (!be) return false;
     if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
     else if (be.type === 'furnace') this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
-    else this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container, be.type), be, { x, y, z });
+    else this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container, be.type === 'filter' || be.type === 'chute' ? 'hopper' : be.type), be, { x, y, z });
     return true;
   }
 

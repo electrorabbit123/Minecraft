@@ -552,5 +552,14 @@
   "inventory.contents": "Contents",
   "inventory.title.dispenser": "Dispenser",
   "inventory.title.hopper": "Hopper",
-  "inventory.title.dropper": "Dropper"
+  "inventory.title.dropper": "Dropper",
+  "block.lw.piston": "Piston",
+  "block.lw.sticky_piston": "Sticky Piston",
+  "block.lw.piston_head": "Piston Head",
+  "block.lw.observer": "Observer",
+  "block.lw.dispenser": "Dispenser",
+  "block.lw.dropper": "Dropper",
+  "block.lw.hopper": "Hopper",
+  "block.lw.filter": "Filter",
+  "block.lw.chute": "Chute"
 }

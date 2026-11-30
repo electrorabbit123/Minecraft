@@ -1990,5 +1990,142 @@
    "count": 6
   },
   "category": "building"
+ },
+ {
+  "id": "lw:piston",
+  "type": "shaped",
+  "pattern": [
+   "PPP",
+   "CIC",
+   "CWC"
+  ],
+  "key": {
+   "P": "lw:alder_planks",
+   "C": "lw:cobble",
+   "I": "lw:iron_ingot",
+   "W": "lw:copper_wire"
+  },
+  "result": {
+   "item": "lw:piston",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:sticky_piston",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:piston",
+   "lw:silk"
+  ],
+  "result": {
+   "item": "lw:sticky_piston",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:observer",
+  "type": "shaped",
+  "pattern": [
+   "CCC",
+   "WWG",
+   "CCC"
+  ],
+  "key": {
+   "C": "lw:cobble",
+   "W": "lw:copper_wire",
+   "G": "lw:glass"
+  },
+  "result": {
+   "item": "lw:observer",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:dispenser",
+  "type": "shaped",
+  "pattern": [
+   "CCC",
+   "CBC",
+   "CWC"
+  ],
+  "key": {
+   "C": "lw:cobble",
+   "B": "lw:shortbow",
+   "W": "lw:copper_wire"
+  },
+  "result": {
+   "item": "lw:dispenser",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:dropper",
+  "type": "shaped",
+  "pattern": [
+   "CCC",
+   "C C",
+   "CWC"
+  ],
+  "key": {
+   "C": "lw:cobble",
+   "W": "lw:copper_wire"
+  },
+  "result": {
+   "item": "lw:dropper",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:hopper",
+  "type": "shaped",
+  "pattern": [
+   "I I",
+   "ICI",
+   " I "
+  ],
+  "key": {
+   "I": "lw:iron_ingot",
+   "C": "lw:chest"
+  },
+  "result": {
+   "item": "lw:hopper",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:filter",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:hopper",
+   "lw:copper_ingot",
+   "lw:copper_wire"
+  ],
+  "result": {
+   "item": "lw:filter",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:chute",
+  "type": "shaped",
+  "pattern": [
+   "I I",
+   "I I"
+  ],
+  "key": {
+   "I": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:chute",
+   "count": 4
+  },
+  "category": "misc"
  }
 ]

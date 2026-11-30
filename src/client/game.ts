@@ -764,7 +764,7 @@ export class ClientGame {
       this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
       return;
     }
-    const result = resolvePlacement(blocks, this.world, { x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, def, yaw: this.body.yaw });
+    const result = resolvePlacement(blocks, this.world, { x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, def, yaw: this.body.yaw, pitch: this.body.pitch });
     if (!result) return;
     if (blocks.solid[result.state] === 1) {
       const me = bodyBox(this.body, this.content.physics);

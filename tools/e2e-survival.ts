@@ -514,6 +514,13 @@ try {
     await put(5, 0, 5, 'timer[period=2]');
     await put(6, 0, 5, 'signal_lamp');
     await put(-3, 0, 5, 'sun_sensor');
+    // Machines: a piston already out, a sticky piston facing up, an observer, a dispenser and a dropper.
+    await put(-5, 0, -5, 'piston[facing=east,extended=true]');
+    await put(-4, 0, -5, 'piston_head[facing=east]');
+    await put(-2, 0, -5, 'sticky_piston[facing=up]');
+    await put(0, 0, -5, 'observer[facing=south]');
+    await put(2, 0, -5, 'dispenser[facing=south]');
+    await put(4, 0, -5, 'dropper[facing=south]');
     // Throw the lever from beside it, then watch from a pillar.
     await run(`/tp ${o.x - 4.5} ${o.y} ${o.z + 1.5}`);
     await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z + 1.5}) < 0.3 && Math.abs(${g}.body.y - ${o.y}) < 0.3`, undefined, { timeout: 15_000 });
