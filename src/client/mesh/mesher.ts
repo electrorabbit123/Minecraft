@@ -391,6 +391,29 @@ export const meshSection = (input: MeshInput, blocks: BlockRegistry, tints: Tint
           const above = S[ci + STRIDE[1]]!;
           const level = Number(blocks.getProperty(state, 'level') ?? 0);
           const top = sameFluid(above) ? 1 : (8 - level) / 9;
+          const heightOf = (i: number): number => (sameFluid(S[i + STRIDE[1]]!) ? 1 : (8 - Number(blocks.getProperty(S[i]!, 'level') ?? 0)) / 9);
+          // Each top corner averages the surface of the up-to-four cells that share it, so flowing
+          // fluid slopes smoothly down toward its edges; full columns keep a flat top.
+          const corner = (cx: number, cz: number): number => {
+            if (top === 1) return 1;
+            let sum = 0;
+            let n = 0;
+            for (let dz = cz - 1; dz <= cz; dz++) {
+              for (let dx = cx - 1; dx <= cx; dx++) {
+                const i = ci + dx * STRIDE[0] + dz * STRIDE[2];
+                if (sameFluid(S[i + STRIDE[1]]!)) return 1;
+                const st = S[i]!;
+                if (sameFluid(st)) {
+                  // A source next to the corner holds it close to full.
+                  const h = heightOf(i);
+                  sum += h * (h >= 8 / 9 ? 10 : 1);
+                  n += h >= 8 / 9 ? 10 : 1;
+                } else if (opaque[st] !== 1) n++;
+              }
+            }
+            return n > 0 ? sum / n : top;
+          };
+          const cornerH = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
           const layer = model.layers[0]!;
           const tint = model.tints[0]!;
           if (tint === TintType.None) rgb[0] = rgb[1] = rgb[2] = 255;
@@ -426,7 +449,7 @@ export const meshSection = (input: MeshInput, blocks: BlockRegistry, tints: Tint
                 px = comp(0);
                 py = comp(1);
                 pz = comp(2);
-                const fy = py === 1 ? top : 0;
+                const fy = py === 1 ? cornerH[px + pz * 2]! : 0;
                 const tu = alongU ? 1 : 0;
                 const tv = d < 2 ? (alongV ? 0 : 1) : 1 - fy;
                 buf.vertex(x + px, y + fy, z + pz, layer, tu, tv, sky, blk, 3, flags, rgb[0]!, rgb[1]!, rgb[2]!);

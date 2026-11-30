@@ -7,6 +7,7 @@
  */
 import { AABB } from '../core/math.ts';
 import type { BlockReader, BlockRegistry } from '../blocks/registry.ts';
+import { currentStrength, flowForBox } from './fluidFlow.ts';
 import { isSpaceFree, moveWithCollisions } from './collision.ts';
 import type { PhysicsConfig } from './config.ts';
 
@@ -197,6 +198,15 @@ export const stepPlayer = (body: PlayerBody, input: PlayerInput, world: BlockRea
   if (state === MoveState.Swimming) {
     accel = m.swimAcceleration;
     dragH = m.swimDrag;
+    // Flowing water carries the player along.
+    const box = bodyBox(body, cfg);
+    const flow = flowForBox(world, blocks, box);
+    if (flow.x !== 0 || flow.y !== 0 || flow.z !== 0) {
+      const k = currentStrength(blocks, world.getState(Math.floor(body.x), Math.floor(body.y + 0.1), Math.floor(body.z)));
+      body.vx += flow.x * k;
+      body.vy += flow.y * k;
+      body.vz += flow.z * k;
+    }
     if (input.jump) body.vy += m.swimUpImpulse;
     if (input.crouch) body.vy -= m.swimUpImpulse * 0.5;
   } else if (body.onGround) {

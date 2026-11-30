@@ -18,6 +18,7 @@ import { Pathfinder, type PathNode } from '../entities/pathfinding.ts';
 import type { ItemStack } from '../items/items.ts';
 import type { ServerMessage } from '../net/protocol.ts';
 import { moveWithCollisions, raycastBlocks } from '../physics/collision.ts';
+import { currentStrength, flowForBox } from '../physics/fluidFlow.ts';
 import type { EntityRecord } from '../world/chunk.ts';
 import type { World } from '../world/world.ts';
 import type { ItemEntities } from './itemEntities.ts';
@@ -316,6 +317,12 @@ export class CreatureSystem {
     const mid = this.world.getState(Math.floor(c.x), Math.floor(c.y + c.def.height * 0.5), Math.floor(c.z));
     c.inWater = blocks.fluid[feet] === 1 || blocks.fluid[mid] === 1;
     if (c.inWater) {
+      // Carried by the current.
+      const flow = flowForBox(this.world, blocks, this.box(c));
+      const k = currentStrength(blocks, feet);
+      c.vx += flow.x * k;
+      c.vy += flow.y * k;
+      c.vz += flow.z * k;
       // Bob at the surface: pushed up while the middle of the body is under (rafts sit on top).
       c.vy += blocks.fluid[mid] === 1 || c.def.category === 'vehicle' ? (c.def.category === 'vehicle' && blocks.fluid[mid] !== 1 ? 0.0 : 0.03) : -0.01;
       c.vy *= 0.8;

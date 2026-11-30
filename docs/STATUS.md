@@ -158,5 +158,21 @@ Known limitations
   hard-framed hotbar selection, tooltips, notices and fields in the same style; a tiled soil
   background behind the title menus. All scoped so high-contrast mode keeps its plain styling.
 
-## M5-M12: not started
+## M5 Living world: in progress
+- Fluids follow the classic block-game rules: sources (level 0) and flowing levels 1-7 for water
+  (magma 1-3, slower ticks); flowing cells re-derive their level from feeders and dry up when cut
+  off; a cell between two water sources over solid ground becomes a source; fluid falls first and
+  a falling column spreads at full strength where it lands; flowing fluid over more of itself
+  does not spread sideways; sideways flow heads for the nearest drop within 4 blocks (2 for magma)
+  and only spreads evenly when there is none in reach. Work is scheduled and budgeted, so
+  untouched oceans cost nothing.
+- Water breaks plants and torches (dropping them); water reaching magma hardens it (source to
+  scorchstone, flowing to cobble), magma falling onto water makes stone, and magma never creeps
+  into water sideways.
+- Currents: flowing water pushes players, dropped items (which now float) and creatures toward
+  lower water and over edges; magma pushes only faintly.
+- Fluid surfaces slope: each top corner averages the cells that share it.
+- Buckets: scoop sources, pour them out.
+
+## M6-M12: not started
 See docs/PLAN.md.

@@ -30,7 +30,7 @@ Commands: `/time set noon|midnight|<ticks>`, `/time add|freeze|unfreeze|query`, 
 
 ```
 npm run typecheck    # TypeScript, strict
-npm test             # 124 headless unit/integration tests (node:test)
+npm test             # 127 headless unit/integration tests (node:test)
 npm run validate     # content, texture and localization checks (fails CI on errors)
 npm run e2e          # boots the built game in headless Chromium and plays it
 npm run genmap -- --seed loam --slice   # world-generation debug maps in test-output/genmap

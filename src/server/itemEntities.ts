@@ -13,6 +13,7 @@ import type { Random } from '../core/rng.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
 import { canMerge, type ItemRegistry, type ItemStack } from '../items/items.ts';
 import { moveWithCollisions } from '../physics/collision.ts';
+import { currentStrength, flowForBox } from '../physics/fluidFlow.ts';
 import type { EntityRecord } from '../world/chunk.ts';
 import type { World } from '../world/world.ts';
 
@@ -106,7 +107,23 @@ export class ItemEntities {
       }
       // Physics: gravity, collision, drag. Items resting on the ground skip the work.
       if (!(e.onGround && Math.abs(e.vx) < 1e-3 && Math.abs(e.vz) < 1e-3 && e.age % 10 !== 0)) {
-        e.vy -= GRAVITY;
+        box.minX = e.x - SIZE / 2;
+        box.maxX = e.x + SIZE / 2;
+        box.minY = e.y;
+        box.maxY = e.y + SIZE;
+        box.minZ = e.z - SIZE / 2;
+        box.maxZ = e.z + SIZE / 2;
+        // In fluid: float up gently and drift with the current; otherwise fall.
+        const cell = this.world.getState(Math.floor(e.x), Math.floor(e.y + SIZE / 2), Math.floor(e.z));
+        if (this.blocks.fluid[cell] === 1) {
+          const flow = flowForBox(this.world, this.blocks, box);
+          const k = currentStrength(this.blocks, cell);
+          e.vx += flow.x * k;
+          e.vz += flow.z * k;
+          e.vy += flow.y * k + 0.01;
+          e.vy *= 0.8;
+          e.onGround = false;
+        } else e.vy -= GRAVITY;
         box.minX = e.x - SIZE / 2;
         box.maxX = e.x + SIZE / 2;
         box.minY = e.y;

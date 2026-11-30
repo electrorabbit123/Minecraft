@@ -123,14 +123,65 @@ export class FluidSystem {
     }
   }
 
-  /** May this fluid flow into the cell? (Air, plants and weaker flowing fluid of its kind.) */
+  /** Blocks a current breaks: replaceable ones, and anything without collision (plants, torches). */
+  private washable(s: number): boolean {
+    if (this.blocks.fluid[s] === 1) return false;
+    return this.blocks.replaceable[s] === 1 || (this.blocks.solid[s] === 0 && this.blocks.collisionBoxes(s).length === 0);
+  }
+
+  /**
+   * May this fluid flow sideways into the cell? Air, washable blocks and weaker flowing fluid of
+   * its own kind. Water may run into magma (which hardens); magma does not creep into water
+   * sideways: the magma itself hardens where they touch.
+   */
   private canFlowInto(fluid: number, x: number, y: number, z: number, newLevel: number): boolean {
     if (!this.world.inYRange(y) || !this.world.isLoaded(x, z)) return false;
     const s = this.world.getState(x, y, z);
     const f = this.fluidOf(s);
     if (f === fluid) return this.level(s) > newLevel && this.level(s) !== 0;
-    if (f >= 0) return true; // the other fluid: handled as an interaction
-    return this.blocks.replaceable[s] === 1;
+    if (f >= 0) return fluid === this.water;
+    return this.washable(s);
+  }
+
+  /** Open to this fluid sideways: air, washable blocks, its own flowing cells (or magma, for water). */
+  private passable(fluid: number, x: number, y: number, z: number): boolean {
+    if (!this.world.inYRange(y) || !this.world.isLoaded(x, z)) return false;
+    const s = this.world.getState(x, y, z);
+    const f = this.fluidOf(s);
+    if (f === fluid) return this.level(s) !== 0;
+    if (f >= 0) return fluid === this.water;
+    return this.washable(s);
+  }
+
+  /** Could fluid in this cell run straight down (a "hole" in the floor)? */
+  private isHole(fluid: number, x: number, y: number, z: number): boolean {
+    if (!this.world.inYRange(y - 1)) return false;
+    const below = this.world.getState(x, y - 1, z);
+    const f = this.fluidOf(below);
+    if (f === fluid) return this.level(below) !== 0;
+    return f < 0 && this.washable(below);
+  }
+
+  /**
+   * Steps from a neighbour cell to the nearest hole, searching up to `depth` cells through open
+   * floor; 1000 when there is none in range. Water heads for the closest way down rather than
+   * spreading evenly.
+   */
+  private slopeDistance(fluid: number, x: number, y: number, z: number, fromDx: number, fromDz: number, step: number, depth: number): number {
+    if (this.isHole(fluid, x, y, z)) return step;
+    if (step >= depth) return 1000;
+    let best = 1000;
+    for (const [dx, dz] of SIDES) {
+      if (dx === -fromDx && dz === -fromDz) continue;
+      const nx = x + dx, nz = z + dz;
+      if (!this.world.isLoaded(nx, nz)) continue;
+      const s = this.world.getState(nx, y, nz);
+      const f = this.fluidOf(s);
+      // Only through open floor: not walls, and not through sources of this fluid.
+      if (!(f < 0 ? this.washable(s) : f === fluid && this.level(s) !== 0)) continue;
+      best = Math.min(best, this.slopeDistance(fluid, nx, y, nz, dx, dz, step + 1, depth));
+    }
+    return best;
   }
 
   /** Puts fluid into a cell, resolving water/magma meetings and washing plants out. */
@@ -178,8 +229,8 @@ export class FluidSystem {
         if (this.fluidOf(n) !== fluid) continue;
         const nl = this.level(n);
         if (nl === 0) sources++;
-        // A neighbour that is itself falling feeds like a level-1 cell.
-        const feeds = this.fluidOf(this.world.getState(x + dx, y + 1, z + dz)) === fluid ? 1 : nl;
+        // A neighbour that is itself falling spreads at full strength, like a source.
+        const feeds = this.fluidOf(this.world.getState(x + dx, y + 1, z + dz)) === fluid ? 0 : nl;
         expected = Math.min(expected, feeds + 1);
       }
       // Water between two sources over something solid (or more water) becomes a source.
@@ -198,19 +249,28 @@ export class FluidSystem {
       }
     }
 
-    // Fall if possible; otherwise spread sideways.
+    // Fall if possible. A source over a drop also spreads sideways; flowing fluid does not.
     const belowState = this.world.getState(x, y - 1, z);
     const belowFluid = this.fluidOf(belowState);
-    if (this.world.inYRange(y - 1) && (this.blocks.replaceable[belowState] === 1 && belowFluid < 0 || (belowFluid === fluid && this.level(belowState) !== 0 && this.level(belowState) !== 1) || (belowFluid >= 0 && belowFluid !== fluid))) {
+    const canFall = this.world.inYRange(y - 1) && ((belowFluid < 0 && this.washable(belowState)) || (belowFluid === fluid && this.level(belowState) > 1) || (belowFluid >= 0 && belowFluid !== fluid));
+    if (canFall) {
       this.flowInto(fluid, x, y - 1, z, 1);
-      // A source over a drop still spreads a little to the sides, like a spring.
       if (level !== 0) return;
-    }
-    if (belowFluid === fluid && level !== 0) return;
-    const next = level + 1;
+    } else if (belowFluid === fluid && level !== 0) return;
+    // Sideways: a source or a falling cell spreads at full strength (level 1), others one weaker.
+    const falling = this.fluidOf(this.world.getState(x, y + 1, z)) === fluid;
+    const next = level === 0 || falling ? 1 : level + 1;
     if (next > max) return;
+    // Head for the nearest way down within reach; with none in reach, spread every way.
+    const depth = fluid === this.magma ? 2 : 4;
+    // Direction is judged over every open side (including ones already wet), so a channel that
+    // already carries water toward a drop keeps being preferred.
+    const open: { dx: number; dz: number; dist: number }[] = [];
     for (const [dx, dz] of SIDES) {
-      if (this.canFlowInto(fluid, x + dx, y, z + dz, next)) this.flowInto(fluid, x + dx, y, z + dz, next);
+      if (!this.passable(fluid, x + dx, y, z + dz)) continue;
+      open.push({ dx, dz, dist: this.slopeDistance(fluid, x + dx, y, z + dz, dx, dz, 0, depth) });
     }
+    const nearest = Math.min(...open.map((o) => o.dist));
+    for (const o of open) if (o.dist === nearest && this.canFlowInto(fluid, x + o.dx, y, z + o.dz, next)) this.flowInto(fluid, x + o.dx, y, z + o.dz, next);
   }
 }

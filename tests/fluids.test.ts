@@ -46,7 +46,8 @@ test('fluids: falling columns, new sources between two, magma hardening, plants 
   assert.equal(at(6, y + 3, 5), 'lw:water[level=1]', 'spreads off the top');
   assert.equal(at(6, y + 2, 5), 'lw:water[level=1]', 'and falls down beside the pillar');
   assert.equal(at(6, y, 5), 'lw:water[level=1]', 'reaching the ground as a falling column');
-  assert.equal(at(7, y, 5), 'lw:water[level=2]', 'then spreads from where it lands');
+  assert.equal(at(7, y, 5), 'lw:water[level=1]', 'then spreads from where it lands at full strength');
+  assert.equal(at(8, y, 5), 'lw:water[level=2]');
 
   // Two sources with a one-block gap over solid ground make a third.
   world.setState(-6, y, -6, blocks.stateOf('lw:water'));
@@ -67,6 +68,27 @@ test('fluids: falling columns, new sources between two, magma hardening, plants 
   run(40);
   assert.ok(washed.includes('lw:grass_tuft'));
   assert.equal(at(12, y, -12), 'lw:water[level=1]');
+
+  // Water heads for the nearest drop instead of spreading evenly.
+  world.setState(24, y - 1, 24, blocks.airState);
+  world.setState(21, y, 24, blocks.stateOf('lw:water'));
+  run(60);
+  assert.equal(at(22, y, 24), 'lw:water[level=1]', 'toward the hole');
+  assert.equal(at(20, y, 24), 'lw:air', 'not away from it');
+  assert.equal(at(21, y, 25), 'lw:air', 'nor to the sides');
+  assert.equal(at(24, y - 1, 24), 'lw:water[level=1]', 'and down into it');
+
+  // Torches are washed away too; flowing magma beside water hardens instead of flowing into it.
+  world.setState(12, y, 12, blocks.stateOf('lw:torch'));
+  world.setState(11, y, 12, blocks.stateOf('lw:water'));
+  run(40);
+  assert.ok(washed.includes('lw:torch'));
+  world.setState(8, y, -14, blocks.stateOf('lw:water'));
+  run(40);
+  world.setState(4, y, -14, blocks.stateOf('lw:magma'));
+  run(200);
+  assert.equal(at(4, y, -14), 'lw:scorchstone', 'the magma source hardened where the water reached it');
+  assert.notEqual(at(6, y, -14), 'lw:magma[level=1]');
 
   // The per-tick budget bounds work.
   fluids.budget = 3;
