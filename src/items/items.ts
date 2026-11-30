@@ -45,6 +45,8 @@ export interface RawItemDef {
   tool?: ToolInfo;
   armor?: ArmorInfo;
   food?: FoodDef;
+  /** Fluid block a full bucket pours out. */
+  places?: string;
   /** Uses before it breaks, for items that wear but are neither tools nor armor (bows). */
   durability?: number;
   /** Burn time in ticks when used as furnace fuel. */
@@ -78,6 +80,8 @@ export interface ItemDef {
   readonly texture: string;
   /** Block placed by this item, or empty. */
   readonly block: string;
+  /** Fluid a full bucket pours out, or empty. */
+  readonly places: string;
 }
 
 /** Per-stack data that is not implied by the item id. Kept small and explicit. */
@@ -113,7 +117,7 @@ export class ItemRegistry {
     // One block item per placeable block, carrying the block's tags plus "block".
     for (const b of blocks.defs.values()) {
       if (b.modelType === 'none' || b.modelType === 'fluid' || b.tags.has('dev')) continue;
-      add({ id: b.id, maxStack: 64, tags: new Set(['block', ...b.tags]), tool: null, armor: null, food: null, durability: 0, fuel: b.tags.has('flammable') && b.tags.has('mineable') ? 300 : b.tags.has('sapling') ? 100 : 0, texture: '', block: b.id });
+      add({ id: b.id, maxStack: 64, tags: new Set(['block', ...b.tags]), tool: null, armor: null, food: null, durability: 0, fuel: b.tags.has('flammable') && b.tags.has('mineable') ? 300 : b.tags.has('sapling') ? 100 : 0, texture: '', block: b.id, places: '' });
     }
     for (const r of raw) {
       const where = `item "${r?.id}"`;
@@ -154,9 +158,10 @@ export class ItemRegistry {
         }
         tags.add('food');
       }
+      if (r.places !== undefined && !(blocks.defs.get(r.places)?.fluid)) report.error(`${where}: "places" must name a fluid block`);
       if (r.durability !== undefined && (!(Number.isInteger(r.durability) && r.durability > 0) || maxStack !== 1)) report.error(`${where}: durability must be a positive whole number on an item with maxStack 1`);
       if (r.fuel !== undefined && !(r.fuel > 0)) report.error(`${where}: fuel must be a positive number of ticks`);
-      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, food: r.food ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? r.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '' });
+      add({ id: r.id, maxStack, tags, tool: r.tool ?? null, armor: r.armor ?? null, food: r.food ?? null, durability: r.tool?.durability ?? r.armor?.durability ?? r.durability ?? 0, fuel: r.fuel ?? 0, texture: r.texture ?? '', block: '', places: r.places ?? '' });
     }
     report.throwIfFailed('Item definitions', 'registry');
     reg.defs.freeze();

@@ -648,6 +648,17 @@ const GENERATORS: Record<string, Generator> = {
     for (const [x, y] of [[2, 12], [3, 13], [2, 13], [1, 12], [3, 14], [1, 13]] as const) t.set(x, y, p[3]!);
   },
 
+  /** A pail, optionally full. colors: [dark metal, metal, light metal, contents]. */
+  bucket: (t, p) => {
+    for (let y = 5; y <= 13; y++) {
+      const inset = Math.floor((y - 5) / 3);
+      for (let x = 3 + inset; x <= 12 - inset; x++) t.set(x, y, tone(p.slice(0, 3), x === 3 + inset ? 0.9 : x === 12 - inset || y === 13 ? 0.1 : 0.55));
+    }
+    for (let x = 4; x <= 11; x++) t.set(x, 5, p[3]!);
+    for (let x = 3; x <= 12; x++) t.set(x, 4, p[0]!);
+    for (let i = 0; i < 7; i++) t.set(4 + i, 2 + Math.round(Math.abs(i - 3) * 0.5), p[1]!);
+  },
+
   /** A small raft seen from above at an angle. colors: wood dark -> light. */
   raft_icon: (t, p) => {
     for (let y = 5; y <= 12; y++) {

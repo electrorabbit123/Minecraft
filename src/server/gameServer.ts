@@ -46,6 +46,7 @@ import { LightEngine } from '../world/light.ts';
 import { DIFFICULTIES, newVitals, sanitizeVitals, serializeVitals, type Difficulty, type Vitals } from '../survival/vitals.ts';
 import { SurvivalSystem } from './survivalSystem.ts';
 import { CreatureSystem } from './creatureSystem.ts';
+import { FluidSystem } from './fluids.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -192,6 +193,7 @@ export class GameServer {
   readonly recoveredFromCrash: boolean;
   readonly itemEntities: ItemEntities;
   readonly creatures: CreatureSystem;
+  readonly fluids: FluidSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
   readonly survival: SurvivalSystem;
@@ -230,6 +232,12 @@ export class GameServer {
     this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
     this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
     this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
+    this.fluids = new FluidSystem(this.world, content.blocks, {
+      setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
+      washedAway: (x, y, z, state) => {
+        for (const drop of this.content.loot.blockDrops(state, { random: this.random }, true)) this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
+      },
+    });
     this.creatures.onNotify = (playerId, key, params) => this.players.find((q) => q.id === playerId)?.endpoint.send({ t: 'notice', level: 'info', key, params });
     this.creatures.onBred = (playerId) => {
       const p = this.players.find((q) => q.id === playerId);
@@ -563,7 +571,7 @@ export class GameServer {
         if (msg.state === 'stop') {
           this.survival.stopEating(player);
           this.releaseBow(player);
-        } else if (!this.itemSystem.useHeld(player) && !this.startBow(player) && !this.useFishingPole(player) && !this.placeRaft(player)) this.survival.startEating(player);
+        } else if (!this.itemSystem.useHeld(player) && !this.startBow(player) && !this.useFishingPole(player) && !this.placeRaft(player) && !this.useBucket(player)) this.survival.startEating(player);
         break;
       case 'openInventory':
         if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
@@ -1045,6 +1053,64 @@ export class GameServer {
     return true;
   }
 
+  /**
+   * Buckets: an empty one scoops up a fluid source the player looks at; a full one pours its fluid
+   * into the space in front of the first solid block (or the replaceable block) they look at.
+   */
+  private useBucket(player: ServerPlayer): boolean {
+    const held = player.items.held();
+    const def = held ? this.content.items.get(held.item) : undefined;
+    if (!held || !def || !(def.tags.has('bucket') || def.places)) return false;
+    const look = lookVector(player.yaw, player.pitch);
+    const blocks = this.content.blocks;
+    const eye = { x: player.x, y: player.y + this.content.physics.player.eyeHeight, z: player.z };
+    const reach = player.mode === 'build' ? this.content.physics.player.creativeReach : this.content.physics.player.reach;
+    let prev: { x: number; y: number; z: number } | null = null;
+    for (let d = 0.3; d <= reach; d += 0.1) {
+      const c = { x: Math.floor(eye.x + look.x * d), y: Math.floor(eye.y + look.y * d), z: Math.floor(eye.z + look.z * d) };
+      if (prev && c.x === prev.x && c.y === prev.y && c.z === prev.z) continue;
+      if (!this.world.isLoaded(c.x, c.z) || !this.world.inYRange(c.y)) return true;
+      const s = this.world.getState(c.x, c.y, c.z);
+      if (def.tags.has('bucket')) {
+        // Empty: the first fluid source along the look.
+        if (blocks.fluid[s] === 1 && Number(blocks.getProperty(s, 'level') ?? 0) === 0) {
+          const fluidId = blocks.defOf(s).id;
+          const full = [...this.content.items.defs.values()].find((i) => i.places === fluidId);
+          if (!full) return true;
+          this.setBlock(c.x, c.y, c.z, blocks.airState, player);
+          if (player.mode !== 'build') {
+            this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : { item: full.id, count: 1 });
+            if (held.count > 1) this.itemSystem.give(player, { item: full.id, count: 1 });
+          }
+          return true;
+        }
+        if (blocks.solid[s] === 1) return true;
+      } else {
+        // Full: into the first replaceable cell before something solid.
+        if (blocks.solid[s] === 1) {
+          if (prev) this.pour(player, held, def.places, prev);
+          return true;
+        }
+        if (blocks.replaceable[s] === 1 && blocks.fluid[s] !== 1 && s !== blocks.airState) {
+          this.pour(player, held, def.places, c);
+          return true;
+        }
+      }
+      prev = c;
+    }
+    return true;
+  }
+
+  private pour(player: ServerPlayer, held: ItemStack, fluid: string, at: { x: number; y: number; z: number }): void {
+    if (!this.canEdit(player, at.x, at.y, at.z)) return;
+    const blocks = this.content.blocks;
+    const s = this.world.getState(at.x, at.y, at.z);
+    if (s !== blocks.airState && blocks.replaceable[s] !== 1) return;
+    player.editTokens--;
+    this.setBlock(at.x, at.y, at.z, blocks.stateOf(fluid), player);
+    if (player.mode !== 'build') this.itemSystem.setHeld(player, { item: 'lw:bucket', count: 1 });
+  }
+
   /** A held raft is put down on the water (or ground) the player looks at, within reach. */
   private placeRaft(player: ServerPlayer): boolean {
     const held = player.items.held();
@@ -1289,6 +1355,7 @@ export class GameServer {
   private handleBlockChange(x: number, y: number, z: number, oldState: number, newState: number): void {
     this.light.onBlockChanged(x, y, z, oldState, newState);
     this.creatures.onBlockChange();
+    this.fluids.onBlockChange(x, y, z);
     this.blockUpdates.push(x, y, z, newState);
     // A removed container spills its contents into the world.
     for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
@@ -1353,6 +1420,7 @@ export class GameServer {
     }
 
     this.processNeighbourUpdates();
+    this.fluids.tick();
     this.blockEntities.tick();
     const playing = this.players.filter((p) => p.phase === 'playing');
     this.itemEntities.tick(

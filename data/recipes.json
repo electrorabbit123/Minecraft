@@ -1419,5 +1419,21 @@
   "time": 100,
   "xp": 0.35,
   "category": "smelting"
+ },
+ {
+  "id": "lw:bucket",
+  "type": "shaped",
+  "pattern": [
+   "I I",
+   " I "
+  ],
+  "key": {
+   "I": "lw:iron_ingot"
+  },
+  "result": {
+   "item": "lw:bucket",
+   "count": 1
+  },
+  "category": "tools"
  }
 ]

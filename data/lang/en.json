@@ -499,5 +499,9 @@
   "creature.tamed": "{creature} trusts you now.",
   "creature.tame_fail": "The {creature} is not sure about you yet.",
   "creature.dismount_hint": "Crouch to get off.",
-  "creature.baby": "A baby {creature} was born."
+  "creature.baby": "A baby {creature} was born.",
+  "item.lw.bucket": "Bucket",
+  "item.lw.water_bucket": "Water Bucket",
+  "item.lw.magma_bucket": "Magma Bucket",
+  "block.lw.scorchstone": "Scorchstone"
 }

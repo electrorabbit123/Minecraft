@@ -2069,5 +2069,46 @@
    "#c8fff4"
   ],
   "seed": 481
+ },
+ "scorchstone": {
+  "gen": "mottle",
+  "colors": [
+   "#140e16",
+   "#1e1622",
+   "#2a1e30",
+   "#3a2a42"
+  ],
+  "seed": 490,
+  "scale": 2
+ },
+ "item_bucket": {
+  "gen": "bucket",
+  "colors": [
+   "#4a4a4e",
+   "#8a8a90",
+   "#c8c8ce",
+   "#2a2a2e"
+  ],
+  "seed": 491
+ },
+ "item_water_bucket": {
+  "gen": "bucket",
+  "colors": [
+   "#4a4a4e",
+   "#8a8a90",
+   "#c8c8ce",
+   "#3a6ad8"
+  ],
+  "seed": 492
+ },
+ "item_magma_bucket": {
+  "gen": "bucket",
+  "colors": [
+   "#4a4a4e",
+   "#8a8a90",
+   "#c8c8ce",
+   "#f07020"
+  ],
+  "seed": 493
  }
 }

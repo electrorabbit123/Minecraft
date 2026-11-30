@@ -663,7 +663,7 @@ export class ClientGame {
     }
     // Rafts and fishing poles act on a single click.
     const heldTags = items.get(this.heldStack()?.item ?? '')?.tags;
-    if (usePressed && heldTags && (heldTags.has('fishing_pole') || heldTags.has('vehicle'))) {
+    if (usePressed && heldTags && (heldTags.has('fishing_pole') || heldTags.has('vehicle') || heldTags.has('bucket') || heldTags.has('bucket_full'))) {
       this.endpoint?.send({ t: 'useItem', state: 'start' });
       return;
     }

@@ -1022,5 +1022,32 @@
     }
    ]
   }
+ },
+ {
+  "id": "lw:bucket",
+  "texture": "item_bucket",
+  "maxStack": 16,
+  "tags": [
+   "bucket"
+  ]
+ },
+ {
+  "id": "lw:water_bucket",
+  "texture": "item_water_bucket",
+  "maxStack": 1,
+  "tags": [
+   "bucket_full"
+  ],
+  "places": "lw:water"
+ },
+ {
+  "id": "lw:magma_bucket",
+  "texture": "item_magma_bucket",
+  "maxStack": 1,
+  "tags": [
+   "bucket_full"
+  ],
+  "places": "lw:magma",
+  "fuel": 20000
  }
 ]
