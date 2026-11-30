@@ -79,6 +79,13 @@ test('survival core: fall damage, eating, vitals sent to the client, difficulty 
   await h.run(30);
   assert.equal(p.vitals.food, 14);
   assert.equal(c.count('lw:apple'), 1);
+  const sounds = c.received.filter((m) => m.t === 'sound').map((m) => (m.t === 'sound' ? m.name : ''));
+  assert.ok(sounds.filter((n) => n === 'eat').length >= 4, 'munching while eating');
+  assert.ok(sounds.includes('burp'), 'and a burp when the meal is finished');
+  // Use is still held: the next apple is started straight away, like holding the button down.
+  assert.ok(p.eating, 'holding on starts the next bite');
+  c.send({ t: 'useItem', state: 'stop' });
+  await h.run(1);
   // Full stomach: cannot eat.
   p.vitals.food = 20;
   c.send({ t: 'useItem', state: 'start' });

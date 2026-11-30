@@ -110,7 +110,7 @@ export class Input {
   private readonly lastDownAt = new Map<Action, number>();
   private readonly doubleTaps = new Set<Action>();
   private readonly heldCodes = new Set<string>();
-  options: InputOptions = { toggleCrouch: false, toggleSprint: false, bufferMs: 150, doubleTapMs: 300 };
+  options: InputOptions = { toggleCrouch: false, toggleSprint: false, bufferMs: 150, doubleTapMs: 350 };
   /**
    * Duration of the last rendered frame. Presses are sampled once per frame, so the freshness
    * window stretches with it; otherwise slow frames would swallow clicks.

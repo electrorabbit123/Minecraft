@@ -58,7 +58,12 @@ export interface PlayerInput {
   jump: boolean;
   sprint: boolean;
   crouch: boolean;
+  /** Eating or drawing a bow: the player creeps along and cannot sprint. */
+  using?: boolean;
 }
+
+/** Walking speed while eating or drawing a bow, as a fraction of normal. */
+export const USING_MULTIPLIER = 0.2;
 
 export const NO_INPUT: PlayerInput = { forward: 0, strafe: 0, jump: false, sprint: false, crouch: false };
 
@@ -122,7 +127,7 @@ export const resolveMoveState = (body: PlayerBody, input: PlayerInput, mode: Gam
   if (env.climbing) return MoveState.Climbing;
   if (!body.onGround) return MoveState.Falling;
   if (body.crouching) return MoveState.Crouching;
-  if (input.sprint && input.forward > 0) return MoveState.Sprinting;
+  if (input.sprint && input.forward > 0 && !input.using) return MoveState.Sprinting;
   return MoveState.Walking;
 };
 
@@ -213,7 +218,7 @@ export const stepPlayer = (body: PlayerBody, input: PlayerInput, world: BlockRea
     const drag = env.friction * m.groundDragBase;
     // Scale so the terminal speed is the same on every surface; slippery blocks only accelerate slower.
     const base = m.walkAcceleration * (0.16277136 / (drag * drag * drag));
-    accel = base * (state === MoveState.Sprinting ? m.sprintMultiplier : state === MoveState.Crouching ? m.crouchMultiplier : 1);
+    accel = base * (state === MoveState.Sprinting ? m.sprintMultiplier : state === MoveState.Crouching ? m.crouchMultiplier : 1) * (input.using ? USING_MULTIPLIER : 1);
     dragH = drag;
     if (input.jump) {
       body.vy = m.jumpImpulse;

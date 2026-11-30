@@ -68,6 +68,17 @@ test('decor in the game: signs are written and seen by others, banners keep thei
   const decor = [...c.received].reverse().find((m) => m.t === 'decor' && m.x === x);
   assert.deepEqual(decor && decor.t === 'decor' ? decor.lines : null, ['Welcome', 'to the', 'workshop', '']);
 
+  // A dye on the sign colours its writing (and is used up).
+  p.items.inventory.slots[3] = { item: 'lw:blue_dye', count: 2 };
+  p.items.inventory.markChanged();
+  c.send({ t: 'select', slot: 3 });
+  await h.run(1);
+  c.send({ t: 'use', x, y, z });
+  await h.run(2);
+  const coloured = [...c.received].reverse().find((m) => m.t === 'decor' && m.x === x && m.z === z);
+  assert.equal(coloured && coloured.t === 'decor' ? coloured.color : '', 'blue', 'the sign text turned blue');
+  assert.equal(p.items.inventory.slots[3]?.count, 1);
+
   // A banner placed from a designed item keeps its design, and drops with it when broken.
   const design = { base: 'blue', layers: [{ pattern: 'stripe_top', color: 'yellow' }] };
   p.items.inventory.slots[1] = { item: 'lw:banner', count: 1, data: { banner: design } };
@@ -102,7 +113,7 @@ test('decor in the game: signs are written and seen by others, banners keep thei
   h = await openHarness(store, id);
   const c2 = await h.join();
   await h.run(20);
-  assert.ok(c2.received.some((m) => m.t === 'decor' && m.lines?.[0] === 'Welcome'), 'the sign text was saved');
+  assert.ok(c2.received.some((m) => m.t === 'decor' && m.lines?.[0] === 'Welcome' && m.color === 'blue'), 'the sign text and colour were saved');
   assert.ok(c2.received.some((m) => m.t === 'decor' && m.banner?.layers[0]?.pattern === 'stripe_top'), 'the banner was saved');
   h.server.setBlock(x + 1, y, z, content().blocks.airState);
   await h.run(2);

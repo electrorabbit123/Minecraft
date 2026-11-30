@@ -381,3 +381,14 @@ test('physics: walking into a ladder climbs it; crouching holds still on it; sta
   }
   assert.ok(top >= FLOOR + 1 - 1e-6 && b2.x > 3, `up the stairs onto the block (${b2.x.toFixed(2)}, top ${top.toFixed(2)})`);
 });
+
+test('physics: eating or drawing a bow slows walking to a creep and stops sprinting', () => {
+  const { world } = setup();
+  const walk = createBody(0.5, FLOOR, 0.5);
+  const eat = createBody(0.5, FLOOR, 0.5);
+  run(walk, world, 20, { forward: 1, sprint: true }, 'survive' as never);
+  run(eat, world, 20, { forward: 1, sprint: true, using: true }, 'survive' as never);
+  const d = (b: PlayerBody): number => Math.hypot(b.x - 0.5, b.z - 0.5);
+  assert.ok(d(eat) < d(walk) * 0.3, `eating creeps (${d(eat).toFixed(2)} vs ${d(walk).toFixed(2)})`);
+  assert.notEqual(eat.state, MoveState.Sprinting);
+});

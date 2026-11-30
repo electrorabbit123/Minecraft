@@ -252,3 +252,19 @@ test('pixel icons: every map is rectangular and fully coloured', async () => {
   assert.deepEqual(validatePixelIcons(), []);
   for (const n of ['heart-full', 'heart-half', 'heart-empty', 'food-full', 'bubble', 'armor-full']) assert.ok(PIXEL_ICON_NAMES.includes(n));
 });
+
+test('input: double-tapping forward is reported once (sprint), within 350 ms only', async () => {
+  const { Input, DEFAULT_BINDINGS } = await import('../src/client/input.ts');
+  const input = new Input(structuredClone(DEFAULT_BINDINGS));
+  input.enabled = true;
+  input.codeDown('KeyW', 1000);
+  input.codeUp('KeyW');
+  input.codeDown('KeyW', 1300);
+  assert.equal(input.consumeDoubleTap('move_forward'), true, 'two presses 300 ms apart');
+  assert.equal(input.consumeDoubleTap('move_forward'), false, 'reported once');
+  input.codeUp('KeyW');
+  input.codeDown('KeyW', 3000);
+  input.codeUp('KeyW');
+  input.codeDown('KeyW', 3400);
+  assert.equal(input.consumeDoubleTap('move_forward'), false, 'too slow: just walking');
+});

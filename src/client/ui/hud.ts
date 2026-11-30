@@ -3,6 +3,7 @@
  * Each group can be hidden independently. Values are pushed in by the game loop and elements are
  * only touched when their value actually changed.
  */
+import { bannerColourAt, type BannerDesign } from '../../items/decor.ts';
 import { TintType, type BlockRegistry } from '../../blocks/registry.ts';
 import type { ItemRegistry } from '../../items/items.ts';
 import { levelOf } from '../../survival/vitals.ts';
@@ -39,6 +40,36 @@ export class BlockIcons {
     this.items = items;
     this.tiles = tiles;
     this.layerOf = layerOf;
+  }
+
+  /** An icon for a designed banner: the pole and its cloth in the banner's own colours. */
+  bannerUrl(design: BannerDesign): string {
+    const key = `banner:${JSON.stringify(design)}`;
+    const cached = this.cache.get(key);
+    if (cached !== undefined) return cached;
+    let url = '';
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = TILE;
+      const ctx = canvas.getContext('2d')!;
+      const image = ctx.createImageData(TILE, TILE);
+      const put = (x: number, y: number, c: readonly number[]): void => {
+        const i = (y * TILE + x) * 4;
+        image.data.set([c[0]!, c[1]!, c[2]!, 255], i);
+      };
+      for (let y = 1; y < 16; y++) put(3, y, [110, 82, 48]);
+      for (let x = 2; x <= 13; x++) put(x, 2, [110, 82, 48]);
+      // Cloth: 9 x 11 pixels, sampling the design.
+      for (let y = 0; y < 11; y++) for (let x = 0; x < 9; x++) {
+        const c = bannerColourAt(design, (x + 0.5) / 9, (y + 0.5) / 11);
+        const shade = x === 8 || y === 10 ? 0.8 : 1;
+        put(4 + x, 3 + y, [c[0] * shade, c[1] * shade, c[2] * shade]);
+      }
+      ctx.putImageData(image, 0, 0);
+      url = canvas.toDataURL();
+    }
+    this.cache.set(key, url);
+    return url;
   }
 
   url(id: string): string {
@@ -92,7 +123,7 @@ export class BlockIcons {
 export const renderStack = (slot: HTMLElement, stack: WireStack | null, icons: BlockIcons, items: ItemRegistry): void => {
   slot.replaceChildren();
   if (!stack) return;
-  const url = icons.url(stack.item);
+  const url = stack.data?.banner ? icons.bannerUrl(stack.data.banner) : icons.url(stack.item);
   if (url) slot.append(el('img', { src: url, alt: '', draggable: false }));
   if (stack.count > 1) slot.append(el('span', { class: 'count', text: String(stack.count) }));
   const max = items.get(stack.item)?.durability ?? 0;
@@ -136,7 +167,7 @@ export class Hud {
   private lastVitals = '';
   private readonly effectsEl: HTMLElement;
   private lastEffects = '';
-  private readonly icons: BlockIcons;
+  readonly icons: BlockIcons;
   private readonly items: ItemRegistry;
   private lastHotbar = '';
   private lastSelectedItem = '';
@@ -171,10 +202,69 @@ export class Hud {
       this.xp,
     );
     this.eatBar = el('div', { class: 'eat-bar', role: 'progressbar', 'aria-label': t('hud.eating'), hidden: true }, el('span'));
+    this.usingImg = el('img', { alt: '', draggable: false }) as HTMLImageElement;
+    this.usingEl = el('div', { class: 'using-item', 'aria-hidden': 'true', hidden: true }, this.usingImg);
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
     this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
+  }
+
+  private readonly usingEl: HTMLElement;
+  private readonly usingImg: HTMLImageElement;
+  private usingUrl = '';
+  private lastBite = 0;
+  private crumbColours: string[] = [];
+
+  /**
+   * The food being eaten, raised to the mouth and bobbing with each bite, with crumbs (in the
+   * food's own colours) on every bite. `url` null hides it.
+   */
+  updateEating(url: string | null, lastBiteAt: number): void {
+    if (!url) {
+      if (!this.usingEl.hidden) this.usingEl.hidden = true;
+      this.usingUrl = '';
+      return;
+    }
+    if (url !== this.usingUrl) {
+      this.usingUrl = url;
+      this.usingImg.src = url;
+      this.crumbColours = [];
+      this.usingImg.onload = () => {
+        // Sample the icon for crumb colours.
+        const c = document.createElement('canvas');
+        c.width = c.height = TILE;
+        const ctx = c.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(this.usingImg, 0, 0, TILE, TILE);
+        const d = ctx.getImageData(0, 0, TILE, TILE).data;
+        const out: string[] = [];
+        for (let i = 0; i < d.length && out.length < 12; i += 4 * 7) if (d[i + 3]! > 200) out.push(`rgb(${d[i]},${d[i + 1]},${d[i + 2]})`);
+        this.crumbColours = out;
+      };
+    }
+    if (this.usingEl.hidden) {
+      this.usingEl.hidden = false;
+      // Restart the raise-to-mouth animation.
+      this.usingEl.classList.remove('raise');
+      void this.usingEl.offsetWidth;
+      this.usingEl.classList.add('raise');
+    }
+    if (lastBiteAt > this.lastBite) {
+      this.lastBite = lastBiteAt;
+      this.usingImg.classList.remove('bite');
+      void this.usingImg.offsetWidth;
+      this.usingImg.classList.add('bite');
+      const colours = this.crumbColours.length > 0 ? this.crumbColours : ['#c89a5a'];
+      for (let i = 0; i < 5; i++) {
+        const crumb = el('span', { class: 'crumb' });
+        crumb.style.background = colours[Math.floor(Math.random() * colours.length)]!;
+        crumb.style.setProperty('--dx', `${(Math.random() - 0.5) * 9}rem`);
+        crumb.style.setProperty('--dy', `${2 + Math.random() * 3}rem`);
+        this.usingEl.append(crumb);
+        setTimeout(() => crumb.remove(), 600);
+      }
+    }
   }
 
   setVisible(visible: boolean): void {

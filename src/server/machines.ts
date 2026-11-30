@@ -39,6 +39,11 @@ export interface MachineHooks {
   fertilize(x: number, y: number, z: number): boolean;
   ignite(x: number, y: number, z: number): boolean;
   placeCart(creature: string, x: number, y: number, z: number): boolean;
+  /**
+   * Blocks a piston just moved, for clients to slide into place: each ends at x,y,z having moved
+   * by d; `hide` pieces stand in for the real block at their end cell while they slide.
+   */
+  animate?(pieces: { x: number; y: number; z: number; state: number; d: V; hide: boolean }[]): void;
 }
 
 export class Machines {
@@ -131,15 +136,20 @@ export class Machines {
     }
     // Move from the far end back, so nothing is overwritten.
     const moved: V[] = [];
+    const pieces: { x: number; y: number; z: number; state: number; d: V; hide: boolean }[] = [];
     for (let i = line.length - 1; i >= 0; i--) {
       const [cx, cy, cz] = line[i]!;
       const s = this.world.getState(cx, cy, cz);
       this.hooks.setBlock(cx + d[0], cy + d[1], cz + d[2], s);
       moved.push([cx + d[0], cy + d[1], cz + d[2]]);
+      pieces.push({ x: cx + d[0], y: cy + d[1], z: cz + d[2], state: s, d, hide: true });
     }
     const hx = x + d[0], hy = y + d[1], hz = z + d[2];
     const sticky = b.hasTag(state, 'sticky');
-    this.hooks.setBlock(hx, hy, hz, b.withProps(this.headState, { facing, sticky: String(sticky) }));
+    const head = b.withProps(this.headState, { facing, sticky: String(sticky) });
+    this.hooks.setBlock(hx, hy, hz, head);
+    pieces.push({ x: hx, y: hy, z: hz, state: head, d, hide: true });
+    this.hooks.animate?.(pieces);
     this.hooks.setBlock(x, y, z, b.withProperty(state, 'extended', 'true'));
     this.hooks.shoveBodies([[hx, hy, hz], ...moved], d);
     this.hooks.sound('piston', x + 0.5, y + 0.5, z + 0.5);
@@ -153,16 +163,24 @@ export class Machines {
     const head = this.world.getState(hx, hy, hz);
     // Retracted first, so removing the head below does not look like the head was broken.
     this.hooks.setBlock(x, y, z, b.withProperty(state, 'extended', 'false'));
-    if (b.defOf(head).modelType === 'piston_head') this.hooks.setBlock(hx, hy, hz, b.airState);
+    const back: V = [-d[0], -d[1], -d[2]];
+    const pieces: { x: number; y: number; z: number; state: number; d: V; hide: boolean }[] = [];
+    if (b.defOf(head).modelType === 'piston_head') {
+      this.hooks.setBlock(hx, hy, hz, b.airState);
+      // The head slides back into the base.
+      pieces.push({ x, y, z, state: head, d: back, hide: false });
+    }
     if (b.hasTag(state, 'sticky')) {
       const px = hx + d[0], py = hy + d[1], pz = hz + d[2];
       const pulled = this.world.getState(px, py, pz);
       if (this.world.inYRange(py) && pulled !== b.airState && !this.crushable(pulled) && this.movable(pulled) && b.defOf(pulled).modelType !== 'wire') {
         this.hooks.setBlock(px, py, pz, b.airState);
         this.hooks.setBlock(hx, hy, hz, pulled);
-        this.hooks.shoveBodies([[hx, hy, hz]], [-d[0], -d[1], -d[2]]);
+        this.hooks.shoveBodies([[hx, hy, hz]], back);
+        pieces.push({ x: hx, y: hy, z: hz, state: pulled, d: back, hide: true });
       }
     }
+    if (pieces.length > 0) this.hooks.animate?.(pieces);
     this.hooks.sound('piston', x + 0.5, y + 0.5, z + 0.5);
   }
 

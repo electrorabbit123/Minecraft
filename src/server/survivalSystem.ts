@@ -46,6 +46,8 @@ export interface SurvivalPlayer extends ItemPlayer {
   dead: boolean;
   /** Meal in progress: the hotbar slot, the item, and the tick it will be finished. */
   eating: { slot: number; item: string; done: number; total: number } | null;
+  /** Use is still held: after a meal, the next bite of the same stack starts straight away. */
+  keepEating?: boolean;
   /** Last vitals sent, to send only changes. */
   vitalsStamp: string;
   readonly effects: EffectSet;
@@ -63,6 +65,8 @@ export interface SurvivalHooks {
   onDeath(p: SurvivalPlayer, cause: string, by?: string): void;
   /** Landed after a fall onto the block at x,y,z. */
   onLand?(p: SurvivalPlayer, x: number, y: number, z: number): void;
+  /** A sound at the player (munching, the burp after a meal). */
+  sound?(name: string, x: number, y: number, z: number): void;
 }
 
 export class SurvivalSystem {
@@ -241,11 +245,13 @@ export class SurvivalSystem {
     if (p.mode !== 'survive' || !canEat(p.vitals, food)) return false;
     const total = food.eatTicks ?? 32;
     p.eating = { slot: p.items.selected, item: held.item, done: this.tickCount + total, total };
+    p.keepEating = true;
     return true;
   }
 
   stopEating(p: SurvivalPlayer): void {
     p.eating = null;
+    p.keepEating = false;
   }
 
   private finishEating(p: SurvivalPlayer): void {
@@ -258,9 +264,12 @@ export class SurvivalSystem {
     if (!food) return;
     eat(p.vitals, food);
     for (const e of food.effects ?? []) if (isEffectId(e.id)) p.effects.apply(e.id, e.level, e.seconds * 20);
+    this.hooks.sound?.('burp', p.x, p.y + 1.5, p.z);
     p.stats.add('food_eaten');
     p.stats.addFor('eaten', held.item);
     this.items.setHeld(p, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    // Still holding use with more in hand: keep eating, as long as there is room for it.
+    if (p.keepEating && !this.startEating(p)) p.keepEating = false;
   }
 
   /* --------------------------------------------- tick --------------------------------------------- */
@@ -273,6 +282,11 @@ export class SurvivalSystem {
         for (const fired of p.effects.tick()) this.periodicEffect(p, fired.id, fired.level);
         if (p.eating && (p.items.selected !== p.eating.slot || p.items.held()?.item !== p.eating.item)) p.eating = null;
         if (p.eating && this.tickCount >= p.eating.done) this.finishEating(p);
+        // Munching: after the first few ticks, a bite every 4 ticks.
+        else if (p.eating) {
+          const elapsed = p.eating.total - (p.eating.done - this.tickCount);
+          if (elapsed > 7 && elapsed % 4 === 0) this.hooks.sound?.('eat', p.x, p.y + 1.5, p.z);
+        }
         if (p.mode === 'survive') {
           const eye = this.eyeY(p);
           const blocks = this.content.blocks;

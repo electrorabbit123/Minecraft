@@ -52,7 +52,7 @@ import { GrowthSystem } from './growth.ts';
 import { FireSystem } from './fire.ts';
 import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
-import { sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
+import { DYE_COLOURS, sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { Machines } from './machines.ts';
 import { Hoppers } from './hoppers.ts';
 import { addExhaustion } from '../survival/vitals.ts';
@@ -360,6 +360,12 @@ export class GameServer {
       primeKeg: (x, y, z) => void this.creatures.primeKeg(x, y, z, 80),
       fertilize: (x, y, z) => this.growth.fertilize(x, y, z),
       ignite: (x, y, z) => this.fire.ignite(x, y, z),
+      animate: (pieces) => {
+        if (pieces.length === 0) return;
+        const flat = pieces.flatMap((q) => [q.x, q.y, q.z, q.state, q.d[0], q.d[1], q.d[2], q.hide ? 1 : 0]);
+        const key = chunkKey(blockToChunk(pieces[0]!.x), blockToChunk(pieces[0]!.z));
+        for (const p of this.players) if (p.sent.has(key)) p.endpoint.send({ t: 'piston', pieces: flat });
+      },
       placeCart: (creature, x, y, z) => {
         const t = this.content.blocks.defOf(this.world.getState(x, y, z)).modelType;
         if (t !== 'rail' && t !== 'rail_powered') return false;
@@ -397,6 +403,7 @@ export class GameServer {
     this.itemSystem.onContainerEdited = (be) => this.signals.containerChanged(be.x, be.y, be.z);
     this.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, meta.difficulty, {
       onLand: (_p, x, y, z) => this.growth.trample(x, y, z),
+      sound: (name, x, y, z) => this.playSound(name, x, y, z),
       onDeath: (p, cause, by) => {
         const params: Record<string, string> = { name: p.name, ...(by ? { creature: `@creature.${by.replace(':', '.')}` } : {}) };
         for (const other of this.players) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params });
@@ -1056,7 +1063,19 @@ export class GameServer {
     if (this.content.blocks.defOf(state).interaction === 'signal' && this.signals.use(x, y, z)) return;
     if (this.content.blocks.defOf(state).interaction === 'sign') {
       const be = this.blockEntities.ensureFor(x, y, z);
-      if (be?.type === 'sign') player.endpoint.send({ t: 'editSign', x, y, z, lines: be.lines });
+      if (be?.type !== 'sign') return;
+      // A dye recolours the writing; anything else opens the editor.
+      const held = player.items.held();
+      const dye = held && this.content.items.get(held.item)?.tags.has('dye') ? /^lw:(\w+)_dye$/.exec(held.item)?.[1] : undefined;
+      if (held && dye && dye in DYE_COLOURS) {
+        if (be.color === dye) return;
+        be.color = dye;
+        be.container.markChanged();
+        this.sendDecor(x, y, z, be);
+        if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+        return;
+      }
+      player.endpoint.send({ t: 'editSign', x, y, z, lines: be.lines });
       return;
     }
     // Tools used on blocks: a hoe tills soil, compost feeds plants.
@@ -1652,12 +1671,12 @@ export class GameServer {
     return Math.floor(1 + (fill / be.container.size) * 14);
   }
 
-  private decorMessage(be: { x: number; y: number; z: number; type: string; lines?: string[]; design?: BannerDesign }): ServerMessage {
-    return be.type === 'sign' ? { t: 'decor', x: be.x, y: be.y, z: be.z, lines: be.lines } : { t: 'decor', x: be.x, y: be.y, z: be.z, banner: be.design };
+  private decorMessage(be: { x: number; y: number; z: number; type: string; lines?: string[]; color?: string; design?: BannerDesign }): ServerMessage {
+    return be.type === 'sign' ? { t: 'decor', x: be.x, y: be.y, z: be.z, lines: be.lines, color: be.color ?? 'black' } : { t: 'decor', x: be.x, y: be.y, z: be.z, banner: be.design };
   }
 
   /** Tells players who have this chunk about a sign or banner (or that it is gone, with null). */
-  private sendDecor(x: number, y: number, z: number, be: { x: number; y: number; z: number; type: string; lines?: string[]; design?: BannerDesign } | null): void {
+  private sendDecor(x: number, y: number, z: number, be: { x: number; y: number; z: number; type: string; lines?: string[]; color?: string; design?: BannerDesign } | null): void {
     const key = chunkKey(blockToChunk(x), blockToChunk(z));
     const msg: ServerMessage = be ? this.decorMessage(be) : { t: 'decor', x, y, z };
     for (const p of this.players) if (p.sent.has(key)) p.endpoint.send(msg);

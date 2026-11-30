@@ -8,7 +8,7 @@
  * Serialization: each type writes `{ type, version, data }` and validates on the way back in.
  * Unknown types or records that no longer match their block are skipped with a warning.
  */
-import { sanitizeBanner, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
+import { DYE_COLOURS, sanitizeBanner, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { blockToChunk } from '../core/coords.ts';
 import { getLogger } from '../core/log.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
@@ -62,6 +62,8 @@ export interface DecorEntity {
   z: number;
   container: Container;
   lines: string[];
+  /** Sign text colour (a dye name; 'black' is the plain dark ink). */
+  color: string;
   design: BannerDesign;
 }
 
@@ -106,7 +108,7 @@ export class BlockEntities {
     let be: BlockEntity;
     if (type === 'chest') be = { type: 'chest', x, y, z, container: new Container(CHEST_SIZE) };
     else if (type === 'furnace') be = { type: 'furnace', x, y, z, container: createMachineContainer(), state: newMachineState(), lit: false };
-    else if (type === 'sign' || type === 'banner') be = { type, x, y, z, container: new Container(0), lines: sanitizeSignLines([]), design: { base: 'white', layers: [] } };
+    else if (type === 'sign' || type === 'banner') be = { type, x, y, z, container: new Container(0), lines: sanitizeSignLines([]), color: 'black', design: { base: 'white', layers: [] } };
     else if (type === 'dispenser' || type === 'dropper' || type === 'hopper' || type === 'filter' || type === 'chute') be = { type, x, y, z, container: new Container(STORE_SIZES[type]), cooldown: 0 };
     else {
       log.warn('Unknown block entity type', { type, x, y, z });
@@ -179,7 +181,7 @@ export class BlockEntities {
   private serialize(be: BlockEntity): BlockEntityRecord {
     const slots = be.container.slots.map((s) => s ?? null);
     if (be.type === 'chest') return { type: 'chest', version: BLOCK_ENTITY_VERSION, data: { slots } };
-    if (be.type === 'sign' || be.type === 'banner') return be.type === 'sign' ? { type: 'sign', version: BLOCK_ENTITY_VERSION, data: { lines: [...be.lines] } } : { type: 'banner', version: BLOCK_ENTITY_VERSION, data: { design: be.design } };
+    if (be.type === 'sign' || be.type === 'banner') return be.type === 'sign' ? { type: 'sign', version: BLOCK_ENTITY_VERSION, data: { lines: [...be.lines], color: be.color } } : { type: 'banner', version: BLOCK_ENTITY_VERSION, data: { design: be.design } };
     if (be.type === 'furnace') return { type: 'furnace', version: BLOCK_ENTITY_VERSION, data: { slots, state: { ...be.state } } };
     return { type: be.type, version: BLOCK_ENTITY_VERSION, data: { slots, cooldown: 'cooldown' in be ? be.cooldown : 0 } };
   }
@@ -224,7 +226,10 @@ export class BlockEntities {
       if (!be) continue;
       const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
       for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
-      if (be.type === 'sign') be.lines = sanitizeSignLines(rec.data.lines);
+      if (be.type === 'sign') {
+        be.lines = sanitizeSignLines(rec.data.lines);
+        be.color = typeof rec.data.color === 'string' && rec.data.color in DYE_COLOURS ? rec.data.color : 'black';
+      }
       if (be.type === 'banner') be.design = sanitizeBanner(rec.data.design);
       if ('cooldown' in be) be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
       if (be.type === 'furnace') {

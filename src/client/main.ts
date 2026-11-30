@@ -459,7 +459,10 @@ class App {
     this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, game.mode === 'survive');
     // The eating bar doubles as the bow's draw meter.
     const drawing = game.drawingSince !== null ? Math.min(1, (performance.now() - game.drawingSince) / 1000) : null;
-    this.hud.updateVitals(drawing !== null && game.vitals ? { ...game.vitals, eating: Math.round((1 - drawing) * 100), eatTotal: 100 } : game.vitals, game.mode === 'survive' && !game.dead);
+    // The small meter is now only the bow's draw; eating shows the food itself.
+    this.hud.updateVitals(game.vitals ? { ...game.vitals, eating: drawing !== null ? Math.round((1 - drawing) * 100) : 0, eatTotal: 100 } : null, game.mode === 'survive' && !game.dead);
+    const meal = game.eatingItem();
+    this.hud.updateEating(meal ? this.hud.icons.url(meal) : null, game.lastBiteAt);
     this.hud.updateEffects(game.effects, 1000 / 20);
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);

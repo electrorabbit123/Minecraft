@@ -432,6 +432,48 @@ try {
   check(hitLanded, 'clicking hits the creature (it flashes red)');
   await page.screenshot({ path: `${shots}/15-creature-hit.png` });
 
+  /* ---- double-tapping forward sprints ---- */
+  step = 'sprint';
+  // Input can be briefly off right after the previous step; give the double tap a few tries.
+  let sprinted = false;
+  for (let tryN = 0; tryN < 3 && !sprinted; tryN++) {
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(400);
+    // Back to back: under the software renderer key events can arrive a few hundred ms late.
+    await page.keyboard.press('KeyW');
+    await page.keyboard.down('KeyW');
+    sprinted = await page.waitForFunction(`${g}.body.state === 1`, undefined, { timeout: 2000 }).then(() => true, () => false);
+  }
+  if (!sprinted) console.log('sprint diagnostics:', await page.evaluate(`JSON.stringify({ state: ${g}.body.state, onGround: ${g}.body.onGround, flying: ${g}.body.flying, x: ${g}.body.x, y: ${g}.body.y, z: ${g}.body.z, food: ${g}.vitals && ${g}.vitals.food, tap: ${g}.tapSprint, w: window.__lw.app.input.isDown('move_forward'), enabled: window.__lw.app.input.enabled, lock: !!document.pointerLockElement, screen: window.__lw.app.screens.active, mode: ${g}.mode, eating: ${g}.eatingRequested })`));
+  check(sprinted, 'double-tapping W starts a sprint');
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(150);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(250);
+  check((await page.evaluate(`${g}.body.state`)) !== 1, 'a single press of W only walks');
+  await page.keyboard.up('KeyW');
+
+  /* ---- eating: the food is raised and bitten, with munching, until it is gone ---- */
+  step = 'eating';
+  await page.evaluate(`${g}.sendCommand('/give gilded_apple 2')`);
+  await page.waitForFunction(`${g}.inventory.some((s, i) => i < 9 && s && s.item === 'lw:gilded_apple')`, undefined, { timeout: 10_000 });
+  const appleSlot = await page.evaluate(`${g}.inventory.findIndex((s) => s && s.item === 'lw:gilded_apple')`);
+  await page.keyboard.press(`Digit${appleSlot + 1}`);
+  await look(0, 1.2);
+  await page.waitForTimeout(200);
+  // Watch every frame: the server can run a backlog of ticks quickly under the software renderer.
+  await page.evaluate(`(() => { window.__eatSeen = false; const tick = () => { const el = document.querySelector('.using-item'); if (el && !el.hidden) window.__eatSeen = true; if (!window.__eatDone) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
+  await page.mouse.down({ button: 'right' });
+  await page.waitForFunction('window.__eatSeen === true', undefined, { timeout: 4000 }).then(() => page.screenshot({ path: `${shots}/19-eating.png` }), () => undefined);
+  // Held down, both apples are eaten one after the other.
+  await page.waitForFunction(`${g}.inventory.every((s) => !s || s.item !== 'lw:gilded_apple')`, undefined, { timeout: 10_000 });
+  await page.mouse.up({ button: 'right' });
+  await page.evaluate('window.__eatDone = true');
+  check(await page.evaluate(`${g}.lastBiteAt > 0`), 'holding right click with food takes bites (munching)');
+  check(await page.evaluate('window.__eatSeen === true'), 'the food is shown raised and being eaten');
+  check(true, 'holding on eats both apples one after the other');
+
+
   /* ---- block shapes: stairs, fences, walls, panes, doors, trapdoors, ladders, rails and a cart ---- */
   step = 'shapes';
   {
@@ -521,6 +563,12 @@ try {
     await put(0, 0, -5, 'observer[facing=south]');
     await put(2, 0, -5, 'dispenser[facing=south]');
     await put(4, 0, -5, 'dropper[facing=south]');
+    // A piston with a block in front, switched by a lever on top: the block slides, then lands.
+    await put(-6, 0, -7, 'piston[facing=east]');
+    await put(-5, 0, -7, 'cobble');
+    // The lever sits on its own block beside the piston (an extended piston is not a full block).
+    await put(-7, 0, -7, 'stone');
+    await put(-7, 1, -7, 'lever[attach=down]');
     // Throw the lever from beside it, then watch from a pillar.
     await run(`/tp ${o.x - 4.5} ${o.y} ${o.z + 1.5}`);
     await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z + 1.5}) < 0.3 && Math.abs(${g}.body.y - ${o.y}) < 0.3`, undefined, { timeout: 15_000 });
@@ -532,6 +580,15 @@ try {
     check(true, 'throwing the lever lights the lamp through the wire and relay');
     check((await state(-2, 0, 4)).includes('lit=true'), 'a branch of wire lights another lamp');
     check((await state(3, 0, -2)).includes('open=true'), 'powered wire opens the door');
+    await run(`/tp ${o.x - 5.5} ${o.y} ${o.z - 4.5}`);
+    await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z - 4.5}) < 0.3`, undefined, { timeout: 15_000 });
+    await page.evaluate(`(() => { window.__slid = false; const g = ${g}; const orig = g.buildSlides.bind(g); g.buildSlides = (em, now) => { if (g.slides.length > 0) window.__slid = true; return orig(em, now); }; })()`);
+    await page.evaluate(`${g}.endpoint.send({ t: 'use', x: ${o.x - 7}, y: ${o.y + 1}, z: ${o.z - 7} })`);
+    await page.waitForFunction(`${g}.content.blocks.stateToString(${g}.world.getState(${o.x - 4}, ${o.y}, ${o.z - 7})) === 'lw:cobble'`, undefined, { timeout: 10_000 });
+    check(await page.evaluate('window.__slid === true'), 'the pushed block slid across before landing');
+    await page.waitForTimeout(300);
+    const headCell = await state(-5, 0, -7);
+    check(headCell.startsWith('lw:piston_head'), `the head is out (${headCell}; piston ${await state(-6, 0, -7)})`);
     await put(0, 0, 10, 'stone', 0, 3, 10);
     await run(`/tp ${o.x + 0.5} ${o.y + 4} ${o.z + 10.5}`);
     await page.waitForFunction(`Math.abs(${g}.body.z - ${o.z + 10.5}) < 0.3`, undefined, { timeout: 15_000 });

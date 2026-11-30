@@ -11,6 +11,20 @@
  */
 import { Sounds } from './sounds.ts';
 import { DecalAtlas, type DecorInfo } from './render/decals.ts';
+
+/** How long a block takes to slide out of a piston. */
+const SLIDE_MS = 120;
+const WHITE_RGB = [255, 255, 255];
+interface PistonPiece {
+  x: number;
+  y: number;
+  z: number;
+  state: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  hide: boolean;
+}
 import { dirFromYaw, lookVector, DIR_NAMES, type Direction } from '../core/coords.ts';
 import { describeError } from '../core/errors.ts';
 import { getLogger, logHub } from '../core/log.ts';
@@ -31,6 +45,7 @@ import { World } from '../world/world.ts';
 import type { Input } from './input.ts';
 import { MeshScheduler } from './mesh/meshScheduler.ts';
 import { addBox, addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
+import { ModelKind } from '../blocks/registry.ts';
 import { cameraBasis } from './render/mat4.ts';
 import { ChestTracker } from './render/chests.ts';
 import { addBobber, addCreature, addLine, addProjectile, rayHitsBox } from './render/creatureModel.ts';
@@ -326,6 +341,46 @@ export class ClientGame {
     return created.meta.id;
   }
 
+  /** Piston moves being animated, and real blocks held back until their slide ends. */
+  private readonly slides: { pieces: PistonPiece[]; start: number }[] = [];
+  private readonly heldCells = new Map<string, number>();
+
+  /** Draws blocks sliding out of (or back into) pistons; lands them when they arrive. */
+  private buildSlides(em: DynamicMeshBuilder, now: number): void {
+    const blocks = this.content.blocks;
+    for (let i = this.slides.length - 1; i >= 0; i--) {
+      const slide = this.slides[i]!;
+      const t = (now - slide.start) / SLIDE_MS;
+      if (t >= 1) {
+        this.slides.splice(i, 1);
+        for (const p of slide.pieces) {
+          if (!p.hide) continue;
+          const k = `${p.x},${p.y},${p.z}`;
+          const s = this.heldCells.get(k);
+          // A later slide may own this cell now; only the last one lands it.
+          if (s === undefined || this.slides.some((o) => o.pieces.some((q) => q.hide && q.x === p.x && q.y === p.y && q.z === p.z))) continue;
+          this.heldCells.delete(k);
+          this.world.setState(p.x, p.y, p.z, s);
+        }
+        continue;
+      }
+      const back = 1 - Math.max(0, t);
+      for (const p of slide.pieces) {
+        const ox = p.x - p.dx * back, oy = p.y - p.dy * back, oz = p.z - p.dz * back;
+        const light = this.world.getLight(p.x, p.y, p.z);
+        const sky = light >> 4, blk = Math.max(light & 15, blocks.emission[p.state]!);
+        const quads = blocks.modelKind[p.state] === ModelKind.Quads ? blocks.quadModel(p.state) : undefined;
+        const cube = blocks.cubeModel(p.state);
+        if (quads) {
+          for (const q of quads) {
+            const pts = q.positions.map((v, j) => v + (j % 3 === 0 ? ox : j % 3 === 1 ? oy : oz));
+            em.quad(pts, q.uvs, q.layer, sky, blk, q.face, WHITE_RGB);
+          }
+        } else if (cube) addBox(em, ox + 0.5, oy, oz + 0.5, 0.5, 1, 0, cube.layers, cube.tints, sky, blk);
+      }
+    }
+  }
+
   /** Shows signal levels over nearby wire and signal parts (F6). */
   circuitOverlay = false;
   private overlayCanvas: HTMLCanvasElement | null = null;
@@ -532,9 +587,32 @@ export class ClientGame {
         this.chests.removeChunk(msg.cx, msg.cz);
         this.scheduler.removeChunk(msg.cx, msg.cz);
         break;
+      case 'piston': {
+        const now = performance.now();
+        const pieces: PistonPiece[] = [];
+        const p = msg.pieces;
+        for (let i = 0; i + 7 < p.length; i += 8) {
+          const piece: PistonPiece = { x: p[i]!, y: p[i + 1]!, z: p[i + 2]!, state: p[i + 3]!, dx: p[i + 4]!, dy: p[i + 5]!, dz: p[i + 6]!, hide: p[i + 7] === 1 };
+          pieces.push(piece);
+          if (piece.hide && !this.settings.reducedMotion) {
+            // The sliding copy stands in for the block until it arrives.
+            const k = `${piece.x},${piece.y},${piece.z}`;
+            this.heldCells.set(k, piece.state);
+            this.world.setState(piece.x, piece.y, piece.z, this.content.blocks.airState);
+          }
+        }
+        if (!this.settings.reducedMotion) this.slides.push({ pieces, start: now });
+        break;
+      }
       case 'blocks': {
         const u = msg.updates;
         for (let i = 0; i + 3 < u.length; i += 4) {
+          const held = `${u[i]},${u[i + 1]},${u[i + 2]}`;
+          if (this.heldCells.has(held)) {
+            // Lands when the slide finishes.
+            this.heldCells.set(held, u[i + 3]!);
+            continue;
+          }
           if (this.world.getState(u[i]!, u[i + 1]!, u[i + 2]!) !== u[i + 3]) this.world.setState(u[i]!, u[i + 1]!, u[i + 2]!, u[i + 3]!);
         }
         break;
@@ -660,7 +738,7 @@ export class ClientGame {
         break;
       case 'decor': {
         const k = `${msg.x},${msg.y},${msg.z}`;
-        if (msg.lines || msg.banner) this.decor.set(k, { x: msg.x, y: msg.y, z: msg.z, lines: msg.lines, banner: msg.banner });
+        if (msg.lines || msg.banner) this.decor.set(k, { x: msg.x, y: msg.y, z: msg.z, lines: msg.lines, color: msg.color, banner: msg.banner });
         else {
           this.decor.delete(k);
           this.decals.prune(this.decor);
@@ -669,6 +747,7 @@ export class ClientGame {
         break;
       }
       case 'sound':
+        if (msg.name === 'eat' && Math.hypot(msg.x - this.body.x, msg.z - this.body.z) < 0.5) this.lastBiteAt = performance.now();
         this.sounds.play(msg.name, msg.x, msg.y, msg.z, this.body.x, this.body.y + 1.6, this.body.z, this.body.yaw);
         break;
       case 'explosion': {
@@ -723,6 +802,14 @@ export class ClientGame {
     // Double-tap jump toggles flight in build mode.
     if (input.consumeDoubleTap('jump') && this.mode === 'build') body.flying = !body.flying;
     const forward = (input.isDown('move_forward') ? 1 : 0) - (input.isDown('move_back') ? 1 : 0);
+    // Double-tapping forward starts a sprint that lasts until forward is let go (or the player
+    // crouches); the sprint key still works too.
+    if (input.consumeDoubleTap('move_forward')) this.tapSprint = true;
+    if (!input.isDown('move_forward') || input.isDown('crouch')) this.tapSprint = false;
+    // Eating or drawing a bow slows the player right down and stops any sprint.
+    const using = this.eatingRequested;
+    if (using) this.tapSprint = false;
+    const sprinting = this.canSprint() && !using && (input.isDown('sprint') || this.tapSprint);
     const strafe = (input.isDown('move_right') ? 1 : 0) - (input.isDown('move_left') ? 1 : 0);
     // Never simulate into terrain that has not arrived yet.
     // In bed (or dead) the body stays where it is; riding, it sits on the mount and steers it.
@@ -741,11 +828,11 @@ export class ClientGame {
     } else if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
       // A buffered press counts as a jump even if the key was released before this tick ran.
       const jump = input.consumePress('jump', performance.now()) || input.isDown('jump');
-      stepPlayer(body, { forward, strafe, jump, sprint: this.canSprint() && input.isDown('sprint'), crouch: input.isDown('crouch') }, this.world, this.content.blocks, cfg, this.mode);
+      stepPlayer(body, { forward, strafe, jump, sprint: sprinting, crouch: input.isDown('crouch'), using }, this.world, this.content.blocks, cfg, this.mode);
     }
     this.curEye = eyeHeight(body, cfg);
 
-    const flags = (this.canSprint() && input.isDown('sprint') ? MoveFlag.Sprint : 0) | (body.crouching ? MoveFlag.Crouch : 0) | (body.flying ? MoveFlag.Flying : 0);
+    const flags = (sprinting ? MoveFlag.Sprint : 0) | (body.crouching ? MoveFlag.Crouch : 0) | (body.flying ? MoveFlag.Flying : 0);
     const stamp = `${body.x.toFixed(4)},${body.y.toFixed(4)},${body.z.toFixed(4)},${body.yaw.toFixed(3)},${body.pitch.toFixed(3)},${flags}`;
     if (stamp !== this.lastSent || ++this.ticksSinceSend >= 20) {
       this.lastSent = stamp;
@@ -992,6 +1079,19 @@ export class ClientGame {
   leaveBed(): void {
     if (this.sleeping) this.endpoint?.send({ t: 'leaveBed' });
   }
+
+  /** When the server last said this player took a bite (for the eating animation). */
+  lastBiteAt = 0;
+
+  /** The food this player is eating right now, or null. */
+  eatingItem(): string | null {
+    if (!this.eatingRequested || !this.vitals || this.vitals.eating <= 0 || this.mode !== 'survive') return null;
+    const held = this.heldStack();
+    return held && this.content.items.get(held.item)?.food ? held.item : null;
+  }
+
+  /** Sprinting started by double-tapping forward. */
+  private tapSprint = false;
 
   /** Survival players need some food in their stomach to sprint. */
   canSprint(): boolean {
@@ -1351,6 +1451,7 @@ export class ClientGame {
     const dt = this.lastDynamicAt ? Math.min(0.1, (now - this.lastDynamicAt) / 1000) : 0;
     this.lastDynamicAt = now;
     this.buildCreatures(em, camX, camY, camZ, now, dt);
+    this.buildSlides(em, now);
     this.chests.update(dt, this.settings.reducedMotion);
     this.buildWeather(em, camX, camY, camZ, now);
     this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));

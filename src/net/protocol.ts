@@ -403,7 +403,17 @@ export interface DecorMsg {
   y: number;
   z: number;
   lines?: string[];
+  /** Sign text colour (a dye name). */
+  color?: string;
   banner?: BannerDesign;
+}
+/**
+ * Blocks a piston moved this tick, for the client to slide into place. `pieces` is flat:
+ * x, y, z (end cell), state, dx, dy, dz (movement), hide (1 = stands in for the real block).
+ */
+export interface PistonMsg {
+  t: 'piston';
+  pieces: number[];
 }
 /** Opens the sign editor for a sign the player just placed or right-clicked. */
 export interface EditSignMsg {
@@ -524,6 +534,7 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | PistonMsg
   | DecorMsg
   | EditSignMsg
   | SoundMsg

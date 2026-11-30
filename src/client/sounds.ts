@@ -69,6 +69,36 @@ const RECIPES: Record<string, Recipe> = {
     noise(ctx, out, t, 0.025, 2500 + rnd() * 400, 4, 0.5);
     tone(ctx, out, t, 0.03, 900, 500, 0.12, 'square');
   },
+  /** A bite of food: a short wet crunch, pitched a little differently each time. */
+  eat: (ctx, out, t, rnd) => {
+    noise(ctx, out, t, 0.07, 700 + rnd() * 500, 1.2, 0.55);
+    noise(ctx, out, t + 0.05, 0.05, 1200 + rnd() * 600, 2, 0.3);
+  },
+  /** The contented burp after a meal: a low wobbling tone. */
+  burp: (ctx, out, t, rnd) => {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    const f = 95 + rnd() * 25;
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.linearRampToValueAtTime(f * 0.8, t + 0.25);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 28;
+    const depth = ctx.createGain();
+    depth.gain.value = 18;
+    lfo.connect(depth).connect(o.frequency);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 600;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(filter).connect(g).connect(out);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 0.32);
+    lfo.stop(t + 0.32);
+  },
   /** A piston: a hiss of air with a thump. */
   piston: (ctx, out, t, rnd) => {
     noise(ctx, out, t, 0.2, 600 + rnd() * 200, 0.8, 0.5);

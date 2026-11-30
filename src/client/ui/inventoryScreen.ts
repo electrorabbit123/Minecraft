@@ -190,6 +190,14 @@ export class InventoryView {
     }
     const def = this.items.get(stack.item);
     const lines = [el('strong', { text: stack.data?.name ?? t(itemNameKey(this.items, stack.item)) })];
+    // Banners list their layers; signed books their title and author.
+    const banner = stack.data?.banner;
+    if (banner) {
+      lines.push(el('span', { class: 'tooltip-extra', text: t('banner.base', { color: t(`color.${banner.base}`) }) }));
+      for (const l of banner.layers) lines.push(el('span', { class: 'tooltip-extra', text: t('banner.layer', { color: t(`color.${l.color}`), pattern: t(`pattern.${l.pattern}`) }) }));
+    }
+    const book = stack.data?.book;
+    if (book?.title) lines.push(el('span', { class: 'tooltip-extra', text: `${book.title} — ${t('book.by', { author: book.author ?? '?' })}` }));
     if (def?.tool) {
       lines.push(el('span', { text: t('tooltip.mining_tier', { tier: t(`tier.${def.tool.tier}`) }) }));
       lines.push(el('span', { text: t('tooltip.damage', { damage: def.tool.damage }) }));

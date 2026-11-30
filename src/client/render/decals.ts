@@ -4,7 +4,7 @@
  * the nearest decals when there are more than fit, and repainted only when their content changes.
  */
 import { decalFrame } from '../../blocks/shapes.ts';
-import { bannerColourAt, type BannerDesign } from '../../items/decor.ts';
+import { DYE_COLOURS, bannerColourAt, type BannerDesign } from '../../items/decor.ts';
 
 export const DECAL_TEXTURE = 2048;
 export const SLOT_W = 256;
@@ -21,6 +21,7 @@ export interface DecorInfo {
   y: number;
   z: number;
   lines?: string[];
+  color?: string;
   banner?: BannerDesign;
 }
 
@@ -62,7 +63,9 @@ export class DecalAtlas {
     if (!ctx) return null;
     ctx.clearRect(0, 0, SLOT_W, SLOT_H);
     if (d.lines) {
-      ctx.fillStyle = '#1e140a';
+      // Plain ink is a deep brown-black; dyed text takes the dye's colour.
+      const c = d.color && d.color !== 'black' ? DYE_COLOURS[d.color] : undefined;
+      ctx.fillStyle = c ? `rgb(${c[0]},${c[1]},${c[2]})` : '#1e140a';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = 'bold 24px ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace';

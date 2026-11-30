@@ -31,6 +31,7 @@ const lab = async (seed: string) => {
 
 test('pistons push a line of blocks, crush plants, refuse heavy or storage loads, and sticky ones pull back', async () => {
   const { h, c: c2, x, y, z, set, at } = await lab('pistons');
+  const slides = (): number[][] => c2.received.filter((m) => m.t === 'piston').map((m) => (m.t === 'piston' ? m.pieces : []));
   // Piston facing east with three blocks in front and a flower at the end of the line.
   set(0, 0, 0, 'lw:piston', { facing: 'east' });
   for (let dx = 1; dx <= 3; dx++) set(dx, 0, 0, 'lw:cobble');
@@ -42,6 +43,10 @@ test('pistons push a line of blocks, crush plants, refuse heavy or storage loads
   await h.run(3);
   assert.match(at(0, 0, 0), /extended=true/);
   assert.match(at(1, 0, 0), /^lw:piston_head\[facing=east,sticky=false\]/);
+  // Clients are sent the pieces to slide: three blocks and the head, moving east.
+  const first = slides()[0]!;
+  assert.equal(first.length, 4 * 8, 'three blocks and the head slide');
+  assert.deepEqual(first.slice(4, 7), [1, 0, 0]);
   assert.equal(at(2, 0, 0), 'lw:cobble');
   assert.equal(at(4, 0, 0), 'lw:cobble', 'the line moved one block');
   assert.ok([...h.server.itemEntities.all.values()].some((e) => e.stack.item === 'lw:sunbloom'), 'the flower was crushed and dropped');

@@ -222,7 +222,7 @@ Known limitations
   volume setting. So far doors, trapdoors and the switches and pistons of M6 use it; the full
   audio pass is M11.
 
-## M6 Automation: done except where noted
+## M6 Automation: done
 - Signals: power levels 0..15 carried by copper wire (six per copper ingot), losing a level per
   cell; a wire network takes its levels only from the strongest inputs touching it, so it cannot
   feed itself. Wire joins wire, climbs the faces of blocks onto wire above and drops over edges.
@@ -266,8 +266,19 @@ Known limitations
   reused for the nearest 128.
 - Circuit overlay (F6, rebindable): labels nearby wire, switches, relays, comparators, lamps,
   pistons and locked hoppers with their power level or state.
-- Not in M6: multi-block piston movement animation (blocks move in one step), banner patterns
-  shown on the item icon (the icon is generic), and colouring sign text.
+- Pistons slide what they move: clients draw the moving blocks gliding into place over 120 ms
+  (the real blocks land when the slide ends; off with reduced motion).
+- Designed banners show their colours and pattern on the inventory icon, and list their layers
+  in the tooltip; signed books show title and author.
+- Sign text colour: right-click a sign with a dye to colour its writing (saved with the sign).
+
+- Eating, as in the classic game: hold use with food to eat it (1.6 s); you creep along at a fifth
+  of walking speed and cannot sprint (drawing a bow too); the food is raised in view and bobs with
+  each bite, crumbs fly in its colours, and players nearby hear munching and a burp at the end.
+  Keep holding to eat the next one straight away. You cannot eat on a full stomach (except
+  gilded apples).
+- Controls: double-tapping forward (W by default; within 350 ms) sprints until forward is released or you
+  crouch; the sprint key (Left Ctrl) still works.
 
 ## M7-M12: not started
 See docs/PLAN.md.
