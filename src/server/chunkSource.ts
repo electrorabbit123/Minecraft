@@ -33,7 +33,7 @@ export class InlineChunkSource implements ChunkSource {
   generate(cx: number, cz: number): Promise<Uint8Array> {
     try {
       const chunk = this.generator.generateChunk(cx, cz);
-      return Promise.resolve(encodeChunk(chunk, this.content.blocks, this.content.biomes, 'net', false));
+      return Promise.resolve(encodeChunk(chunk, this.content.blocks, this.content.biomes, chunk.blockEntities.size > 0 || chunk.savedEntities.length > 0 ? 'save' : 'net', false));
     } catch (e) {
       return Promise.reject(e);
     }

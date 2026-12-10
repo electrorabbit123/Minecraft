@@ -54,6 +54,7 @@ import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
 import { DYE_COLOURS, sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { Machines } from './machines.ts';
+import { rotatedSize, type StructureLayer } from '../gen/structures.ts';
 import { Hoppers } from './hoppers.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
@@ -348,6 +349,7 @@ export class GameServer {
       p.stats.addFor('killed', c.def.id);
     };
     this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
+    this.blockEntities.rollLoot = (table, seed) => this.content.loot.roll(table, { random: new Random(seed) });
     this.machines = new Machines(this.world, content, this.blockEntities, this.random, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       sound: (name, x, y, z) => this.playSound(name, x, y, z),
@@ -1627,6 +1629,62 @@ export class GameServer {
     }
   }
 
+  /** A generator used only to answer questions about structures (the real one may be in a worker). */
+  private structureProbe: StructureLayer | null | undefined;
+
+  private structureLayer(): StructureLayer | null {
+    if (this.structureProbe === undefined) this.structureProbe = createGenerator(this.content, OVERWORLD, parseSeed(this.meta.seed)).structures;
+    return this.structureProbe;
+  }
+
+  /**
+   * /structure locate <set or template>   nearest one, with its distance and position
+   * /structure place <template> [x y z]   builds it here (or at x y z), facing where you look
+   * /structure preview <template> [x y z] outlines where it would go, without building
+   */
+  private structureCommand(ctx: CommandContext<ServerPlayer>, action: string, name: string, ax?: number, ay?: number, az?: number): void {
+    const layer = this.structureLayer();
+    if (!layer) return ctx.reply({ level: 'error', key: 'command.structure.none' });
+    const p = ctx.caller;
+    if (action === 'locate') {
+      const found = layer.locate(name, p.x, p.z);
+      if (!found) return ctx.reply({ level: 'warn', key: 'command.structure.not_found', params: { name } });
+      const y = found.pieces[0]?.y ?? found.y;
+      return ctx.reply({ level: 'info', key: 'command.structure.located', params: { name: found.id, x: found.cx, y, z: found.cz, distance: Math.round(Math.hypot(found.cx - p.x, found.cz - p.z)) } });
+    }
+    const template = layer.templates.get(name.includes(':') ? name.split(':')[1]! : name);
+    if (!template || (action !== 'place' && action !== 'preview')) return ctx.reply({ level: 'error', key: 'command.structure.unknown', params: { name: name.slice(0, 40) } });
+    // Facing the caller: rotate so the template's front (its north side) points back at them.
+    const look = dirFromYaw(p.yaw);
+    const rot = ({ 2: 2, 3: 0, 4: 1, 5: 3 } as Record<number, number>)[look] ?? 0;
+    const { w, d } = rotatedSize(template, rot);
+    const x0 = Math.floor(ax ?? p.x + lookVector(p.yaw, 0).x * (Math.max(w, d) / 2 + 2)) - (w >> 1);
+    const z0 = Math.floor(az ?? p.z + lookVector(p.yaw, 0).z * (Math.max(w, d) / 2 + 2)) - (d >> 1);
+    const y0 = Math.floor(ay ?? p.y) - template.sink;
+    if (action === 'preview') {
+      p.endpoint.send({ t: 'outline', box: [x0, y0, z0, x0 + w, y0 + template.h, z0 + d], seconds: 10 });
+      return ctx.reply({ level: 'info', key: 'command.structure.preview', params: { name: template.id, w, h: template.h, d } });
+    }
+    const chunk = this.world.getChunk(blockToChunk(x0), blockToChunk(z0));
+    const category = chunk ? this.content.biomes.get(chunk.biomes[((z0 & 15) << 4) | (x0 & 15)]!).category : 'temperate';
+    const piece = { template, x: x0, y: y0, z: z0, rot, seed: (Math.random() * 0x7fffffff) | 0 };
+    let placed = 0;
+    for (const c of layer.pieceCells(piece, category)) {
+      if (!this.world.inYRange(c.y) || !this.world.isLoaded(c.x, c.z)) continue;
+      this.setBlock(c.x, c.y, c.z, c.state, p);
+      placed++;
+      if (c.loot) {
+        const be = this.blockEntities.ensureFor(c.x, c.y, c.z);
+        if (be?.type === 'chest' && this.blockEntities.rollLoot) {
+          const stacks = this.blockEntities.rollLoot(c.loot, piece.seed ^ (c.x * 31 + c.z));
+          stacks.slice(0, be.container.size).forEach((st, i) => (be.container.slots[i * 3 % be.container.size] = st));
+          be.container.markChanged();
+        }
+      }
+    }
+    ctx.reply({ level: 'info', key: 'command.structure.placed', params: { name: template.id, count: placed } });
+  }
+
   /** Bodies on pressure plates and carts on detector rails press them. */
   private tickPlates(): void {
     const b = this.content.blocks;
@@ -2227,6 +2285,17 @@ export class GameServer {
             const c = this.creatures.spawn(id, x, y, z, { yaw: p.yaw + Math.PI });
             ctx.reply(c ? { level: 'info', key: 'command.summon.done', params: { creature: id } } : { level: 'error', key: 'command.summon.full' });
           },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'structure',
+      permission: PermissionLevel.Operator,
+      help: 'command.structure.help',
+      forms: [
+        {
+          args: [{ name: 'action', type: 'word' }, { name: 'name', type: 'word' }, { name: 'x', type: 'coord', axis: 'x', optional: true }, { name: 'y', type: 'coord', axis: 'y', optional: true }, { name: 'z', type: 'coord', axis: 'z', optional: true }],
+          run: (ctx, a) => this.structureCommand(ctx, String(a.action), String(a.name), a.x as number | undefined, a.y as number | undefined, a.z as number | undefined),
         },
       ],
     });

@@ -746,6 +746,9 @@ export class ClientGame {
         this.decals.invalidate(k);
         break;
       }
+      case 'outline':
+        this.outlines.push({ box: msg.box, until: performance.now() + msg.seconds * 1000 });
+        break;
       case 'sound':
         if (msg.name === 'eat' && Math.hypot(msg.x - this.body.x, msg.z - this.body.z) < 0.5) this.lastBiteAt = performance.now();
         this.sounds.play(msg.name, msg.x, msg.y, msg.z, this.body.x, this.body.y + 1.6, this.body.z, this.body.yaw);
@@ -1080,6 +1083,9 @@ export class ClientGame {
     if (this.sleeping) this.endpoint?.send({ t: 'leaveBed' });
   }
 
+  /** Boxes the server asked to outline (structure previews), with when they disappear. */
+  private outlines: { box: number[]; until: number }[] = [];
+
   /** When the server last said this player took a bite (for the eating animation). */
   lastBiteAt = 0;
 
@@ -1229,6 +1235,11 @@ export class ClientGame {
       selection = [];
       const boxes = this.content.blocks.selectionBoxes(hit.state);
       for (let i = 0; i < boxes.length; i += 6) selection.push(hit.x + boxes[i]!, hit.y + boxes[i + 1]!, hit.z + boxes[i + 2]!, hit.x + boxes[i + 3]!, hit.y + boxes[i + 4]!, hit.z + boxes[i + 5]!);
+    }
+    // Outlines the server asked for (structure previews), until they expire.
+    if (this.outlines.length > 0) {
+      this.outlines = this.outlines.filter((o) => o.until > now);
+      for (const o of this.outlines) (selection ??= []).push(...o.box);
     }
     // Nothing is drawn behind the loading screen: the time goes to building the world instead.
     if (this.stage !== 'ready') return;

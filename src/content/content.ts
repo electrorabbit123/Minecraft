@@ -15,6 +15,7 @@ import itemsJson from '../../data/items.json' with { type: 'json' };
 import recipesJson from '../../data/recipes.json' with { type: 'json' };
 import lootJson from '../../data/loot.json' with { type: 'json' };
 import creaturesJson from '../../data/creatures.json' with { type: 'json' };
+import structuresJson from '../../data/structures.json' with { type: 'json' };
 import texturesJson from '../../assets/textures.json' with { type: 'json' };
 import { ItemRegistry, type RawItemDef } from '../items/items.ts';
 import { RecipeBook, type RawRecipe } from '../crafting/recipes.ts';
@@ -25,6 +26,7 @@ import type { WorldSeed } from '../core/rng.ts';
 import { BlockRegistry, type RawBlockDef } from '../blocks/registry.ts';
 import { BiomeRegistry, type RawBiome } from '../gen/biomes.ts';
 import { OverworldGenerator, type OverworldConfig } from '../gen/overworld.ts';
+import { resolveTemplates, type StructuresConfig } from '../gen/structures.ts';
 import type { PhysicsConfig } from '../physics/config.ts';
 import type { DimensionInfo } from '../world/world.ts';
 
@@ -46,6 +48,8 @@ export interface GameContent {
   readonly recipes: RecipeBook;
   readonly loot: LootTables;
   readonly creatures: CreatureRegistry;
+  /** Structure templates and where they generate (validated at load). */
+  readonly structures: StructuresConfig;
   /** Combined fingerprint of everything that must match between client and server. */
   readonly fingerprint: string;
 }
@@ -60,6 +64,7 @@ export interface ContentPack {
   recipes: RawRecipe[];
   loot: Record<string, LootTable>;
   creatures: RawCreatureDef[];
+  structures: StructuresConfig;
   /** Names of available textures, so item definitions can be checked against them. */
   textureNames: string[];
 }
@@ -74,6 +79,7 @@ export const BASE_PACK: ContentPack = {
   recipes: recipesJson as unknown as RawRecipe[],
   loot: lootJson as unknown as Record<string, LootTable>,
   creatures: creaturesJson as unknown as RawCreatureDef[],
+  structures: structuresJson as unknown as StructuresConfig,
   textureNames: Object.keys(texturesJson),
 };
 
@@ -100,8 +106,12 @@ export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
   const loot = LootTables.fromData(pack.loot, items, blocks);
   const creatures = CreatureRegistry.fromData(pack.creatures, blocks, items, new Set(pack.textureNames));
   for (const c of creatures.defs.values()) if (!loot.has(c.loot)) throw new Error(`Creature "${c.id}" has no loot table "${c.loot}"`);
+  // Structures: every template must resolve, and every chest must name a real loot table.
+  resolveTemplates(pack.structures, blocks);
+  for (const [id, t] of Object.entries(pack.structures.templates)) for (const table of Object.values(t.loot ?? {})) if (!loot.has(table)) throw new Error(`Structure template "${id}" uses missing loot table "${table}"`);
+  for (const set of pack.structures.sets) for (const t of set.templates) if (!pack.structures.templates[t.id]) throw new Error(`Structure set "${set.id}" uses missing template "${t.id}"`);
   const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}/${items.defs.size}/${recipes.all.length}/${creatures.defs.size}`;
-  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, creatures, fingerprint };
+  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, creatures, structures: pack.structures, fingerprint };
 };
 
 export interface ChunkGenerator {
@@ -122,5 +132,5 @@ export const createGenerator = (content: GameContent, dimensionId: string, seed:
       severity: 'fatal',
     });
   }
-  return new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, dim);
+  return new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, dim, content.structures);
 };

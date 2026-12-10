@@ -396,6 +396,12 @@ export interface ExplosionMsg {
   z: number;
   power: number;
 }
+/** Draw this box outline for a while (structure previews): minX, minY, minZ, maxX, maxY, maxZ. */
+export interface OutlineMsg {
+  t: 'outline';
+  box: number[];
+  seconds: number;
+}
 /** A sign's text or a banner's design at a block (or neither: it is gone). */
 export interface DecorMsg {
   t: 'decor';
@@ -534,6 +540,7 @@ export interface DigProgressMsg {
 }
 
 export type ServerMessage =
+  | OutlineMsg
   | PistonMsg
   | DecorMsg
   | EditSignMsg

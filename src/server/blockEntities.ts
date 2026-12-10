@@ -82,6 +82,8 @@ export class BlockEntities {
   onChanged: ((be: BlockEntity) => void) | null = null;
   /** Called when a machine starts or stops burning (to switch its block to the lit / unlit state). */
   onLitChanged: ((be: MachineEntity) => void) | null = null;
+  /** Rolls a loot table (structure chests) deterministically from a seed. */
+  rollLoot: ((table: string, seed: number) => ItemStack[]) | null = null;
   /** Called when a block entity is removed (to close windows showing it). */
   onRemoved: ((be: BlockEntity) => void) | null = null;
 
@@ -226,6 +228,21 @@ export class BlockEntities {
       if (!be) continue;
       const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
       for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
+      // Structure chests arrive with a loot table instead of contents: roll it once, scattered
+      // over the slots, and from then on they are ordinary chests.
+      if (typeof rec.data.loot === 'string' && !be.container.slots.some(Boolean) && this.rollLoot) {
+        const seed = typeof rec.data.lootSeed === 'number' ? rec.data.lootSeed : x * 31 + z;
+        const stacks = this.rollLoot(rec.data.loot, seed);
+        const free: number[] = be.container.slots.map((_, i) => i);
+        let r = seed >>> 0;
+        for (const st of stacks) {
+          if (free.length === 0) break;
+          r = (Math.imul(r, 1103515245) + 12345) >>> 0;
+          const i = free.splice(r % free.length, 1)[0]!;
+          be.container.slots[i] = st;
+        }
+        this.markDirty(be);
+      }
       if (be.type === 'sign') {
         be.lines = sanitizeSignLines(rec.data.lines);
         be.color = typeof rec.data.color === 'string' && rec.data.color in DYE_COLOURS ? rec.data.color : 'black';

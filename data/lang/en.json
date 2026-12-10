@@ -635,5 +635,12 @@
   "touch.use": "Use or place",
   "touch.attack": "Mine or attack",
   "touch.jump": "Jump",
-  "touch.crouch": "Crouch"
+  "touch.crouch": "Crouch",
+  "command.structure.help": "/structure locate <name> | place <template> [x y z] | preview <template> [x y z]",
+  "command.structure.none": "This world has no structures.",
+  "command.structure.not_found": "No {name} found nearby.",
+  "command.structure.located": "Nearest {name}: {x} {y} {z} ({distance} blocks away).",
+  "command.structure.unknown": "Unknown structure \"{name}\". Try ruin, watchtower, well or cache.",
+  "command.structure.preview": "{name}: {w} × {h} × {d}, outlined for 10 seconds.",
+  "command.structure.placed": "Placed {name} ({count} blocks)."
 }

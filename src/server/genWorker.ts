@@ -25,7 +25,7 @@ scope.onmessage = (ev) => {
     try {
       if (!generator) throw new Error('generator not initialised');
       const chunk = generator.generateChunk(req.cx!, req.cz!);
-      const data = encodeChunk(chunk, content.blocks, content.biomes, 'net', false);
+      const data = encodeChunk(chunk, content.blocks, content.biomes, chunk.blockEntities.size > 0 || chunk.savedEntities.length > 0 ? 'save' : 'net', false);
       reply({ id: req.id!, data }, [data.buffer as ArrayBuffer]);
     } catch (e) {
       reply({ id: req.id!, error: String(describeError(e).message) });

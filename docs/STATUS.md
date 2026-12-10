@@ -280,6 +280,23 @@ Known limitations
 - Controls: double-tapping forward (W by default; within 350 ms) sprints until forward is released or you
   crouch; the sprint key (Left Ctrl) still works.
 
+## M7 Structures and settlements: in progress
+- Slice A (done): structure templates (data/structures.json: layers of characters, a palette,
+  chests with loot tables, how deep they sit, a foundation block, and processors for decay,
+  weathering swaps and local materials by biome), rotated with their blocks (facing, axis,
+  mounts). Placement on a region grid per structure set (spacing, separation, chance, biomes,
+  maximum slope, buried or not), with higher-priority sets winning bounding-box clashes; all of
+  it a pure function of seed and terrain noise, so chunks agree at their borders in any order.
+  Structures clear trees out of their footprint and fill foundations down to the ground.
+- Structures so far: overgrown ruins (temperate, cold, wet, warm), watchtowers with a ladder to a
+  lookout (temperate, cold, mountains; fir in the cold), sandstone wells (dry, warm), buried
+  caches deep underground (most land). Each has a chest whose loot is rolled when its chunk first
+  loads.
+- /structure locate <set or template>, /structure place <template> [x y z] (faces you), and
+  /structure preview <template> [x y z] (outlines the space for 10 s without building).
+- Generation version 2 (existing worlds keep their terrain; new chunks may have structures).
+- Not yet: villages, villagers and trading (slices B and C).
+
 ## Phones and tablets
 - Touch devices are detected automatically (or forced with ?touch=1 / ?touch=0) and get on-screen
   controls: a movement stick (push it all the way to sprint), drag anywhere to look, buttons to

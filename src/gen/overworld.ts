@@ -8,6 +8,7 @@
  *   4. surface      - biome surface materials on the first exposed layer of each column
  *   5. ores         - clustered veins from the distribution table
  *   6. vegetation   - trees (deterministic cross-chunk candidates), plants, cave growth
+ *   7. structures   - templates placed on a region grid (see structures.ts)
  *
  * A chunk is a pure function of (seed, config, cx, cz): no stage reads neighbouring chunk data,
  * so chunks can be generated in any order on any thread and always agree at their borders.
@@ -18,12 +19,14 @@ import { clamp, invLerp, lerp, smoothstep } from '../core/math.ts';
 import { Curve, FractalNoise, type NoiseParams } from '../core/noise.ts';
 import { Random, hash2, hash3, hashString, hashToFloat, mix32, streamSeed, type WorldSeed } from '../core/rng.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
-import { Chunk, ChunkStatus } from '../world/chunk.ts';
+import { Chunk, ChunkStatus, type BlockEntityRecord, type EntityRecord } from '../world/chunk.ts';
+import { StructureLayer, type StructuresConfig } from './structures.ts';
 import type { DimensionInfo } from '../world/world.ts';
 import type { BiomeDef, BiomeFeature, BiomeRegistry } from './biomes.ts';
 
 /** Bump whenever generated terrain changes for an existing seed. Stored in world metadata. */
-export const GENERATION_VERSION = 1;
+/** 2: structures (ruins, watchtowers, wells, buried caches). */
+export const GENERATION_VERSION = 2;
 
 type CurvePoints = [number, number][];
 
@@ -176,7 +179,10 @@ export class OverworldGenerator {
   private readonly latticeCache = new Map<number, Float32Array>();
   private readonly sample = new Float64Array(S_SIZE);
 
-  constructor(seed: WorldSeed, blocks: BlockRegistry, biomes: BiomeRegistry, cfg: OverworldConfig, dim: DimensionInfo) {
+  /** Structures placed in stage 7 (absent when the content has none). */
+  readonly structures: StructureLayer | null;
+
+  constructor(seed: WorldSeed, blocks: BlockRegistry, biomes: BiomeRegistry, cfg: OverworldConfig, dim: DimensionInfo, structures?: StructuresConfig) {
     this.cfg = cfg;
     this.blocks = blocks;
     this.biomes = biomes;
@@ -223,6 +229,7 @@ export class OverworldGenerator {
     this.seedAquifer = streamSeed(seed, 'terrain/aquifer');
     this.seedSurface = streamSeed(seed, 'terrain/surface');
     this.seedTrees = streamSeed(seed, 'vegetation/trees');
+    this.structures = structures && structures.sets.length > 0 ? new StructureLayer(structures, blocks, { surfaceYAt: (x, z) => this.surfaceYAt(x, z), biomeAt: (x, z) => this.biomeAt(x, z), seaLevel: dim.seaLevel }, streamSeed(seed, 'structures')) : null;
     this.seedPlants = streamSeed(seed, 'vegetation/plants');
     this.seedCaveGrowth = streamSeed(seed, 'vegetation/caves');
     const oreSeed = streamSeed(seed, 'ores');
@@ -462,8 +469,12 @@ export class OverworldGenerator {
     this.placeOres(buf, cx, cz, colBiome);
     this.placeTrees(buf, baseX, baseZ);
     this.placePlants(buf, baseX, baseZ, colBiome, surfaceY);
+    const extras = { blockEntities: new Map<number, BlockEntityRecord>(), entities: [] as EntityRecord[] };
+    if (this.structures) this.structures.apply(buf, cx, cz, minY, height, this.structures.placementsFor(cx, cz), (x, z) => this.biomeAt(x, z), extras);
 
     const chunk = new Chunk(cx, cz, minY, height / 16, air);
+    chunk.blockEntities = extras.blockEntities;
+    chunk.savedEntities = extras.entities;
     for (let sy = 0; sy < chunk.sectionCount; sy++) {
       chunk.sections[sy]!.blocks.pack(buf.subarray(sy * SECTION_VOLUME, (sy + 1) * SECTION_VOLUME));
     }

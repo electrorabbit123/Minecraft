@@ -1,0 +1,372 @@
+{
+ "templates": {
+  "ruin": {
+   "sink": 1,
+   "palette": {
+    "S": "lw:stone_bricks",
+    "c": "lw:cobble",
+    "C": "lw:chest[facing=north]",
+    "t": "lw:torch"
+   },
+   "loot": {
+    "C": "chests/ruin"
+   },
+   "processors": [
+    {
+     "type": "integrity",
+     "chance": 0.72,
+     "from": 2
+    },
+    {
+     "type": "swap",
+     "from": "lw:stone_bricks",
+     "to": "lw:cobble",
+     "chance": 0.25
+    },
+    {
+     "type": "swap",
+     "from": "lw:stone_bricks",
+     "to": "lw:moss_block",
+     "chance": 0.12
+    }
+   ],
+   "layers": [
+    [
+     "SSSSSSS",
+     "SSSSSSS",
+     "SSSSSSS",
+     "SSSSSSS",
+     "SSSSSSS",
+     "SSSSSSS",
+     "SSSSSSS"
+    ],
+    [
+     "SSS.SSS",
+     "S.....S",
+     "S.....S",
+     "S.....S",
+     "S.....S",
+     "S....CS",
+     "SSSSSSS"
+    ],
+    [
+     "SS...SS",
+     "S.....S",
+     "S.....S",
+     "S.....S",
+     "S.....S",
+     "S.....S",
+     "SSSSSSS"
+    ],
+    [
+     "S.....S",
+     "S.....S",
+     "S.....S",
+     ".......",
+     "S.....S",
+     "S.....S",
+     "SS.S.SS"
+    ],
+    [
+     "S.....S",
+     ".......",
+     ".......",
+     ".......",
+     ".......",
+     ".......",
+     "S.....S"
+    ]
+   ]
+  },
+  "watchtower": {
+   "sink": 1,
+   "foundation": "lw:cobble",
+   "palette": {
+    "c": "lw:cobble",
+    "p": "lw:alder_planks",
+    "l": "lw:ladder[facing=north]",
+    "C": "lw:chest[facing=north]",
+    "t": "lw:torch",
+    "L": "lw:alder_log[axis=y]"
+   },
+   "loot": {
+    "C": "chests/watchtower"
+   },
+   "processors": [
+    {
+     "type": "swap",
+     "from": "lw:cobble",
+     "to": "lw:moss_block",
+     "chance": 0.08
+    },
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:fir_planks"
+    }
+   ],
+   "layers": [
+    [
+     "ccccc",
+     "ccccc",
+     "ccccc",
+     "ccccc",
+     "ccccc"
+    ],
+    [
+     "cc.cc",
+     "c...c",
+     "c...c",
+     "c.l.c",
+     "ccccc"
+    ],
+    [
+     "cc.cc",
+     "c...c",
+     "c...c",
+     "c.l.c",
+     "ccccc"
+    ],
+    [
+     "ccccc",
+     "c...c",
+     "c...c",
+     "c.l.c",
+     "ccccc"
+    ],
+    [
+     "ccccc",
+     "c...c",
+     "c...c",
+     "c.l.c",
+     "ccccc"
+    ],
+    [
+     "ccccc",
+     "c...c",
+     "c...c",
+     "c.l.c",
+     "ccccc"
+    ],
+    [
+     "ppppp",
+     "ppppp",
+     "ppppp",
+     "pp.pp",
+     "ppppp"
+    ],
+    [
+     "L...L",
+     ".....",
+     "...C.",
+     ".....",
+     "L...L"
+    ],
+    [
+     "L...L",
+     ".....",
+     ".....",
+     ".....",
+     "L...L"
+    ],
+    [
+     "ppppp",
+     "ppppp",
+     "ppppp",
+     "ppppp",
+     "ppppp"
+    ]
+   ]
+  },
+  "well": {
+   "sink": 1,
+   "palette": {
+    "s": "lw:sandstone",
+    "w": "lw:water",
+    "b": "lw:stone_slab[half=bottom]",
+    "C": "lw:chest[facing=north]"
+   },
+   "loot": {
+    "C": "chests/well"
+   },
+   "layers": [
+    [
+     "sssss",
+     "sssss",
+     "sswss",
+     "sssss",
+     "sssss"
+    ],
+    [
+     "sssss",
+     "swwws",
+     "swwws",
+     "swwws",
+     "sssss"
+    ],
+    [
+     ".....",
+     ".s.s.",
+     ".....",
+     ".s.s.",
+     "....."
+    ],
+    [
+     ".....",
+     ".s.s.",
+     ".....",
+     ".s.s.",
+     "....."
+    ],
+    [
+     ".....",
+     ".bbb.",
+     ".bbb.",
+     ".bbb.",
+     "....."
+    ]
+   ]
+  },
+  "cache": {
+   "sink": 0,
+   "palette": {
+    "c": "lw:cobble",
+    "S": "lw:stone_bricks",
+    "C": "lw:chest[facing=north]",
+    "t": "lw:torch"
+   },
+   "loot": {
+    "C": "chests/cache"
+   },
+   "processors": [
+    {
+     "type": "swap",
+     "from": "lw:cobble",
+     "to": "lw:moss_block",
+     "chance": 0.2
+    }
+   ],
+   "layers": [
+    [
+     "SSSSS",
+     "SSSSS",
+     "SSSSS",
+     "SSSSS",
+     "SSSSS"
+    ],
+    [
+     "ccccc",
+     "c..Cc",
+     "c...c",
+     "ct..c",
+     "ccccc"
+    ],
+    [
+     "ccccc",
+     "c...c",
+     "c...c",
+     "c...c",
+     "ccccc"
+    ],
+    [
+     "SSSSS",
+     "SSSSS",
+     "SSSSS",
+     "SSSSS",
+     "SSSSS"
+    ]
+   ]
+  }
+ },
+ "sets": [
+  {
+   "id": "watchtowers",
+   "kind": "single",
+   "templates": [
+    {
+     "id": "watchtower",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "temperate",
+    "cold",
+    "mountain"
+   ],
+   "spacing": 22,
+   "separation": 8,
+   "chance": 0.7,
+   "priority": 30,
+   "maxSlope": 3
+  },
+  {
+   "id": "ruins",
+   "kind": "single",
+   "templates": [
+    {
+     "id": "ruin",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "temperate",
+    "cold",
+    "wet",
+    "warm"
+   ],
+   "spacing": 14,
+   "separation": 5,
+   "chance": 0.65,
+   "priority": 20,
+   "maxSlope": 3
+  },
+  {
+   "id": "wells",
+   "kind": "single",
+   "templates": [
+    {
+     "id": "well",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "dry",
+    "warm"
+   ],
+   "spacing": 16,
+   "separation": 6,
+   "chance": 0.7,
+   "priority": 15,
+   "maxSlope": 2
+  },
+  {
+   "id": "caches",
+   "kind": "single",
+   "templates": [
+    {
+     "id": "cache",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "temperate",
+    "cold",
+    "dry",
+    "warm",
+    "wet",
+    "mountain",
+    "frozen",
+    "fantastical"
+   ],
+   "spacing": 12,
+   "separation": 4,
+   "chance": 0.6,
+   "priority": 10,
+   "buried": true
+  }
+ ]
+}

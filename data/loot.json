@@ -1605,5 +1605,377 @@
  },
  "blocks/banner": {
   "pools": []
+ },
+ "chests/ruin": {
+  "pools": [
+   {
+    "rolls": {
+     "min": 3,
+     "max": 6
+    },
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:coal",
+      "weight": 4,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 6
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:raw_iron",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 4
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:bread",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:copper_ingot",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 4
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:thorn_arrow",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 8
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:iron_ingot",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:gold_ingot",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:azurite",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 1
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "chests/watchtower": {
+  "pools": [
+   {
+    "rolls": {
+     "min": 3,
+     "max": 5
+    },
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:thorn_arrow",
+      "weight": 4,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 4,
+        "max": 12
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:shortbow",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 1
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:bread",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 4
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:iron_ingot",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:torch",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 4,
+        "max": 10
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:iron_helm",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 1
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:apple",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "chests/well": {
+  "pools": [
+   {
+    "rolls": {
+     "min": 2,
+     "max": 4
+    },
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:gold_ingot",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:bucket",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 1
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:bread",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:azurite",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:grain_seeds",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 6
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "chests/cache": {
+  "pools": [
+   {
+    "rolls": {
+     "min": 4,
+     "max": 7
+    },
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:coal",
+      "weight": 4,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 4,
+        "max": 10
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:iron_ingot",
+      "weight": 3,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 5
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:gold_ingot",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 4
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:azurite",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 3
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:glimmer_shard",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 2
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:blast_powder",
+      "weight": 2,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 2,
+        "max": 5
+       }
+      ]
+     },
+     {
+      "type": "item",
+      "item": "lw:gilded_apple",
+      "weight": 1,
+      "functions": [
+       {
+        "function": "set_count",
+        "min": 1,
+        "max": 1
+       }
+      ]
+     }
+    ]
+   }
+  ]
  }
 }
