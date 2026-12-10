@@ -21,7 +21,8 @@
     "ci": "npm run typecheck && npm run validate && npm test && npm run build && npm run e2e && npm run e2e:survival && npm run e2e:file && npm run e2e:mobile",
     "e2e:file": "node tools/e2e.ts --file --shots test-output/e2e-file",
     "e2e:survival": "node tools/e2e-survival.ts",
-    "e2e:mobile": "node tools/e2e-mobile.ts"
+    "e2e:mobile": "node tools/e2e-mobile.ts",
+    "pages": "node tools/build.ts --release && node -e \"require('fs').copyFileSync('dist/Loamwright.html', 'docs/index.html')\""
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
