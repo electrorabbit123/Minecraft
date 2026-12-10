@@ -267,6 +267,11 @@ export class Hud {
     }
   }
 
+  /** The hotbar row (touch controls make its slots tappable). */
+  get hotbarElement(): HTMLElement {
+    return this.hotbar;
+  }
+
   setVisible(visible: boolean): void {
     this.root.hidden = !visible;
   }

@@ -403,3 +403,37 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 :root:not(.high-contrast) .xp-level { color: #c6f56e; font-weight: 900; text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000; }
 :root:not(.high-contrast) .crosshair::before,
 :root:not(.high-contrast) .crosshair::after { box-shadow: none; mix-blend-mode: difference; }
+
+/* ------------------------------------------------------------------ */
+/* Touch controls (phones and tablets)                                */
+/* ------------------------------------------------------------------ */
+.inv-close { margin-left: auto; min-width: 2.2rem; min-height: 2.2rem; }
+.touch-controls { position: fixed; inset: 0; z-index: 5; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.touch-controls[hidden] { display: none; }
+.touch-stick { position: absolute; left: max(1.2rem, env(safe-area-inset-left)); bottom: 1.4rem; width: 8.5rem; height: 8.5rem; border-radius: 50%; background: rgba(20, 22, 26, 0.35); border: 2px solid rgba(255, 255, 255, 0.35); touch-action: none; }
+.touch-knob { position: absolute; left: 50%; top: 50%; width: 3.6rem; height: 3.6rem; margin: -1.8rem 0 0 -1.8rem; border-radius: 50%; background: rgba(255, 255, 255, 0.55); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); pointer-events: none; }
+.touch-btn { width: 3.8rem; height: 3.8rem; border-radius: 0.6rem; border: 2px solid rgba(255, 255, 255, 0.4); background: rgba(20, 22, 26, 0.45); color: #fff; font-size: 1.6rem; line-height: 1; padding: 0; touch-action: none; display: grid; place-items: center; }
+.touch-btn.down, .touch-btn.on { background: rgba(255, 255, 255, 0.35); }
+.touch-right { position: absolute; right: max(1.2rem, env(safe-area-inset-right)); bottom: 1.4rem; display: grid; grid-template-columns: repeat(2, 3.8rem); gap: 0.6rem; }
+.touch-right .t-jump { grid-column: 2; grid-row: 2; }
+.touch-right .t-crouch { grid-column: 1; grid-row: 2; }
+.touch-top { position: absolute; right: max(1rem, env(safe-area-inset-right)); top: 0.6rem; display: flex; gap: 0.5rem; }
+.touch-top .touch-btn { width: 2.8rem; height: 2.8rem; font-size: 1.2rem; }
+/* The HUD stays clear of the controls; the hotbar is tappable. */
+.touch-playing .hud .hotbar { pointer-events: auto; z-index: 6; position: absolute; }
+.touch .hud .notices { top: 4.2rem; }
+.touch .hud .hotbar > * { touch-action: none; }
+.touch .hud .prompt { display: none; }
+@media (max-height: 500px) {
+  .touch .hud .hotbar { transform: translateX(-50%) scale(0.8); transform-origin: bottom center; }
+  .touch .panel { max-height: 92vh; overflow: auto; }
+  .touch .inventory-panel { font-size: 0.85rem; }
+}
+/* Short screens (phones in landscape): tighter menus so forms fit without much scrolling. */
+@media (max-height: 520px) {
+  html { font-size: 13px; }
+  .screen { padding: 0.4rem; }
+  .panel { padding: 0.8rem 1rem; gap: 0.45rem; }
+  .panel h1 { font-size: 1.3rem; margin: 0; }
+  .panel .hint { font-size: 0.8rem; margin: 0; }
+}

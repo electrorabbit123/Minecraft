@@ -83,7 +83,10 @@ export class InventoryView {
     this.kind = msg.kind;
     this.slotEls.clear();
     this.ghost = null;
-    const panel = el('div', { class: `panel inventory-panel kind-${msg.kind}` }, el('div', { class: 'inv-head' }, el('h1', { text: t(`inventory.title.${msg.kind}`) }), this.book.toggle));
+    // A visible close button (touch screens have no Escape or E key).
+    const close = el('button', { type: 'button', class: 'inv-close', text: '✕', 'aria-label': t('ui.close') });
+    close.addEventListener('click', () => this.actions.close());
+    const panel = el('div', { class: `panel inventory-panel kind-${msg.kind}` }, el('div', { class: 'inv-head' }, el('h1', { text: t(`inventory.title.${msg.kind}`) }), this.book.toggle, close));
     const top = el('div', { class: 'inv-top' });
     const bottom = el('div', { class: 'inv-bottom' });
     for (const [range, cols, heading] of SECTIONS[msg.kind]) {

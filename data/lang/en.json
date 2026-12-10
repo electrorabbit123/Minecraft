@@ -628,5 +628,12 @@
   "pattern.corners": "Corners",
   "pattern.circle": "Roundel",
   "banner.base": "{color} banner",
-  "banner.layer": "{color} {pattern}"
+  "banner.layer": "{color} {pattern}",
+  "touch.pause": "Pause",
+  "touch.inventory": "Inventory",
+  "touch.fullscreen": "Full screen",
+  "touch.use": "Use or place",
+  "touch.attack": "Mine or attack",
+  "touch.jump": "Jump",
+  "touch.crouch": "Crouch"
 }

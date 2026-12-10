@@ -36,6 +36,9 @@ export const ACTIONS = [
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
+/** The input code an on-screen touch button uses for an action (never rebindable). */
+export const touchCode = (action: Action): string => `Touch_${action}`;
+
 /** A binding is a KeyboardEvent.code, or "Mouse0".."Mouse4". */
 export type Bindings = Record<Action, string[]>;
 
@@ -134,6 +137,8 @@ export class Input {
     this.bindings = bindings;
     this.byCode = new Map();
     for (const action of ACTIONS) for (const code of bindings[action]) this.byCode.set(code, [...(this.byCode.get(code) ?? []), action]);
+    // On-screen touch controls press actions directly through these fixed codes.
+    for (const action of ACTIONS) this.byCode.set(touchCode(action), [action]);
   }
 
   getBindings(): Bindings {

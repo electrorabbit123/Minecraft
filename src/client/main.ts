@@ -18,6 +18,7 @@ import { setLanguage, t } from './i18n.ts';
 import { Input, type Action } from './input.ts';
 import { buildTextureLayers } from './render/atlas.ts';
 import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
+import { TouchControls, wantsTouchControls } from './touch.ts';
 import { loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
 import { BlockIcons, Hud, itemNameKey } from './ui/hud.ts';
 import { Screens, type AppActions, type ScreenName } from './ui/screens.ts';
@@ -72,6 +73,18 @@ class App {
     this.canvas = document.getElementById('view') as HTMLCanvasElement;
     this.uiRoot = document.getElementById('ui')!;
     this.settings = loadSettings(storage());
+    // Phones and tablets: lighter defaults the first time (nothing saved yet), touch controls on.
+    this.touchMode = wantsTouchControls();
+    if (this.touchMode) {
+      document.documentElement.classList.add('touch');
+      let saved = false;
+      try {
+        saved = !!storage()?.getItem('loamwright.settings');
+      } catch {
+        saved = false;
+      }
+      if (!saved) this.settings = sanitizeSettings({ ...this.settings, renderDistance: 5, pixelRatio: 0.75 });
+    }
     setLanguage(this.settings.language);
     document.documentElement.lang = this.settings.language;
 
@@ -97,6 +110,20 @@ class App {
     this.input.onPress = (action) => this.onAction(action);
     installPixelIcons();
     this.hud = new Hud(this.uiRoot, this.icons, this.content.items);
+    if (this.touchMode) {
+      this.touch = new TouchControls(this.uiRoot, this.input, {
+        fullscreen: () => {
+          const el = document.documentElement;
+          if (document.fullscreenElement) void document.exitFullscreen?.();
+          else
+            void el.requestFullscreen?.().then(() => {
+              const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+              return o.lock?.('landscape');
+            }).catch(() => {});
+        },
+      });
+      this.touch.bindHotbar(this.hud.hotbarElement, (slot) => this.game?.selectSlot(slot));
+    }
     this.inventoryView = new InventoryView(this.content.items, this.content.recipes, this.icons, {
       op: (op, slot, button, hotbar, all) => this.game?.windowOp(op, slot, button, hotbar, all),
       close: () => this.game?.closeWindow(),
@@ -188,6 +215,9 @@ class App {
     document.getElementById('boot')?.remove();
   }
 
+  /** Phone or tablet: on-screen controls instead of pointer lock. */
+  private readonly touchMode: boolean;
+  private touch: TouchControls | null = null;
   private pointerWasLocked = false;
   /** Escape is physically down; pointer lock waits for it to be released. */
   private escapeHeld = false;
@@ -204,6 +234,10 @@ class App {
   }
 
   private lockPointer(): void {
+    if (this.touchMode) {
+      this.refreshPrompt();
+      return;
+    }
     if (!this.game?.isReady || this.screens.active || document.pointerLockElement === this.canvas) return;
     if (this.escapeHeld) {
       this.lockPending = true;
@@ -412,6 +446,7 @@ class App {
   private onScreenChange(active: ScreenName | null): void {
     const playing = active === null && !!this.game?.isReady;
     this.input.enabled = playing;
+    this.touch?.setVisible(playing);
     if (!playing) {
       this.input.releaseAll();
       if (active !== null && document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -420,7 +455,7 @@ class App {
   }
 
   private refreshPrompt(): void {
-    const needsClick = !!this.game?.isReady && !this.screens.active && document.pointerLockElement !== this.canvas;
+    const needsClick = !this.touchMode && !!this.game?.isReady && !this.screens.active && document.pointerLockElement !== this.canvas;
     this.hud.setPrompt(needsClick ? t('hud.click_to_play') : null);
   }
 

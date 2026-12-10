@@ -280,5 +280,15 @@ Known limitations
 - Controls: double-tapping forward (W by default; within 350 ms) sprints until forward is released or you
   crouch; the sprint key (Left Ctrl) still works.
 
+## Phones and tablets
+- Touch devices are detected automatically (or forced with ?touch=1 / ?touch=0) and get on-screen
+  controls: a movement stick (push it all the way to sprint), drag anywhere to look, buttons to
+  mine (hold), use or place, jump (double-tap to fly in creative) and crouch (toggles), plus
+  pause, inventory and full screen (which also asks for landscape). Hotbar slots are tapped.
+- First run on a phone uses a lighter render distance (5) and resolution (75%).
+- Menus fit short landscape screens; inventory windows have a close button.
+- Tested in an emulated phone (tools/e2e-mobile.ts, part of `npm run ci`); not yet on real
+  hardware.
+
 ## M7-M12: not started
 See docs/PLAN.md.
