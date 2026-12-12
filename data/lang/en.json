@@ -444,6 +444,7 @@
   "stats.damage_taken": "Damage taken",
   "stats.food_eaten": "Food eaten",
   "stats.blocks_placed": "Blocks placed",
+  "stats.trades": "Trades with villagers",
   "stats.times_slept": "Times slept",
   "stats.blocks_mined": "Blocks mined",
   "stats.items_crafted": "Items crafted",
@@ -655,5 +656,17 @@
   "profession.scribe": "Scribe",
   "profession.fletcher": "Fletcher",
   "command.structure.no_room": "No room for a village here (water or rough ground). Try somewhere flatter.",
-  "command.structure.village": "Built a village: {houses} houses, {villagers} villagers."
+  "command.structure.village": "Built a village: {houses} houses, {villagers} villagers.",
+  "inventory.title.trade": "Trade",
+  "trade.payment": "Payment",
+  "trade.offers": "Offers",
+  "trade.sold_out": "sold out",
+  "trade.experience": "Experience",
+  "trade.hint": "Choose an offer: its price moves into the payment slots. Take the result to trade.",
+  "trade.level.1": "Novice",
+  "trade.level.2": "Apprentice",
+  "trade.level.3": "Journeyman",
+  "trade.level.4": "Expert",
+  "trade.level.5": "Master",
+  "villager.no_trades": "This villager has no trade yet. A free workstation nearby would give it one."
 }

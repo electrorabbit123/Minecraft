@@ -79,10 +79,14 @@ test('villagers: work at their station by day, gather at the bell, sleep in bed 
   await h.run(400);
   const withBell = villagers().filter((x) => x.villager!.bell);
   assert.ok(withBell.length >= 1, 'villagers know where the bell is');
-  // Night: they go home and sleep in bed.
+  // Night: they go home and sleep in bed (watched from the middle of the village, so the
+  // client hears about it).
+  const bedded = villagers().filter((x) => x.villager!.bed);
+  const avg = (f: (x: Creature) => number): number => bedded.reduce((a, x) => a + f(x), 0) / bedded.length;
+  c.send({ t: 'command', text: `/tp ${avg((x) => x.x).toFixed(1)} ${(avg((x) => x.y) + 12).toFixed(1)} ${avg((x) => x.z).toFixed(1)}` });
   setTime(0.6);
   let sleeping = 0;
-  for (let i = 0; i < 12 && sleeping < 2; i++) {
+  for (let i = 0; i < 24 && sleeping < 2; i++) {
     await h.run(100);
     sleeping = villagers().filter((x) => x.villager!.sleeping).length;
   }
@@ -111,3 +115,68 @@ const h2Id = async (store: MemoryStore): Promise<string> => {
   const worlds = await listWorlds(store);
   return worlds[0]!.id;
 };
+
+test('trading: offers by profession, payment filled on choosing, sold out after its uses, levels up, restocks at work', async () => {
+  const store = new MemoryStore();
+  const h = await openHarness(store, await newWorld(store, 'village-trade', 'S', 'survive'));
+  const c = await h.join();
+  await h.run(20);
+  h.server.meta.rules.creatureSpawning = false;
+  c.send({ t: 'command', text: '/kill creatures' });
+  await h.run(2);
+  const p = me(h);
+  c.send({ t: 'command', text: `/structure place village ${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z) + 30}` });
+  await h.run(3);
+  const farmer = [...h.server.creatures.all.values()].find((x) => x.villager?.profession === 'farmer') ?? [...h.server.creatures.all.values()].find((x) => x.villager && x.villager.profession !== 'none');
+  assert.ok(farmer, 'a villager with a trade');
+  const v = farmer!.villager!;
+  // Walk up to it (and keep it still for the test).
+  h.server.meta.dayTime = Math.floor(h.server.dimension.dayLength * 0.05);
+  c.send({ t: 'command', text: `/tp ${farmer!.x.toFixed(2)} ${farmer!.y.toFixed(2)} ${farmer!.z.toFixed(2)}` });
+  await h.run(1);
+  c.send({ t: 'interact', id: farmer!.id });
+  await h.run(2);
+  const win = [...c.received].reverse().find((m) => m.t === 'window');
+  assert.ok(win && win.t === 'window' && win.kind === 'trade' && win.trade, 'a trade window opened');
+  const view = (win as { trade: { offers: { buy: { item: string; count: number }; buy2?: unknown; sell: { item: string; count: number }; maxUses: number }[]; level: number } }).trade;
+  assert.ok(view.offers.length >= 1 && view.level === 1, 'with novice offers');
+  // Pick an offer that does not need a second item, and give the player plenty of its price.
+  const index = view.offers.findIndex((o) => !o.buy2);
+  const offer = view.offers[index]!;
+  const inv = h.server.players.find((q) => q.id === me(h).id)!.items.inventory;
+  for (let i = 0; i < 6; i++) inv.slots[9 + i] = { item: offer.buy.item, count: Math.min(64, offer.buy.count * 4) };
+  inv.markChanged();
+  const windowId = (win as { window: number }).window;
+  c.send({ t: 'tradeSelect', window: windowId, index });
+  await h.run(2);
+  const filled = [...c.received].reverse().find((m) => m.t === 'window');
+  assert.equal((filled as { slots: ({ item: string } | null)[] }).slots[0]?.item, offer.buy.item, 'choosing the offer moved its price into the payment slot');
+  assert.equal((filled as { slots: ({ item: string } | null)[] }).slots[2]?.item, offer.sell.item, 'and the result is shown');
+  const before = c.count(offer.sell.item);
+  c.send({ t: 'windowOp', window: windowId, op: 'shift', slot: 2, button: 0, hotbar: 0, all: false });
+  await h.run(2);
+  const traded = v.offers[index]!.uses;
+  assert.ok(traded >= 1, `the trade was made (${traded} times)`);
+  assert.equal(c.count(offer.sell.item) - before, traded * offer.sell.count, 'the goods arrived');
+  assert.ok(v.xp > 0, 'the villager learned from it');
+  // Use it up: sold out.
+  v.offers[index]!.uses = offer.maxUses;
+  c.send({ t: 'tradeSelect', window: windowId, index });
+  await h.run(2);
+  const sold = [...c.received].reverse().find((m) => m.t === 'window') as { slots: (unknown | null)[]; trade: { offers: { uses: number; maxUses: number }[] } };
+  assert.equal(sold.slots[2], null, 'a sold-out offer gives nothing');
+  // Level up with experience: a new offer appears.
+  // (Shift-taking may already have traded enough to level up, so start from wherever it is.)
+  const offersBefore = v.offers.length;
+  const levelBefore = v.level;
+  v.xp = h.server.trading.nextLevelXp(v)!;
+  h.server.trading.traded(v, index, 0, { float: () => 0.5 } as never);
+  assert.equal(v.level, levelBefore + 1, 'reached the next level');
+  assert.ok(v.offers.length > offersBefore, 'with new offers');
+  // A new working day restocks.
+  c.send({ t: 'closeWindow', window: windowId });
+  h.server.meta.dayTime += h.server.dimension.dayLength;
+  for (let i = 0; i < 40 && v.offers[index]!.uses !== 0; i++) await h.run(50);
+  assert.equal(v.offers[index]!.uses, 0, 'restocked after working');
+  await h.server.shutdown();
+});

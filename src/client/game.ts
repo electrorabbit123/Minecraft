@@ -470,6 +470,11 @@ export class ClientGame {
     }
   }
 
+  /** Chooses an offer in the open trade window. */
+  selectTrade(index: number): void {
+    if (this.window?.kind === 'trade') this.endpoint?.send({ t: 'tradeSelect', window: this.window.window, index });
+  }
+
   saveSign(x: number, y: number, z: number, lines: string[]): void {
     this.endpoint?.send({ t: 'signText', x, y, z, lines });
   }

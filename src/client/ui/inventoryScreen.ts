@@ -22,6 +22,8 @@ export interface InventoryActions {
   close(): void;
   /** Recipe book: fill the grid with a recipe (`all` = as many as possible). */
   fill(recipe: string, all: boolean): void;
+  /** Trade window: choose a villager's offer. */
+  selectTrade(index: number): void;
 }
 
 /** Visual sections per window kind: [range name, columns, heading key]. */
@@ -32,6 +34,7 @@ const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
   dispenser: [['container', 3, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   dropper: [['container', 3, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   hopper: [['container', 5, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  trade: [['payment', 2, 'trade.payment'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   furnace: [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
 };
 
@@ -79,6 +82,33 @@ export class InventoryView {
     this.root.addEventListener('keydown', (e) => this.onKey(e));
   }
 
+  /** The villager's offers (trade windows). */
+  private readonly offers = el('aside', { class: 'panel trade-offers', 'aria-label': t('trade.offers') });
+
+  private renderOffers(view: NonNullable<WindowMsg['trade']>): void {
+    const stack = (s: { item: string; count: number } | undefined): HTMLElement => {
+      const box = el('span', { class: 'trade-stack' });
+      if (s) renderStack(box, { item: s.item, count: s.count }, this.icons, this.items);
+      return box;
+    };
+    const name = (s: { item: string; count: number }): string => `${s.count} ${t(itemNameKey(this.items, s.item))}`;
+    const list = view.offers.map((o, i) => {
+      const soldOut = o.uses >= o.maxUses;
+      const label = `${name(o.buy)}${o.buy2 ? ` + ${name(o.buy2)}` : ''} → ${name(o.sell)}${soldOut ? ` (${t('trade.sold_out')})` : ''}`;
+      const b = el('button', { type: 'button', class: `trade-offer${i === view.selected ? ' selected' : ''}${soldOut ? ' sold-out' : ''}`, 'aria-label': label, 'aria-pressed': String(i === view.selected), title: label }, stack(o.buy), o.buy2 ? stack(o.buy2) : el('span', { class: 'trade-stack empty' }), el('span', { class: 'trade-arrow', 'aria-hidden': 'true', text: soldOut ? '✕' : '→' }), stack(o.sell));
+      b.addEventListener('click', () => this.actions.selectTrade(i));
+      return b;
+    });
+    const levelName = t(`trade.level.${Math.min(5, Math.max(1, view.level))}`);
+    const span = view.nextXp !== null ? Math.max(1, view.nextXp - view.levelXp) : 1;
+    const progress = view.nextXp !== null ? Math.max(0, Math.min(1, (view.xp - view.levelXp) / span)) : 1;
+    this.offers.replaceChildren(
+      el('h2', { text: `${t(`profession.${view.profession}`)} · ${levelName}` }),
+      el('div', { class: 'trade-level', role: 'meter', 'aria-label': t('trade.experience'), 'aria-valuenow': String(Math.round(progress * 100)) }, el('span', { style: `--v:${progress}` })),
+      el('div', { class: 'trade-list' }, ...list),
+    );
+  }
+
   private build(msg: WindowMsg): void {
     this.kind = msg.kind;
     this.slotEls.clear();
@@ -97,11 +127,15 @@ export class InventoryView {
       for (let i = r[0]; i < r[1]; i++) grid.append(this.makeSlot(i, range));
       const section = el('section', { class: `inv-section section-${range}` }, el('h2', { text: t(heading) }), grid);
       (range === 'storage' || range === 'hotbar' ? bottom : top).append(section);
-      if (range === 'grid' || (msg.kind === 'furnace' && range === 'fuel')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
+      if (range === 'grid' || (msg.kind === 'furnace' && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
     }
     if (msg.kind === 'furnace') top.append(this.gauges);
-    panel.append(top, bottom, el('p', { class: 'hint', text: t('inventory.hint') }));
-    this.root.replaceChildren(el('div', { class: 'inv-layout' }, this.book.root, panel), this.cursorEl, this.tooltip);
+    panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : 'inventory.hint') }));
+    // Trade windows show the villager's offers where the recipe book would be.
+    const side = msg.kind === 'trade' ? this.offers : this.book.root;
+    if (msg.kind === 'trade') this.book.toggle.hidden = true;
+    else this.book.toggle.hidden = false;
+    this.root.replaceChildren(el('div', { class: 'inv-layout' }, side, panel), this.cursorEl, this.tooltip);
   }
 
   private makeSlot(index: number, range: string): HTMLButtonElement {
@@ -234,6 +268,7 @@ export class InventoryView {
     this.cursorEl.hidden = !msg.cursor;
     this.book.update(msg);
     this.renderGhost();
+    if (msg.kind === 'trade' && msg.trade) this.renderOffers(msg.trade);
     if (msg.kind === 'furnace') {
       this.gauges.hidden = false;
       const pct = (v: number | undefined): string => `${Math.round((v ?? 0) * 100)}%`;

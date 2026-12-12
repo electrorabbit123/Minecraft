@@ -54,8 +54,9 @@ import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
 import { DYE_COLOURS, sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { Machines } from './machines.ts';
-import { rotatedSize, type Placement, type StructureLayer } from '../gen/structures.ts';
+import { rotateXZ, rotatedSize, type Placement, type StructureLayer } from '../gen/structures.ts';
 import { Hoppers } from './hoppers.ts';
+import { Trading } from './trading.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -210,6 +211,7 @@ export class GameServer {
   readonly signals: SignalSystem;
   readonly machines: Machines;
   readonly hoppers: Hoppers;
+  readonly trading: Trading;
   readonly explosions: ExplosionSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
@@ -320,6 +322,10 @@ export class GameServer {
       p.stats.add('animals_bred');
     };
     this.creatures.onSetBlock = (x, y, z, state) => void this.setBlock(x, y, z, state);
+    this.creatures.onDoor = (x, y, z, open) => {
+      const state = this.world.getState(x, y, z);
+      if (this.content.blocks.getProperty(state, 'open') !== String(open)) this.toggleOpening(x, y, z, state, null);
+    };
     this.creatures.onRemoved = (c) => {
       if (c.container) this.itemSystem.closeContainer(this.players, c.container);
     };
@@ -399,6 +405,17 @@ export class GameServer {
       else this.machines.onPower(x, y, z, state, power);
     };
     this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
+    this.trading = new Trading(content.trades);
+    this.itemSystem.trading = this.trading;
+    this.creatures.onVillagerWork = (c) => {
+      if (c.villager) this.trading.restock(c.villager);
+    };
+    this.itemSystem.onTraded = (p, villager, index, times) => {
+      this.trading.traded(villager, index, times, this.random);
+      // A little experience for the player too, and a statistic.
+      p.items.xp += 2 * times;
+      (p as ServerPlayer).stats.add('trades', times);
+    };
     this.blockEntities.onChanged = (be) => {
       this.itemSystem.onBlockEntityChanged(this.players, be);
       this.signals.containerChanged(be.x, be.y, be.z);
@@ -664,6 +681,9 @@ export class GameServer {
         break;
       case 'signText':
         if (player.phase === 'playing') this.editSign(player, msg.x, msg.y, msg.z, msg.lines);
+        break;
+      case 'tradeSelect':
+        if (player.phase === 'playing') this.itemSystem.selectTrade(player, msg.window, msg.index);
         break;
       case 'book':
         if (player.phase === 'playing') this.writeBook(player, msg.pages, msg.title);
@@ -1224,6 +1244,16 @@ export class GameServer {
     const held = player.items.held();
     const r = this.creatures.interact(c, player.id, held?.item ?? null, player.mode === 'build');
     if (r.consume && held) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (r.trade && c.villager) {
+      this.survival.stopEating(player);
+      if (!this.trading.ensureOffers(c.villager, this.random)) {
+        player.endpoint.send({ t: 'notice', level: 'info', key: 'villager.no_trades' });
+        return;
+      }
+      const where = { get x() { return Math.floor(c.x); }, get y() { return Math.floor(c.y); }, get z() { return Math.floor(c.z); } };
+      this.itemSystem.openTrade(player, c.villager, where);
+      return;
+    }
     if (r.open && c.container) {
       this.survival.stopEating(player);
       const where = { get x() { return Math.floor(c.x); }, get y() { return Math.floor(c.y); }, get z() { return Math.floor(c.z); } };
@@ -1708,12 +1738,27 @@ export class GameServer {
       const px = plan.paths[i]!, pz = plan.paths[i + 1]!, py = plan.paths[i + 2]!;
       if (!this.world.isLoaded(px, pz)) continue;
       this.setBlock(px, py, pz, b.stateOf('lw:gravel'));
-      for (let dy = 1; dy <= 2; dy++) if (b.replaceable[this.world.getState(px, py + dy, pz)] === 1) this.setBlock(px, py + dy, pz, b.airState);
+      // As in generation: clear anything standing on the road (plants, trees, a bank of earth).
+      for (let dy = 1; dy <= 3; dy++) {
+        const cur = this.world.getState(px, py + dy, pz);
+        if (cur !== b.airState && b.fluid[cur] !== 1) this.setBlock(px, py + dy, pz, b.airState);
+      }
     }
     let villagers = 0;
     for (const piece of plan.pieces) {
       const chunk = this.world.getChunk(blockToChunk(piece.x), blockToChunk(piece.z));
       const category = chunk ? this.content.biomes.get(chunk.biomes[((piece.z & 15) << 4) | (piece.x & 15)]!).category : 'temperate';
+      // Trees and plants in the footprint go first (the template's own cells are written after).
+      const t = piece.template;
+      for (let tz = 0; tz < t.d; tz++) for (let tx = 0; tx < t.w; tx++) {
+        const [ox, oz] = rotateXZ(t, tx, tz, piece.rot);
+        for (let dy = t.sink; dy < t.h + 6; dy++) {
+          const x = piece.x + ox, y = piece.y + dy, z = piece.z + oz;
+          if (!this.world.inYRange(y) || !this.world.isLoaded(x, z)) continue;
+          const cur = this.world.getState(x, y, z);
+          if (b.hasTag(cur, 'leaves') || b.hasTag(cur, 'log') || b.hasTag(cur, 'plant')) this.setBlock(x, y, z, b.airState);
+        }
+      }
       for (const c of layer.pieceCells(piece, category)) {
         if (!this.world.inYRange(c.y) || !this.world.isLoaded(c.x, c.z)) continue;
         this.setBlock(c.x, c.y, c.z, c.state);
@@ -1820,7 +1865,7 @@ export class GameServer {
   }
 
   /** Opens or closes a door (both halves) or a trapdoor. */
-  private toggleOpening(x: number, y: number, z: number, state: number, player: ServerPlayer): void {
+  private toggleOpening(x: number, y: number, z: number, state: number, player: ServerPlayer | null): void {
     const blocks = this.content.blocks;
     const open = blocks.getProperty(state, 'open') === 'true' ? 'false' : 'true';
     this.setBlock(x, y, z, blocks.withProperty(state, 'open', open), player);

@@ -128,6 +128,7 @@ class App {
       op: (op, slot, button, hotbar, all) => this.game?.windowOp(op, slot, button, hotbar, all),
       close: () => this.game?.closeWindow(),
       fill: (recipe, all) => this.game?.fillRecipe(recipe, all),
+      selectTrade: (index) => this.game?.selectTrade(index),
     });
     this.screens = new Screens(this.uiRoot, this.actions());
     this.screens.onChange = (active) => this.onScreenChange(active);

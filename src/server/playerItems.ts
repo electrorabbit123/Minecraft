@@ -6,6 +6,8 @@
  * through addToPlayer (merge-then-fill). Clients never write inventory state; they send ops and
  * receive the resulting contents.
  */
+import { tradeWindow, type Trading } from './trading.ts';
+import type { VillagerState } from './creatureSystem.ts';
 import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
 import type { GameContent } from '../content/content.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
@@ -28,6 +30,8 @@ interface OpenWindow {
   dirty: boolean;
   /** Storage not owned by a block entity (a chest cart's), so it can be closed when that goes. */
   source?: Container;
+  /** Trade windows: the villager, the chosen offer and the payment slots. */
+  trade?: { villager: VillagerState; selected: number; payment: Container };
 }
 
 /** Item state owned by one connected player. */
@@ -223,6 +227,65 @@ export class ItemSystem {
     for (const p of players) for (const w of p.items.windows.values()) if (w.source === container) w.dirty = true;
   }
 
+  /** Trading (installed by the server). */
+  trading: Trading | null = null;
+  /** A trade was completed `times` times (to credit the villager and the player). */
+  onTraded: ((p: ItemPlayer, villager: VillagerState, offerIndex: number, times: number) => void) | null = null;
+
+  /** Opens a trade window with a villager (which must have offers). */
+  openTrade(p: ItemPlayer, villager: VillagerState, where: { x: number; y: number; z: number }): void {
+    const trading = this.trading;
+    if (!trading) return;
+    const session = { villager, selected: -1, payment: new Container(0) };
+    const current = () => {
+      const o = villager.offers[session.selected];
+      const offer = o ? trading.offer(villager.profession, o.offer) : undefined;
+      return offer ? { offer, soldOut: o!.uses >= offer.maxUses } : null;
+    };
+    const { items } = this.content;
+    this.open(p, (id) => {
+      const built = tradeWindow(id, items, p.items.inventory, current);
+      session.payment = built.payment;
+      return built;
+    }, null, where);
+    const w = [...p.items.windows.values()].at(-1);
+    if (w) w.trade = session;
+  }
+
+  /**
+   * Chooses an offer: whatever is in the payment slots goes back to the player, then as much of
+   * the price as they carry (up to a stack) is moved in.
+   */
+  selectTrade(p: ItemPlayer, windowId: number, index: number): boolean {
+    const open = p.items.windows.get(windowId);
+    const t = open?.trade;
+    if (!open || !t || !this.trading || index < 0 || index >= t.villager.offers.length) return false;
+    t.selected = index;
+    for (const s of open.window.takeLoose('crafting')) this.give(p, s);
+    const offer = this.trading.offer(t.villager.profession, t.villager.offers[index]!.offer);
+    if (offer) {
+      const inv = p.items.inventory;
+      const fill = (slot: number, item: string): void => {
+        const max = this.content.items.maxStack(item);
+        let have = 0;
+        for (let i = 0; i < inv.size && have < max; i++) {
+          const s = inv.slots[i];
+          if (!s || s.item !== item || s.data) continue;
+          const n = Math.min(s.count, max - have);
+          inv.slots[i] = s.count > n ? { ...s, count: s.count - n } : null;
+          have += n;
+        }
+        if (have > 0) t.payment.slots[slot] = { item, count: have };
+      };
+      fill(0, offer.buy.item);
+      if (offer.buy2) fill(1, offer.buy2.item);
+      inv.markChanged();
+      t.payment.markChanged();
+    }
+    open.dirty = true;
+    return true;
+  }
+
   /** Applies one window op from the client. Unknown windows and failed ops change nothing. */
   applyOp(p: ItemPlayer, msg: WindowOpMsg): boolean {
     const open = p.items.windows.get(msg.window);
@@ -243,6 +306,10 @@ export class ItemSystem {
     if (!result.ok) return false;
     for (const s of result.dropped) this.throwStack(p, s);
     if (open.be) this.onContainerEdited?.(open.be);
+    if (open.trade && result.crafted.length > 0) {
+      this.onTraded?.(p, open.trade.villager, open.trade.selected, result.crafted.length);
+      open.dirty = true;
+    }
     if (result.crafted.length > 0) this.onCrafted?.(p, result.crafted);
     // Taking furnace output pays out the experience it banked.
     if (open.be?.type === 'furnace' && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);
@@ -315,6 +382,7 @@ export class ItemSystem {
           cursor: wire(snap.cursor),
           ranges: w.layout.ranges,
           ...(st ? { progress: st.progressTotal > 0 ? st.progress / st.progressTotal : 0, burn: st.burnTotal > 0 ? st.burnLeft / st.burnTotal : 0 } : {}),
+          ...(w.trade && this.trading ? { trade: this.trading.describe(w.trade.villager, w.trade.selected) } : {}),
         });
       }
       if (p.items.inventoryDirty) {

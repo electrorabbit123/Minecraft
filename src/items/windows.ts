@@ -6,7 +6,7 @@ import type { RecipeBook } from '../crafting/recipes.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_MAIN, PLAYER_OFFHAND, Window, type OutputProvider, type SlotRef } from './inventory.ts';
 import type { ItemRegistry, ItemStack } from './items.ts';
 
-export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper';
+export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade';
 
 export interface WindowLayout {
   kind: WindowKind;

@@ -27,7 +27,7 @@ import type { BiomeDef, BiomeFeature, BiomeRegistry } from './biomes.ts';
 
 /** Bump whenever generated terrain changes for an existing seed. Stored in world metadata. */
 /** 2: structures (ruins, watchtowers, wells, buried caches). 3: villages. */
-export const GENERATION_VERSION = 3;
+export const GENERATION_VERSION = 4;
 
 type CurvePoints = [number, number][];
 

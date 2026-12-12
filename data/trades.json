@@ -1,0 +1,512 @@
+{
+ "currency": "lw:azurite",
+ "levelXp": [
+  0,
+  10,
+  70,
+  150,
+  250
+ ],
+ "professions": {
+  "farmer": [
+   [
+    {
+     "buy": {
+      "item": "lw:grain",
+      "count": 20
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 16,
+     "xp": 2
+    },
+    {
+     "buy": {
+      "item": "lw:sweetroot",
+      "count": 18
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 16,
+     "xp": 2
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:bread",
+      "count": 6
+     },
+     "maxUses": 16,
+     "xp": 1
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:apple",
+      "count": 6
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 5
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:grain_seeds",
+      "count": 12
+     },
+     "maxUses": 12,
+     "xp": 5
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "sell": {
+      "item": "lw:compost",
+      "count": 8
+     },
+     "maxUses": 12,
+     "xp": 10
+    },
+    {
+     "buy": {
+      "item": "lw:sunbloom",
+      "count": 8
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 10
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 3
+     },
+     "sell": {
+      "item": "lw:alder_sapling",
+      "count": 4
+     },
+     "maxUses": 12,
+     "xp": 15
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "sell": {
+      "item": "lw:potting_bench",
+      "count": 1
+     },
+     "maxUses": 6,
+     "xp": 15
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 5
+     },
+     "sell": {
+      "item": "lw:gilded_apple",
+      "count": 1
+     },
+     "maxUses": 4,
+     "xp": 30
+    }
+   ]
+  ],
+  "smith": [
+   [
+    {
+     "buy": {
+      "item": "lw:coal",
+      "count": 15
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 16,
+     "xp": 2
+    },
+    {
+     "buy": {
+      "item": "lw:iron_ingot",
+      "count": 4
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 2
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 3
+     },
+     "sell": {
+      "item": "lw:iron_pickaxe",
+      "count": 1
+     },
+     "maxUses": 3,
+     "xp": 5
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "sell": {
+      "item": "lw:iron_helm",
+      "count": 1
+     },
+     "maxUses": 3,
+     "xp": 5
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 4
+     },
+     "sell": {
+      "item": "lw:iron_cuirass",
+      "count": 1
+     },
+     "maxUses": 3,
+     "xp": 10
+    },
+    {
+     "buy": {
+      "item": "lw:gold_ingot",
+      "count": 3
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 10
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 6
+     },
+     "sell": {
+      "item": "lw:azurite_pickaxe",
+      "count": 1
+     },
+     "maxUses": 3,
+     "xp": 15,
+     "buy2": {
+      "item": "lw:iron_pickaxe",
+      "count": 1
+     }
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 3
+     },
+     "sell": {
+      "item": "lw:bucket",
+      "count": 1
+     },
+     "maxUses": 6,
+     "xp": 15
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 9
+     },
+     "sell": {
+      "item": "lw:azurite_cuirass",
+      "count": 1
+     },
+     "maxUses": 2,
+     "xp": 30
+    }
+   ]
+  ],
+  "scribe": [
+   [
+    {
+     "buy": {
+      "item": "lw:feather",
+      "count": 20
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 16,
+     "xp": 2
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:notebook",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 1
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:glass",
+      "count": 6
+     },
+     "maxUses": 12,
+     "xp": 5
+    },
+    {
+     "buy": {
+      "item": "lw:signed_book",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "maxUses": 8,
+     "xp": 5
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "sell": {
+      "item": "lw:signal_lamp",
+      "count": 2
+     },
+     "maxUses": 12,
+     "xp": 10
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:alder_sign",
+      "count": 3
+     },
+     "maxUses": 12,
+     "xp": 10
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "sell": {
+      "item": "lw:banner",
+      "count": 1
+     },
+     "maxUses": 8,
+     "xp": 15
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:blue_dye",
+      "count": 4
+     },
+     "maxUses": 12,
+     "xp": 15
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 4
+     },
+     "sell": {
+      "item": "lw:comparator",
+      "count": 1
+     },
+     "maxUses": 6,
+     "xp": 30
+    }
+   ]
+  ],
+  "fletcher": [
+   [
+    {
+     "buy": {
+      "item": "lw:thorn",
+      "count": 24
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 16,
+     "xp": 2
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:thorn_arrow",
+      "count": 16
+     },
+     "maxUses": 12,
+     "xp": 1
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:flint",
+      "count": 12
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 5
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 2
+     },
+     "sell": {
+      "item": "lw:shortbow",
+      "count": 1
+     },
+     "maxUses": 6,
+     "xp": 5
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:silk",
+      "count": 10
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 10
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "sell": {
+      "item": "lw:thorn_arrow",
+      "count": 24
+     },
+     "maxUses": 12,
+     "xp": 10
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:feather",
+      "count": 16
+     },
+     "sell": {
+      "item": "lw:azurite",
+      "count": 1
+     },
+     "maxUses": 12,
+     "xp": 15
+    },
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 3
+     },
+     "sell": {
+      "item": "lw:fishing_pole",
+      "count": 1
+     },
+     "maxUses": 6,
+     "xp": 15
+    }
+   ],
+   [
+    {
+     "buy": {
+      "item": "lw:azurite",
+      "count": 5
+     },
+     "sell": {
+      "item": "lw:shortbow",
+      "count": 1
+     },
+     "maxUses": 4,
+     "xp": 30,
+     "buy2": {
+      "item": "lw:gilded_apple",
+      "count": 1
+     }
+    }
+   ]
+  ]
+ }
+}

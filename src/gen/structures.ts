@@ -411,10 +411,10 @@ export class StructureLayer {
         const cur = buf[gi]!;
         if (b.fluid[cur] === 1) buf[gi] = b.stateOf('lw:alder_planks');
         else buf[gi] = b.stateOf(this.terrain.biomeAt(x, z).category === 'dry' ? 'lw:sandstone' : 'lw:gravel');
-        // Clear plants and snow off the road.
-        for (let dy = 1; dy <= 2; dy++) {
+        // Clear plants, snow and any bank of earth off the road, so it can be walked (into doors too).
+        for (let dy = 1; dy <= 3; dy++) {
           const ai = index(x, y + dy, z);
-          if (ai >= 0 && b.replaceable[buf[ai]!] === 1 && b.fluid[buf[ai]!] !== 1) buf[ai] = b.airState;
+          if (ai >= 0 && b.fluid[buf[ai]!] !== 1) buf[ai] = b.airState;
         }
       }
       for (const piece of p.pieces) this.applyPiece(buf, piece, index, biomeAt, out, baseX, baseZ, minY);

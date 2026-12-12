@@ -158,8 +158,10 @@ test('creatures: passive animals spawn near players in daylight up to a cap', as
   for (const cr of h.server.creatures.all.values()) {
     // One mid-hop (or swimming) right now says nothing about where it spawned.
     if (!cr.onGround || cr.inWater || !cr.def.spawn) continue;
-    const below = content().blocks.defOf(h.server.world.getState(Math.floor(cr.x), Math.floor(cr.y) - 1, Math.floor(cr.z))).id;
-    assert.ok(cr.def.spawn!.on.includes(below), `${cr.def.id} spawned on ${below}`);
+    // (Standing on an edge: any block under its feet counts.)
+    const r = cr.def.width / 2 - 0.01;
+    const below = [[-r, -r], [r, -r], [-r, r], [r, r], [0, 0]].map(([dx, dz]) => content().blocks.defOf(h.server.world.getState(Math.floor(cr.x + dx!), Math.floor(cr.y) - 1, Math.floor(cr.z + dz!))).id);
+    assert.ok(below.some((b) => cr.def.spawn!.on.includes(b)), `${cr.def.id} spawned on ${below.join('/')}`);
   }
   await h.server.shutdown();
 });

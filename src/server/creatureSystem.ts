@@ -41,7 +41,8 @@ const RAIL_EXITS: Record<string, [[number, number], [number, number]]> = {
   north_west: [[0, -1], [-1, 0]],
   north_east: [[0, -1], [1, 0]],
 };
-const JUMP = 0.42;
+/** Enough to clear a one-block step (gravity is applied before the move, so 0.42 peaks at 0.83). */
+const JUMP = 0.5;
 const HURT_TICKS = 10;
 const DESPAWN_DISTANCE = 128;
 
@@ -76,6 +77,9 @@ export interface VillagerState {
   offers: { offer: number; uses: number }[];
   /** Day number of the last restock. */
   restockedDay: number;
+  /** Which side of the workstation it is trying to reach, and how long it has been trying. */
+  side: number;
+  sideTicks: number;
 }
 
 /** Villager state from a saved record (or a structure's spawn marker: home and profession only). */
@@ -107,6 +111,8 @@ export const newVillager = (x: number, y: number, z: number): VillagerState => (
   xp: 0,
   offers: [],
   restockedDay: -1,
+  side: 0,
+  sideTicks: 0,
 });
 
 export interface Creature {
@@ -465,7 +471,10 @@ export class CreatureSystem {
     if (same && c.path && this.tickCount < c.repathAt) return;
     c.pathGoal = goal;
     c.repathAt = this.tickCount + 40;
-    c.path = this.pathfinder.find({ x: c.x, y: c.y + 0.01, z: c.z }, goal, { height: c.def.height, maxNodes: 500, maxDistance: 24 });
+    c.path = this.pathfinder.find({ x: c.x, y: c.y + 0.01, z: c.z }, goal, c.villager
+      ? // Villagers find their way round houses and over hills to their beds and benches.
+        { height: c.def.height, maxNodes: 2500, maxDistance: 48, doors: true }
+      : { height: c.def.height, maxNodes: 500, maxDistance: 24 });
     c.pathIndex = 0;
     c.stuckTicks = 0;
   }
@@ -497,6 +506,7 @@ export class CreatureSystem {
     // Just hit: the knockback carries the creature before it starts steering again.
     if (c.hurt > HURT_TICKS - 4) return;
     const n = path[c.pathIndex]!;
+    if (c.villager) this.openDoorsOnWay(c, n.x, n.y, n.z);
     const tx = n.x + 0.5;
     const tz = n.z + 0.5;
     const dx = tx - c.x;
@@ -821,10 +831,15 @@ export class CreatureSystem {
    * A player uses (right clicks) a creature with an item in hand. Returns whether one of the held
    * items was used up and whether the player should now ride it.
    */
-  interact(c: Creature, playerId: string, held: string | null, creative: boolean): { consume: boolean; mount: boolean; open?: boolean } {
+  interact(c: Creature, playerId: string, held: string | null, creative: boolean): { consume: boolean; mount: boolean; open?: boolean; trade?: boolean } {
     const none = { consume: false, mount: false };
     if (!this.all.has(c.id)) return none;
     const def = c.def;
+    if (c.villager) {
+      // Woken by a customer, a villager trades; one without a profession just shakes its head.
+      if (c.villager.sleeping) this.wake(c);
+      return { consume: false, mount: false, trade: true };
+    }
     if (c.container) return { consume: false, mount: false, open: true };
     if (def.category === 'vehicle') return c.rider ? none : { consume: false, mount: true };
     const name = `@creature.${def.id.replace(':', '.')}`;
@@ -970,8 +985,14 @@ export class CreatureSystem {
     let bestWork: Pos | null = null, bestWorkD = Infinity;
     let bell: Pos | null = null, bellD = Infinity;
     const want = WORKSTATIONS[v.profession];
+    // Beds and workstations belong to one villager each.
     const takenWork = new Set<string>();
-    for (const o of this.all.values()) if (o !== c && o.villager?.workstation) takenWork.add(o.villager.workstation.join(','));
+    const takenBeds = new Set<string>();
+    for (const o of this.all.values()) {
+      if (o === c || !o.villager) continue;
+      if (o.villager.workstation) takenWork.add(o.villager.workstation.join(','));
+      if (o.villager.bed) takenBeds.add(o.villager.bed.join(','));
+    }
     let freeWork: { pos: Pos; profession: string; d: number } | null = null;
     for (let y = hy - 4; y <= hy + 4; y++) {
       if (!this.world.inYRange(y)) continue;
@@ -980,11 +1001,12 @@ export class CreatureSystem {
         const s = this.world.getState(x, y, z);
         const def = b.defOf(s);
         const d = Math.hypot(x - hx, y - hy, z - hz);
-        if (def.modelType === 'bed' && b.getProperty(s, 'part') === 'head' && d < bestBedD) [bestBed, bestBedD] = [[x, y, z], d];
+        const k = `${x},${y},${z}`;
+        if (def.modelType === 'bed' && b.getProperty(s, 'part') === 'head' && d < bestBedD && !takenBeds.has(k)) [bestBed, bestBedD] = [[x, y, z], d];
         else if (def.tags.has('bell') && d < bellD) [bell, bellD] = [[x, y, z], d];
         else if (def.tags.has('workstation')) {
-          if (want && def.id === want && d < bestWorkD) [bestWork, bestWorkD] = [[x, y, z], d];
-          else if (!want && !takenWork.has(`${x},${y},${z}`) && (!freeWork || d < freeWork.d)) {
+          if (want && def.id === want && d < bestWorkD && !takenWork.has(k)) [bestWork, bestWorkD] = [[x, y, z], d];
+          else if (!want && !takenWork.has(k) && (!freeWork || d < freeWork.d)) {
             const prof = Object.entries(WORKSTATIONS).find(([, id]) => id === def.id)?.[0];
             if (prof) freeWork = { pos: [x, y, z], profession: prof, d };
           }
@@ -1010,11 +1032,18 @@ export class CreatureSystem {
   }
 
   /** A spot to stand near a point (a free cell beside it, or the point itself). */
-  private beside(p: Pos): { x: number; y: number; z: number } {
-    for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const) {
-      for (const dy of [0, 1, -1]) if (this.pathfinder.standable(p[0] + dx, p[1] + dy, p[2] + dz, 2)) return { x: p[0] + dx + 0.5, y: p[1] + dy, z: p[2] + dz + 0.5 };
+  /** A cell to stand in next to a block: the `side`-th one that is free (wrapping round). */
+  private beside(p: Pos, side = 0): { x: number; y: number; z: number } {
+    // Level with it first, then a step down, then a step up; never on top of a bed.
+    const spots: { x: number; y: number; z: number }[] = [];
+    for (const dy of [0, -1, 1]) {
+      for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const) {
+        const x = p[0] + dx, y = p[1] + dy, z = p[2] + dz;
+        if (!this.pathfinder.standable(x, y, z, 2) || this.content.blocks.defOf(this.world.getState(x, y - 1, z)).modelType === 'bed') continue;
+        spots.push({ x: x + 0.5, y, z: z + 0.5 });
+      }
     }
-    return { x: p[0] + 0.5, y: p[1] + 1, z: p[2] + 0.5 };
+    return spots[side % Math.max(1, spots.length)] ?? { x: p[0] + 0.5, y: p[1] + 1, z: p[2] + 0.5 };
   }
 
   /**
@@ -1048,8 +1077,19 @@ export class CreatureSystem {
           v.activity = 'wander';
           return wanderNear(v.home, 8);
         }
-        const spot = this.beside(v.workstation);
-        if (!near(spot, 1.6)) return go(spot);
+        const spot = this.beside(v.workstation, v.side);
+        const ws = { x: v.workstation[0] + 0.5, y: v.workstation[1], z: v.workstation[2] + 0.5 };
+        // Close enough to reach over (it may stand on a step below or beside the bench).
+        if (!near(spot, 1.6) && !(Math.hypot(ws.x - c.x, ws.z - c.z) < 2.6 && Math.abs(ws.y - c.y) < 1.6)) {
+          // No way to this side after a while: try another side of the bench.
+          if (++v.sideTicks > 300) {
+            v.sideTicks = 0;
+            v.side++;
+            this.stop(c);
+          }
+          return go(this.beside(v.workstation, v.side));
+        }
+        v.sideTicks = 0;
         this.stop(c);
         this.turnToward(c, v.workstation[0] + 0.5 - c.x, v.workstation[2] + 0.5 - c.z);
         // Working: restock trades once a day; farmers tend the crops nearby.
@@ -1079,7 +1119,15 @@ export class CreatureSystem {
           this.stop(c);
           return;
         }
-        if (!near(bed, 1.4)) return go(this.beside(v.bed));
+        if (!near(bed, 1.4)) {
+          if (++v.sideTicks > 300) {
+            v.sideTicks = 0;
+            v.side++;
+            this.stop(c);
+          }
+          return go(this.beside(v.bed, v.side));
+        }
+        v.sideTicks = 0;
         if (activity === 'sleep') {
           v.sleeping = true;
           c.x = bed.x;
@@ -1113,6 +1161,41 @@ export class CreatureSystem {
 
   /** Changes a block in the world (villagers replanting crops). */
   onSetBlock: ((x: number, y: number, z: number, state: number) => void) | null = null;
+  /** Opens or closes a door (both halves, with its sound). */
+  onDoor: ((x: number, y: number, z: number, open: boolean) => void) | null = null;
+  /** Doors villagers opened on their way, closed again once they are through. */
+  private readonly openedDoors = new Map<string, { x: number; y: number; z: number; by: Creature; at: number }>();
+
+  /** A villager about to step into a cell with a closed door opens it. */
+  private openDoorsOnWay(c: Creature, x: number, y: number, z: number): void {
+    if (Math.hypot(x + 0.5 - c.x, z + 0.5 - c.z) > 1.6) return;
+    for (const dy of [0, 1]) {
+      const s = this.world.getState(x, y + dy, z);
+      if (!this.content.blocks.hasTag(s, 'door')) continue;
+      const key = `${x},${y + dy - (this.content.blocks.getProperty(s, 'half') === 'upper' ? 1 : 0)},${z}`;
+      if (this.content.blocks.getProperty(s, 'open') !== 'true') this.onDoor?.(x, y + dy, z, true);
+      const [kx, ky, kz] = key.split(',').map(Number) as [number, number, number];
+      if (!this.openedDoors.has(key)) this.openedDoors.set(key, { x: kx, y: ky, z: kz, by: c, at: this.tickCount });
+      return;
+    }
+  }
+
+  /** Closes doors villagers left open once they have walked on (or are gone). */
+  private closeDoorsBehind(): void {
+    for (const [key, d] of this.openedDoors) {
+      if (this.tickCount - d.at < 20) continue;
+      const c = d.by;
+      const away = !this.all.has(c.id) || Math.hypot(d.x + 0.5 - c.x, d.z + 0.5 - c.z) > 1.8 || Math.abs(d.y - c.y) > 2;
+      if (!away) continue;
+      // Someone else standing in the doorway: leave it open for now.
+      let blocked = false;
+      for (const o of this.all.values()) if (o !== c && Math.abs(o.x - (d.x + 0.5)) < 0.9 && Math.abs(o.z - (d.z + 0.5)) < 0.9 && Math.abs(o.y - d.y) < 1.5) blocked = true;
+      if (blocked) continue;
+      this.openedDoors.delete(key);
+      const s = this.world.getState(d.x, d.y, d.z);
+      if (this.content.blocks.hasTag(s, 'door') && this.content.blocks.getProperty(s, 'open') === 'true') this.onDoor?.(d.x, d.y, d.z, false);
+    }
+  }
 
   /** A rider's steering: the creature moves where the rider looks. */
   private rideTick(c: Creature): void {
@@ -1153,6 +1236,7 @@ export class CreatureSystem {
 
   tick(players: readonly CreaturePlayer[], daylight: boolean): void {
     this.tickCount++;
+    if (this.openedDoors.size > 0 && this.tickCount % 5 === 0) this.closeDoorsBehind();
     for (const c of [...this.all.values()]) {
       if (!this.world.isLoaded(Math.floor(c.x), Math.floor(c.z))) continue;
       c.age++;

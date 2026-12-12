@@ -10,6 +10,7 @@
  * check game rules (reach, permissions, rate limits). The client is never the authority on
  * anything but its own input.
  */
+import type { TradeView } from '../server/trading.ts';
 import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINES, SIGN_LINE_LENGTH, sanitizeBook, sanitizeSignLines, type BannerDesign, type BookData } from '../items/decor.ts';
 import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
@@ -154,6 +155,12 @@ export interface WindowOpMsg {
   all: boolean;
 }
 /** Recipe book: fill the open window's grid with a recipe's ingredients (`all` = as many as possible). */
+/** Choose a villager's offer in an open trade window (the payment is moved into place). */
+export interface TradeSelectMsg {
+  t: 'tradeSelect';
+  window: number;
+  index: number;
+}
 export interface FillRecipeMsg {
   t: 'fillRecipe';
   window: number;
@@ -198,7 +205,8 @@ export type ClientMessage =
   | DropHeldMsg
   | CreativeSetMsg
   | SignTextMsg
-  | BookMsg;
+  | BookMsg
+  | TradeSelectMsg;
 
 /** New text for a sign the player is editing. */
 export interface SignTextMsg {
@@ -326,13 +334,15 @@ export interface InventoryMsg {
 export interface WindowMsg {
   t: 'window';
   window: number;
-  kind: 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper';
+  kind: 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade';
   slots: (WireStack | null)[];
   cursor: WireStack | null;
   ranges: Record<string, [number, number]>;
   /** Machine gauges (0..1), for furnace windows. */
   progress?: number;
   burn?: number;
+  /** Trade windows: the villager's offers, level and experience. */
+  trade?: TradeView;
 }
 /** The player's own vitals, sent when they change. */
 export interface VitalsMsg {
@@ -687,6 +697,9 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (!isInt(raw.slot, -1, 255) || !isInt(raw.button, 0, 1) || !isInt(raw.hotbar, 0, 8) || typeof raw.all !== 'boolean') return null;
       return { t: 'windowOp', window: raw.window, op: raw.op as WindowOpMsg['op'], slot: raw.slot, button: raw.button, hotbar: raw.hotbar, all: raw.all };
     }
+    case 'tradeSelect':
+      if (!isInt(raw.window, 0, 1e9) || !isInt(raw.index, 0, 63)) return null;
+      return { t: 'tradeSelect', window: raw.window, index: raw.index };
     case 'fillRecipe':
       if (!isInt(raw.window, 0, 1e9) || !isValidId(raw.recipe) || typeof raw.all !== 'boolean') return null;
       return { t: 'fillRecipe', window: raw.window, recipe: raw.recipe, all: raw.all };

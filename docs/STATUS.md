@@ -280,7 +280,7 @@ Known limitations
 - Controls: double-tapping forward (W by default; within 350 ms) sprints until forward is released or you
   crouch; the sprint key (Left Ctrl) still works.
 
-## M7 Structures and settlements: in progress
+## M7 Structures and settlements: done
 - Slice A (done): structure templates (data/structures.json: layers of characters, a palette,
   chests with loot tables, how deep they sit, a foundation block, and processors for decay,
   weathering swaps and local materials by biome), rotated with their blocks (facing, axis,
@@ -294,8 +294,32 @@ Known limitations
   loads.
 - /structure locate <set or template>, /structure place <template> [x y z] (faces you), and
   /structure preview <template> [x y z] (outlines the space for 10 s without building).
-- Generation version 2 (existing worlds keep their terrain; new chunks may have structures).
-- Not yet: villages, villagers and trading (slices B and C).
+- Slice B (done): villages. A plaza with a well, a bell and lamp posts; gravel (sandstone in dry
+  biomes) roads running out from it until water or a cliff; houses for a farmer, smith, scribe
+  and fletcher, farm plots and lamp posts beside the roads. Houses face the road, keep their
+  front yard clear, and sit level with it on cobble foundations; roads are cut through banks
+  of earth. Villages need at least two houses and follow local materials (fir, palebark,
+  sandstone).
+- Villagers: one per house plus one at the plaza. Each claims its own bed and its trade's
+  workstation (potting bench, smithing anvil, writing desk, fletching bench); a villager with
+  no trade takes up any free workstation nearby. Their day: work at the bench in the morning
+  (farmers harvest and replant ripe crops nearby), gather by the bell in the afternoon, go home
+  at dusk and sleep in bed (lying down) until dawn. They open and close doors, try another side
+  of a bench or bed they cannot reach, and are saved with their trade, home and level.
+  Ringing the bell plays it for everyone near.
+- Slice C (done): trading. Use a villager to open its trade window: offers on the left (price,
+  optional second price, goods; sold-out offers greyed), payment slots, result. Choosing an
+  offer moves its price from your inventory into the payment slots; taking the result (or
+  shift-taking for as many as you can pay for) makes the trade. Currency is azurite. Offers
+  come from data/trades.json (5 levels per trade); villagers start with two novice offers,
+  gain experience from each trade and add up to two offers per new level (novice, apprentice,
+  journeyman, expert, master; shown with an experience bar). Every offer has limited uses and
+  restocks when the villager next works at its bench. Trading gives you a little experience
+  and counts toward the "Trades" statistic.
+- /structure place village [x y z] builds a village on the nearest ground that fits.
+- Creatures now jump high enough to climb one-block steps, and pathfinding no longer plans a
+  drop through a gap too low to fit.
+- Generation version 4 (existing worlds keep their terrain; new chunks may have villages).
 
 ## Phones and tablets
 - Touch devices are detected automatically (or forced with ?touch=1 / ?touch=0) and get on-screen
@@ -307,5 +331,5 @@ Known limitations
 - Tested in an emulated phone (tools/e2e-mobile.ts, part of `npm run ci`); not yet on real
   hardware.
 
-## M7-M12: not started
+## M8-M12: not started
 See docs/PLAN.md.

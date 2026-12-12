@@ -22,6 +22,7 @@ export const GENERAL_STATS = [
   'creatures_killed',
   'damage_dealt',
   'fish_caught',
+  'trades',
   'animals_bred',
 ] as const;
 export type GeneralStat = (typeof GENERAL_STATS)[number];

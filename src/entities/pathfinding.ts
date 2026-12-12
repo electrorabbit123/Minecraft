@@ -24,6 +24,8 @@ export interface PathOptions {
   maxDistance?: number;
   /** Highest drop the creature will take. */
   maxDrop?: number;
+  /** The creature opens doors as it goes, so door cells count as open. */
+  doors?: boolean;
 }
 
 const NEIGHBOURS = [
@@ -43,6 +45,8 @@ export class Pathfinder {
   /** Searches run and cache hits, for diagnostics and tests. */
   searches = 0;
   cacheHits = 0;
+  /** Set for the length of a search that may go through doors. */
+  private throughDoors = false;
 
   constructor(world: BlockReader, blocks: BlockRegistry) {
     this.world = world;
@@ -51,6 +55,7 @@ export class Pathfinder {
 
   private passable(x: number, y: number, z: number): boolean {
     const s = this.world.getState(x, y, z);
+    if (this.throughDoors && this.blocks.hasTag(s, 'door')) return true;
     return this.blocks.solid[s] !== 1 && !this.blocks.hasTag(s, 'hot');
   }
 
@@ -79,14 +84,20 @@ export class Pathfinder {
     }
     const sx = Math.floor(from.x), sy = Math.floor(from.y), sz = Math.floor(from.z);
     const gx = Math.floor(to.x), gy = Math.floor(to.y), gz = Math.floor(to.z);
-    const ck = `${sx},${sy},${sz}>${gx},${gy},${gz}|${opts.height}`;
+    const ck = `${sx},${sy},${sz}>${gx},${gy},${gz}|${opts.height}${opts.doors ? 'd' : ''}`;
     if (this.cache.has(ck)) {
       this.cacheHits++;
       const hit = this.cache.get(ck)!;
       return hit ? hit.map((n) => ({ ...n })) : null;
     }
     this.searches++;
-    const result = this.search(sx, sy, sz, gx, gy, gz, opts);
+    this.throughDoors = opts.doors === true;
+    let result: PathNode[] | null;
+    try {
+      result = this.search(sx, sy, sz, gx, gy, gz, opts);
+    } finally {
+      this.throughDoors = false;
+    }
     if (this.cache.size > 512) this.cache.clear();
     this.cache.set(ck, result);
     return result ? result.map((n) => ({ ...n })) : null;
@@ -130,7 +141,8 @@ export class Pathfinder {
         let ny = -1e9;
         if (this.standable(nx, cur.y, nz, h)) ny = cur.y;
         else if (!diagonal && this.standable(nx, cur.y + 1, nz, h) && this.passable(cur.x, cur.y + h, cur.z)) ny = cur.y + 1;
-        else {
+        // (A drop starts by stepping over at the current level: the whole body must fit there.)
+        else if (this.passable(nx, cur.y + h - 1, nz)) {
           for (let d = 1; d <= maxDrop; d++) {
             if (!this.passable(nx, cur.y - d + h - 1, nz)) break;
             if (this.standable(nx, cur.y - d, nz, h)) {
