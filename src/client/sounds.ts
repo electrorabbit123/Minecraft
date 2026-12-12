@@ -99,6 +99,10 @@ const RECIPES: Record<string, Recipe> = {
     o.stop(t + 0.32);
     lfo.stop(t + 0.32);
   },
+  /** The village bell: a bright struck tone with slowly fading overtones. */
+  bell: (ctx, out, t) => {
+    for (const [f, g] of [[880, 0.25], [1320, 0.12], [2210, 0.06]] as const) tone(ctx, out, t, 2.2, f, f * 0.995, g, 'sine');
+  },
   /** A piston: a hiss of air with a thump. */
   piston: (ctx, out, t, rnd) => {
     noise(ctx, out, t, 0.2, 600 + rnd() * 200, 0.8, 0.5);

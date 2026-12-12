@@ -21,12 +21,13 @@ import { Random, hash2, hash3, hashString, hashToFloat, mix32, streamSeed, type 
 import type { BlockRegistry } from '../blocks/registry.ts';
 import { Chunk, ChunkStatus, type BlockEntityRecord, type EntityRecord } from '../world/chunk.ts';
 import { StructureLayer, type StructuresConfig } from './structures.ts';
+import { installVillages } from './village.ts';
 import type { DimensionInfo } from '../world/world.ts';
 import type { BiomeDef, BiomeFeature, BiomeRegistry } from './biomes.ts';
 
 /** Bump whenever generated terrain changes for an existing seed. Stored in world metadata. */
-/** 2: structures (ruins, watchtowers, wells, buried caches). */
-export const GENERATION_VERSION = 2;
+/** 2: structures (ruins, watchtowers, wells, buried caches). 3: villages. */
+export const GENERATION_VERSION = 3;
 
 type CurvePoints = [number, number][];
 
@@ -229,7 +230,9 @@ export class OverworldGenerator {
     this.seedAquifer = streamSeed(seed, 'terrain/aquifer');
     this.seedSurface = streamSeed(seed, 'terrain/surface');
     this.seedTrees = streamSeed(seed, 'vegetation/trees');
-    this.structures = structures && structures.sets.length > 0 ? new StructureLayer(structures, blocks, { surfaceYAt: (x, z) => this.surfaceYAt(x, z), biomeAt: (x, z) => this.biomeAt(x, z), seaLevel: dim.seaLevel }, streamSeed(seed, 'structures')) : null;
+    const probe = { surfaceYAt: (x: number, z: number) => this.surfaceYAt(x, z), biomeAt: (x: number, z: number) => this.biomeAt(x, z), seaLevel: dim.seaLevel };
+    this.structures = structures && structures.sets.length > 0 ? new StructureLayer(structures, blocks, probe, streamSeed(seed, 'structures')) : null;
+    if (this.structures) installVillages(this.structures, probe);
     this.seedPlants = streamSeed(seed, 'vegetation/plants');
     this.seedCaveGrowth = streamSeed(seed, 'vegetation/caves');
     const oreSeed = streamSeed(seed, 'ores');

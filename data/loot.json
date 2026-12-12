@@ -1977,5 +1977,73 @@
     ]
    }
   ]
+ },
+ "blocks/potting_bench": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:potting_bench"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/smithing_anvil": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:smithing_anvil"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/writing_desk": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:writing_desk"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/fletching_bench": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:fletching_bench"
+     }
+    ]
+   }
+  ]
+ },
+ "blocks/village_bell": {
+  "pools": [
+   {
+    "rolls": 1,
+    "entries": [
+     {
+      "type": "item",
+      "item": "lw:village_bell"
+     }
+    ]
+   }
+  ]
+ },
+ "creatures/villager": {
+  "pools": []
  }
 }

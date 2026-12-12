@@ -280,9 +280,649 @@
      "SSSSS"
     ]
    ]
+  },
+  "house_farmer": {
+   "sink": 1,
+   "foundation": "lw:cobble",
+   "palette": {
+    "c": "lw:cobble",
+    "p": "lw:alder_planks",
+    "L": "lw:alder_log[axis=y]",
+    "g": "lw:glass",
+    "D": "lw:alder_door[facing=north,half=lower]",
+    "U": "lw:alder_door[facing=north,half=upper]",
+    "B": "lw:bed[facing=south,part=foot]",
+    "H": "lw:bed[facing=south,part=head]",
+    "t": "lw:torch",
+    "s": "lw:alder_slab[half=bottom]",
+    "C": "lw:chest[facing=north]",
+    "W": "lw:potting_bench[facing=north]"
+   },
+   "spawns": {
+    "V": "lw:villager:farmer"
+   },
+   "processors": [
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:fir_planks"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_log",
+     "to": "lw:fir_log"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:cobble",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "warm"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:palebark_planks"
+    }
+   ],
+   "layers": [
+    [
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc"
+    ],
+    [
+     "LppDppL",
+     "p.....p",
+     "p....tp",
+     "p..V..p",
+     "pB....p",
+     "pH...Wp",
+     "LpppppL"
+    ],
+    [
+     "LppUppL",
+     "p.....p",
+     "p.....p",
+     "g.....g",
+     "p.....p",
+     "p.....p",
+     "LppgppL"
+    ],
+    [
+     "LpppppL",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "LpppppL"
+    ],
+    [
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp"
+    ],
+    [
+     ".......",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     "......."
+    ]
+   ]
+  },
+  "house_smith": {
+   "sink": 1,
+   "foundation": "lw:cobble",
+   "palette": {
+    "c": "lw:cobble",
+    "p": "lw:alder_planks",
+    "L": "lw:alder_log[axis=y]",
+    "g": "lw:glass",
+    "D": "lw:alder_door[facing=north,half=lower]",
+    "U": "lw:alder_door[facing=north,half=upper]",
+    "B": "lw:bed[facing=south,part=foot]",
+    "H": "lw:bed[facing=south,part=head]",
+    "t": "lw:torch",
+    "s": "lw:alder_slab[half=bottom]",
+    "C": "lw:chest[facing=north]",
+    "W": "lw:smithing_anvil[facing=north]",
+    "F": "lw:furnace[facing=north]"
+   },
+   "spawns": {
+    "V": "lw:villager:smith"
+   },
+   "processors": [
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:fir_planks"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_log",
+     "to": "lw:fir_log"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:cobble",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "warm"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:palebark_planks"
+    }
+   ],
+   "layers": [
+    [
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc"
+    ],
+    [
+     "LppDppL",
+     "p.....p",
+     "p....tp",
+     "p..V..p",
+     "pB....p",
+     "pH..FWp",
+     "LpppppL"
+    ],
+    [
+     "LppUppL",
+     "p.....p",
+     "p.....p",
+     "g.....g",
+     "p.....p",
+     "p.....p",
+     "LppgppL"
+    ],
+    [
+     "LpppppL",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "LpppppL"
+    ],
+    [
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp"
+    ],
+    [
+     ".......",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     "......."
+    ]
+   ]
+  },
+  "house_scribe": {
+   "sink": 1,
+   "foundation": "lw:cobble",
+   "palette": {
+    "c": "lw:cobble",
+    "p": "lw:alder_planks",
+    "L": "lw:alder_log[axis=y]",
+    "g": "lw:glass",
+    "D": "lw:alder_door[facing=north,half=lower]",
+    "U": "lw:alder_door[facing=north,half=upper]",
+    "B": "lw:bed[facing=south,part=foot]",
+    "H": "lw:bed[facing=south,part=head]",
+    "t": "lw:torch",
+    "s": "lw:alder_slab[half=bottom]",
+    "C": "lw:chest[facing=north]",
+    "W": "lw:writing_desk[facing=north]"
+   },
+   "spawns": {
+    "V": "lw:villager:scribe"
+   },
+   "processors": [
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:fir_planks"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_log",
+     "to": "lw:fir_log"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:cobble",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "warm"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:palebark_planks"
+    }
+   ],
+   "layers": [
+    [
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc"
+    ],
+    [
+     "LppDppL",
+     "pC....p",
+     "p....tp",
+     "p..V..p",
+     "pB....p",
+     "pH...Wp",
+     "LpppppL"
+    ],
+    [
+     "LppUppL",
+     "p.....p",
+     "p.....p",
+     "g.....g",
+     "p.....p",
+     "p.....p",
+     "LppgppL"
+    ],
+    [
+     "LpppppL",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "LpppppL"
+    ],
+    [
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp"
+    ],
+    [
+     ".......",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     "......."
+    ]
+   ]
+  },
+  "house_fletcher": {
+   "sink": 1,
+   "foundation": "lw:cobble",
+   "palette": {
+    "c": "lw:cobble",
+    "p": "lw:alder_planks",
+    "L": "lw:alder_log[axis=y]",
+    "g": "lw:glass",
+    "D": "lw:alder_door[facing=north,half=lower]",
+    "U": "lw:alder_door[facing=north,half=upper]",
+    "B": "lw:bed[facing=south,part=foot]",
+    "H": "lw:bed[facing=south,part=head]",
+    "t": "lw:torch",
+    "s": "lw:alder_slab[half=bottom]",
+    "C": "lw:chest[facing=north]",
+    "W": "lw:fletching_bench[facing=north]"
+   },
+   "spawns": {
+    "V": "lw:villager:fletcher"
+   },
+   "processors": [
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:fir_planks"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "cold",
+      "frozen"
+     ],
+     "from": "lw:alder_log",
+     "to": "lw:fir_log"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "dry"
+     ],
+     "from": "lw:cobble",
+     "to": "lw:sandstone"
+    },
+    {
+     "type": "biome",
+     "category": [
+      "warm"
+     ],
+     "from": "lw:alder_planks",
+     "to": "lw:palebark_planks"
+    }
+   ],
+   "layers": [
+    [
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc",
+     "ccccccc"
+    ],
+    [
+     "LppDppL",
+     "p.....p",
+     "p....tp",
+     "p..V..p",
+     "pB....p",
+     "pH...Wp",
+     "LpppppL"
+    ],
+    [
+     "LppUppL",
+     "p.....p",
+     "p.....p",
+     "g.....g",
+     "p.....p",
+     "p.....p",
+     "LppgppL"
+    ],
+    [
+     "LpppppL",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "p.....p",
+     "LpppppL"
+    ],
+    [
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp",
+     "ppppppp"
+    ],
+    [
+     ".......",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     ".sssss.",
+     "......."
+    ]
+   ]
+  },
+  "farm_plot": {
+   "sink": 1,
+   "palette": {
+    "l": "lw:alder_log[axis=x]",
+    "k": "lw:alder_log[axis=z]",
+    "F": "lw:farmland[moist=true]",
+    "w": "lw:water",
+    "G": "lw:grain_crop[age=7]",
+    "R": "lw:sweetroot_crop[age=7]"
+   },
+   "processors": [
+    {
+     "type": "swap",
+     "from": "lw:grain_crop[age=7]",
+     "to": "lw:grain_crop[age=3]",
+     "chance": 0.4
+    },
+    {
+     "type": "swap",
+     "from": "lw:sweetroot_crop[age=7]",
+     "to": "lw:sweetroot_crop[age=2]",
+     "chance": 0.4
+    }
+   ],
+   "layers": [
+    [
+     "lllllll",
+     "kFFwFFk",
+     "kFFwFFk",
+     "kFFwFFk",
+     "kFFwFFk",
+     "kFFwFFk",
+     "kFFwFFk",
+     "kFFwFFk",
+     "lllllll"
+    ],
+    [
+     ".......",
+     ".GG.RR.",
+     ".GG.RR.",
+     ".GG.RR.",
+     ".GG.RR.",
+     ".GG.RR.",
+     ".GG.RR.",
+     ".GG.RR.",
+     "......."
+    ]
+   ]
+  },
+  "plaza": {
+   "sink": 1,
+   "palette": {
+    "v": "lw:gravel",
+    "c": "lw:cobble",
+    "w": "lw:water",
+    "s": "lw:stone_slab[half=bottom]",
+    "b": "lw:village_bell[facing=north]",
+    "t": "lw:torch"
+   },
+   "spawns": {
+    "V": "lw:villager:none"
+   },
+   "layers": [
+    [
+     "vvvvvvvvv",
+     "vvvvvvvvv",
+     "vvcccccvv",
+     "vvcwwwcvv",
+     "vvcwwwcvv",
+     "vvcwwwcvv",
+     "vvcccccvv",
+     "vvvvvvvvv",
+     "vvvvvvvvv"
+    ],
+    [
+     ".........",
+     ".V.......",
+     "..ccccc..",
+     "..c...c..",
+     "..c...c..",
+     "..c...c..",
+     "..ccccc..",
+     ".......c.",
+     "t........"
+    ],
+    [
+     ".........",
+     ".........",
+     "..c...c..",
+     ".........",
+     ".........",
+     ".........",
+     "..c...c..",
+     ".......c.",
+     "........."
+    ],
+    [
+     ".........",
+     ".........",
+     "..sssss..",
+     "..sssss..",
+     "..sssss..",
+     "..sssss..",
+     "..sssss..",
+     ".......b.",
+     "........."
+    ]
+   ]
+  },
+  "lamp_post": {
+   "sink": 0,
+   "palette": {
+    "c": "lw:cobble",
+    "f": "lw:alder_fence",
+    "t": "lw:torch"
+   },
+   "layers": [
+    [
+     "c"
+    ],
+    [
+     "f"
+    ],
+    [
+     "f"
+    ],
+    [
+     "c"
+    ],
+    [
+     "t"
+    ]
+   ]
   }
  },
  "sets": [
+  {
+   "id": "villages",
+   "kind": "village",
+   "templates": [
+    {
+     "id": "plaza",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "temperate",
+    "dry",
+    "warm",
+    "cold"
+   ],
+   "spacing": 24,
+   "separation": 8,
+   "chance": 0.75,
+   "priority": 100,
+   "maxSlope": 4
+  },
   {
    "id": "watchtowers",
    "kind": "single",

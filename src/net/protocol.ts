@@ -361,6 +361,8 @@ export interface CreatureSpawnMsg {
   health: number;
   baby: boolean;
   tamed: boolean;
+  /** Lying down (a villager asleep in bed). */
+  sleeping?: boolean;
 }
 /** Batched creature positions: flat [id, x, y, z, yaw] records. */
 export interface CreatureMoveMsg {
@@ -376,7 +378,7 @@ export interface CreatureRemoveMsg {
 export interface CreatureEventMsg {
   t: 'creatureEvent';
   id: number;
-  event: 'hurt' | 'attack' | 'love' | 'grown';
+  event: 'hurt' | 'attack' | 'love' | 'grown' | 'sleep' | 'wake';
 }
 /** Projectiles in view this tick: flat [id, x, y, z, vx, vy, vz] records, with their kinds. */
 export interface ProjectilesMsg {

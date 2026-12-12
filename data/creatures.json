@@ -1660,5 +1660,107 @@
    "seat": 0.6,
    "rails": true
   }
+ },
+ {
+  "id": "lw:villager",
+  "category": "passive",
+  "health": 20,
+  "width": 0.6,
+  "height": 1.95,
+  "speed": 0.09,
+  "loot": "creatures/villager",
+  "xp": [
+   0,
+   0
+  ],
+  "villager": true,
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -4,
+     4,
+     -3
+    ],
+    "to": [
+     4,
+     24,
+     3
+    ],
+    "tex": "villager_robe"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     24,
+     0
+    ],
+    "from": [
+     -4,
+     24,
+     -4
+    ],
+    "to": [
+     4,
+     34,
+     4
+    ],
+    "tex": "villager_skin",
+    "front": "villager_face"
+   },
+   {
+    "role": "body",
+    "from": [
+     -5,
+     15,
+     -6
+    ],
+    "to": [
+     5,
+     19,
+     -3
+    ],
+    "tex": "villager_robe"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -2,
+     4,
+     0
+    ],
+    "from": [
+     -4,
+     0,
+     -2
+    ],
+    "to": [
+     0,
+     4,
+     2
+    ],
+    "tex": "villager_robe"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     2,
+     4,
+     0
+    ],
+    "from": [
+     0,
+     0,
+     -2
+    ],
+    "to": [
+     4,
+     4,
+     2
+    ],
+    "tex": "villager_robe"
+   }
+  ]
  }
 ]

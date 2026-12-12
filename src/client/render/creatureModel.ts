@@ -26,6 +26,8 @@ export interface CreaturePose {
   hurt: boolean;
   /** 0 alive .. 1 fully tipped over. */
   dying: number;
+  /** Lying down asleep: tipped onto its side like a dying creature, but not tinted. */
+  lying?: boolean;
   /** In the air (wings flap). */
   airborne: boolean;
   /** 0..1..0 over an attack: arms and head lunge. */
@@ -97,7 +99,7 @@ const partAngles = (part: ModelPart, pose: CreaturePose): { pitch: number; roll:
 export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: ReadonlyMap<string, number>, pose: CreaturePose, sky: number, block: number): void => {
   const cos = Math.cos(pose.yaw);
   const sin = Math.sin(pose.yaw);
-  const tip = pose.dying * (Math.PI / 2);
+  const tip = (pose.lying ? 1 : pose.dying) * (Math.PI / 2);
   const tc = Math.cos(tip);
   const ts = Math.sin(tip);
   const rgb = pose.hurt || pose.dying > 0 ? HURT : pose.love ? LOVE : WHITE;

@@ -632,6 +632,13 @@ const GENERATORS: Record<string, Generator> = {
         t.set(x, y, p[0]!);
         t.set(x, y + 1, p[1]!);
       }
+    } else if (r.feature === 'kind') {
+      // Brows, a broad nose and a little smile (villagers).
+      for (const x of [3, 11]) for (let k = 0; k < 2; k++) t.set(x + k, 4, p[2]!);
+      for (let y = 7; y <= 10; y++) for (let x = 7; x <= 8; x++) t.set(x, y, tone([p[2]!, p[1]!], y === 7 ? 0.9 : 0.2));
+      for (let x = 6; x <= 9; x++) t.set(x, 12, p[0]!);
+      t.set(5, 11, p[0]!);
+      t.set(10, 11, p[0]!);
     } else if (r.feature === 'bird') {
       for (let x = 6; x <= 9; x++) t.set(x, 11, p[2]!);
     }

@@ -47,6 +47,68 @@ const DESPAWN_DISTANCE = 128;
 
 export type GoalName = 'panic' | 'attack' | 'defend' | 'follow_owner' | 'breed' | 'follow_parent' | 'tempt' | 'wander' | 'look' | 'idle';
 
+/** Profession of a villager, by the workstation block it works at. */
+export const WORKSTATIONS: Record<string, string> = {
+  farmer: 'lw:potting_bench',
+  smith: 'lw:smithing_anvil',
+  scribe: 'lw:writing_desk',
+  fletcher: 'lw:fletching_bench',
+};
+
+type Pos = [number, number, number];
+
+/** A villager's life: where it lives, works and gathers, and what it is doing now. */
+export interface VillagerState {
+  profession: string;
+  home: Pos;
+  workstation: Pos | null;
+  bed: Pos | null;
+  bell: Pos | null;
+  /** Next tick to look around for its bed, workstation and the bell. */
+  lookAt: number;
+  sleeping: boolean;
+  /** What it is doing (for debugging and tests): work, gather, home, sleep, wander. */
+  activity: string;
+  nextChoreAt: number;
+  /** Trading (see trading.ts): level 1-5, experience, offers and their uses. */
+  level: number;
+  xp: number;
+  offers: { offer: number; uses: number }[];
+  /** Day number of the last restock. */
+  restockedDay: number;
+}
+
+/** Villager state from a saved record (or a structure's spawn marker: home and profession only). */
+export const restoreVillager = (v: VillagerState, data: Record<string, unknown>): void => {
+  const pos = (p: unknown): Pos | null => (Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])] : null);
+  const saved = (typeof data.villager === 'object' && data.villager !== null ? data.villager : {}) as Record<string, unknown>;
+  const profession = typeof saved.profession === 'string' ? saved.profession : typeof data.profession === 'string' ? data.profession : 'none';
+  v.profession = profession in WORKSTATIONS ? profession : 'none';
+  v.home = pos(saved.home) ?? pos(data.home) ?? v.home;
+  v.level = typeof saved.level === 'number' ? Math.max(1, Math.min(5, Math.floor(saved.level))) : 1;
+  v.xp = typeof saved.xp === 'number' && saved.xp >= 0 ? Math.floor(saved.xp) : 0;
+  v.restockedDay = typeof saved.restockedDay === 'number' ? saved.restockedDay : -1;
+  v.offers = Array.isArray(saved.offers)
+    ? saved.offers.filter((o): o is { offer: number; uses: number } => typeof o === 'object' && o !== null && typeof (o as { offer: unknown }).offer === 'number' && typeof (o as { uses: unknown }).uses === 'number').map((o) => ({ offer: Math.floor(o.offer), uses: Math.max(0, Math.floor(o.uses)) }))
+    : [];
+};
+
+export const newVillager = (x: number, y: number, z: number): VillagerState => ({
+  profession: 'none',
+  home: [Math.floor(x), Math.floor(y), Math.floor(z)],
+  workstation: null,
+  bed: null,
+  bell: null,
+  lookAt: 0,
+  sleeping: false,
+  activity: 'wander',
+  nextChoreAt: 0,
+  level: 1,
+  xp: 0,
+  offers: [],
+  restockedDay: -1,
+});
+
 export interface Creature {
   id: number;
   def: CreatureDef;
@@ -97,6 +159,8 @@ export interface Creature {
   rider: string;
   /** Carried storage (chest carts), or null. */
   container: Container | null;
+  /** Villagers only: see VillagerState. */
+  villager: VillagerState | null;
   steer: { forward: number; strafe: number; jump: boolean; yaw: number };
   /** Ticks left on fire. */
   burning: number;
@@ -167,7 +231,7 @@ export class CreatureSystem {
   private tickCount = 0;
   /** Removed since the last replication: ids and whether they died (for the death animation). */
   private readonly removed: { id: number; died: boolean }[] = [];
-  private readonly events: { id: number; event: 'hurt' | 'attack' | 'love' | 'grown' }[] = [];
+  private readonly events: { id: number; event: 'hurt' | 'attack' | 'love' | 'grown' | 'sleep' | 'wake' }[] = [];
   /** Players who may see each creature (known to their client). */
   private readonly known = new Map<string, Set<number>>();
   /** The rider of a creature that died or vanished must be put down (server moves them). */
@@ -250,6 +314,7 @@ export class CreatureSystem {
       owner: '',
       rider: '',
       container: def.storage ? new Container(def.storage) : null,
+      villager: def.villager ? newVillager(x, y, z) : null,
       steer: { forward: 0, strafe: 0, jump: false, yaw: 0 },
       targetCreature: 0,
       burning: 0,
@@ -547,7 +612,19 @@ export class CreatureSystem {
     return p;
   }
 
+  /** Time of day, 0..1 (0 = sunrise, 0.5 = sunset), set by the server each tick. */
+  dayFraction = 0.2;
+  /** Day number (for villager restocks). */
+  day = 0;
+  /** Called when a villager's trades should restock or level up (trading.ts). */
+  onVillagerWork: ((c: Creature) => void) | null = null;
+
   private think(c: Creature, players: readonly CreaturePlayer[]): void {
+    if (c.villager && c.panic <= 0) {
+      this.villagerThink(c, players);
+      return;
+    }
+    if (c.villager?.sleeping) this.wake(c);
     if (c.panic > 0) c.panic--;
     // A higher-priority goal can interrupt the running one.
     const current = this.priorities.indexOf(c.goal);
@@ -881,6 +958,162 @@ export class CreatureSystem {
     if (sp !== 0) c.yaw = Math.atan2(ux * Math.sign(sp), -uz * Math.sign(sp));
   }
 
+  /* ------------------------------------------ villagers ------------------------------------------ */
+
+  /** Looks around home for the villager's bed, workstation (taking up a free one if it has no trade) and the bell. */
+  private findPois(c: Creature): void {
+    const v = c.villager!;
+    const b = this.content.blocks;
+    const [hx, hy, hz] = v.home;
+    const R = 16;
+    let bestBed: Pos | null = null, bestBedD = Infinity;
+    let bestWork: Pos | null = null, bestWorkD = Infinity;
+    let bell: Pos | null = null, bellD = Infinity;
+    const want = WORKSTATIONS[v.profession];
+    const takenWork = new Set<string>();
+    for (const o of this.all.values()) if (o !== c && o.villager?.workstation) takenWork.add(o.villager.workstation.join(','));
+    let freeWork: { pos: Pos; profession: string; d: number } | null = null;
+    for (let y = hy - 4; y <= hy + 4; y++) {
+      if (!this.world.inYRange(y)) continue;
+      for (let z = hz - R; z <= hz + R; z++) for (let x = hx - R; x <= hx + R; x++) {
+        if (!this.world.isLoaded(x, z)) continue;
+        const s = this.world.getState(x, y, z);
+        const def = b.defOf(s);
+        const d = Math.hypot(x - hx, y - hy, z - hz);
+        if (def.modelType === 'bed' && b.getProperty(s, 'part') === 'head' && d < bestBedD) [bestBed, bestBedD] = [[x, y, z], d];
+        else if (def.tags.has('bell') && d < bellD) [bell, bellD] = [[x, y, z], d];
+        else if (def.tags.has('workstation')) {
+          if (want && def.id === want && d < bestWorkD) [bestWork, bestWorkD] = [[x, y, z], d];
+          else if (!want && !takenWork.has(`${x},${y},${z}`) && (!freeWork || d < freeWork.d)) {
+            const prof = Object.entries(WORKSTATIONS).find(([, id]) => id === def.id)?.[0];
+            if (prof) freeWork = { pos: [x, y, z], profession: prof, d };
+          }
+        }
+      }
+    }
+    if (!want && freeWork) {
+      v.profession = freeWork.profession;
+      bestWork = freeWork.pos;
+      this.events.push({ id: c.id, event: 'love' });
+    }
+    v.bed = bestBed;
+    v.workstation = bestWork;
+    // The bell may be further off (the plaza): look wider if none is near.
+    v.bell = bell;
+  }
+
+  private wake(c: Creature): void {
+    const v = c.villager!;
+    if (!v.sleeping) return;
+    v.sleeping = false;
+    this.events.push({ id: c.id, event: 'wake' });
+  }
+
+  /** A spot to stand near a point (a free cell beside it, or the point itself). */
+  private beside(p: Pos): { x: number; y: number; z: number } {
+    for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const) {
+      for (const dy of [0, 1, -1]) if (this.pathfinder.standable(p[0] + dx, p[1] + dy, p[2] + dz, 2)) return { x: p[0] + dx + 0.5, y: p[1] + dy, z: p[2] + dz + 0.5 };
+    }
+    return { x: p[0] + 0.5, y: p[1] + 1, z: p[2] + 0.5 };
+  }
+
+  /**
+   * The villager's day: work at its workstation in the morning, gather by the bell in the
+   * afternoon, go home at dusk and sleep in its bed through the night.
+   */
+  private villagerThink(c: Creature, players: readonly CreaturePlayer[]): void {
+    const v = c.villager!;
+    if (this.tickCount >= v.lookAt) {
+      v.lookAt = this.tickCount + 200 + Math.floor(this.random.float() * 100);
+      this.findPois(c);
+    }
+    const f = this.dayFraction;
+    const activity = f < 0.3 ? 'work' : f < 0.42 ? 'gather' : f < 0.48 ? 'home' : f < 0.97 ? 'sleep' : 'home';
+    if (activity !== 'sleep' && v.sleeping) this.wake(c);
+    v.activity = activity;
+    c.goalTicks++;
+    const near = (p: { x: number; y: number; z: number }, r: number): boolean => Math.hypot(p.x - c.x, p.z - c.z) < r && Math.abs(p.y - c.y) < 2;
+    const go = (p: { x: number; y: number; z: number }, speed = c.def.speed): void => {
+      if (!c.path || c.goalTicks % 40 === 0) this.navigateTo(c, p.x, p.y, p.z, speed);
+    };
+    const wanderNear = (p: Pos, r: number): void => {
+      if (c.path || this.random.float() > 1 / 60) return;
+      const spot = this.randomSpot(c, r, undefined);
+      if (spot && Math.hypot(spot.x - p[0], spot.z - p[2]) < r * 1.5) this.navigateTo(c, spot.x, spot.y, spot.z, c.def.speed * 0.7);
+      else this.navigateTo(c, p[0] + 0.5, p[1], p[2] + 0.5, c.def.speed * 0.7);
+    };
+    switch (activity) {
+      case 'work': {
+        if (!v.workstation) {
+          v.activity = 'wander';
+          return wanderNear(v.home, 8);
+        }
+        const spot = this.beside(v.workstation);
+        if (!near(spot, 1.6)) return go(spot);
+        this.stop(c);
+        this.turnToward(c, v.workstation[0] + 0.5 - c.x, v.workstation[2] + 0.5 - c.z);
+        // Working: restock trades once a day; farmers tend the crops nearby.
+        if (v.restockedDay !== this.day) {
+          v.restockedDay = this.day;
+          this.onVillagerWork?.(c);
+        }
+        if (v.profession === 'farmer' && this.tickCount >= v.nextChoreAt) {
+          v.nextChoreAt = this.tickCount + 100;
+          this.tendCrops(c, v.workstation);
+        }
+        return;
+      }
+      case 'gather': {
+        const at = v.bell ?? v.home;
+        return wanderNear(at, 5);
+      }
+      case 'home':
+      case 'sleep': {
+        if (!v.bed) return wanderNear(v.home, 3);
+        const bed = { x: v.bed[0] + 0.5, y: v.bed[1], z: v.bed[2] + 0.5 };
+        if (v.sleeping) {
+          // Lying in bed until morning.
+          c.x = bed.x;
+          c.z = bed.z;
+          c.vx = c.vz = 0;
+          this.stop(c);
+          return;
+        }
+        if (!near(bed, 1.4)) return go(this.beside(v.bed));
+        if (activity === 'sleep') {
+          v.sleeping = true;
+          c.x = bed.x;
+          c.y = bed.y + 0.6;
+          c.z = bed.z;
+          this.stop(c);
+          this.events.push({ id: c.id, event: 'sleep' });
+        }
+        return;
+      }
+      default:
+        void players;
+    }
+  }
+
+  /** Farmers harvest ripe crops near their bench and plant them again. */
+  private tendCrops(c: Creature, at: Pos): void {
+    const b = this.content.blocks;
+    for (let n = 0; n < 6; n++) {
+      const x = at[0] + Math.floor(this.random.float() * 21) - 10;
+      const z = at[2] + Math.floor(this.random.float() * 21) - 10;
+      for (let y = at[1] - 2; y <= at[1] + 2; y++) {
+        const s = this.world.getState(x, y, z);
+        if (!b.hasTag(s, 'crop') || b.getProperty(s, 'age') !== '7') continue;
+        this.onSetBlock?.(x, y, z, b.withProperty(s, 'age', '0'));
+        this.events.push({ id: c.id, event: 'attack' });
+        return;
+      }
+    }
+  }
+
+  /** Changes a block in the world (villagers replanting crops). */
+  onSetBlock: ((x: number, y: number, z: number, state: number) => void) | null = null;
+
   /** A rider's steering: the creature moves where the rider looks. */
   private rideTick(c: Creature): void {
     const r = c.def.ride;
@@ -989,7 +1222,7 @@ export class CreatureSystem {
     for (const p of players) {
       if (p.dead || p.mode === 'spectate') continue;
       let near = 0;
-      for (const c of this.all.values()) if (c.def.category === 'passive' && !c.owner && Math.hypot(c.x - p.x, c.z - p.z) < 96) near++;
+      for (const c of this.all.values()) if (c.def.category === 'passive' && !c.owner && !c.villager && Math.hypot(c.x - p.x, c.z - p.z) < 96) near++;
       if (near >= PASSIVE_CAP) continue;
       const a = this.random.float() * Math.PI * 2;
       const d = 24 + this.random.float() * 32;
@@ -1324,7 +1557,7 @@ export class CreatureSystem {
     const out: EntityRecord[] = [];
     for (const c of this.all.values()) {
       if (!this.inChunk(c, cx, cz) || !c.persistent) continue;
-      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown, ...(c.container ? { slots: c.container.slots.map((x) => x ?? null) } : {}) } });
+      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown, ...(c.container ? { slots: c.container.slots.map((x) => x ?? null) } : {}), ...(c.villager ? { villager: { ...c.villager, sleeping: false } } : {}) } });
     }
     return out;
   }
@@ -1360,6 +1593,7 @@ export class CreatureSystem {
       if (typeof r.data.growth === 'number' && r.data.growth > 0) c.growth = Math.min(BABY_TICKS, Math.floor(r.data.growth));
       if (typeof r.data.owner === 'string' && /^[a-z0-9_-]{1,24}$/.test(r.data.owner)) c.owner = r.data.owner;
       if (typeof r.data.breedCooldown === 'number' && r.data.breedCooldown > 0) c.breedCooldown = Math.min(BREED_COOLDOWN, Math.floor(r.data.breedCooldown));
+      if (c.villager) restoreVillager(c.villager, r.data);
       if (c.container && Array.isArray(r.data.slots)) {
         const slots = r.data.slots as unknown[];
         for (let i = 0; i < c.container.size; i++) c.container.slots[i] = slots[i] == null ? null : this.content.items.sanitize(slots[i]);
@@ -1389,7 +1623,7 @@ export class CreatureSystem {
         }
         if (!known.has(c.id)) {
           known.add(c.id);
-          p.send({ t: 'creatureSpawn', id: c.id, kind: c.def.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, health: c.health, baby: c.growth > 0, tamed: c.owner !== '' });
+          p.send({ t: 'creatureSpawn', id: c.id, kind: c.def.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, health: c.health, baby: c.growth > 0, tamed: c.owner !== '', ...(c.villager?.sleeping ? { sleeping: true } : {}) });
         } else if (Math.abs(c.x - c.sentX) > 0.003 || Math.abs(c.y - c.sentY) > 0.003 || Math.abs(c.z - c.sentZ) > 0.003 || Math.abs(c.yaw - c.sentYaw) > 0.01) {
           moves.push(c.id, c.x, c.y, c.z, c.yaw);
         }

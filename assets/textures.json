@@ -3199,5 +3199,197 @@
    "#b8935a"
   ],
   "seed": 1123
+ },
+ "potting_bench_top": {
+  "gen": "framed",
+  "base": "dirt",
+  "colors": [
+   "#4a3420"
+  ],
+  "seed": 1201,
+  "feature": "hollow"
+ },
+ "potting_bench_front": {
+  "gen": "framed",
+  "base": "alder_planks",
+  "colors": [
+   "#4a3420",
+   "#6a8a3a",
+   "#3e5a24"
+  ],
+  "seed": 1202,
+  "feature": "tools"
+ },
+ "potting_bench_side": {
+  "gen": "framed",
+  "base": "alder_planks",
+  "colors": [
+   "#4a3420",
+   "#6e5230",
+   "#96733f"
+  ],
+  "seed": 1203,
+  "feature": "latch"
+ },
+ "smithing_anvil_top": {
+  "gen": "framed",
+  "base": "cobble",
+  "colors": [
+   "#26262a",
+   "#5a5a62"
+  ],
+  "seed": 1204,
+  "feature": "grid"
+ },
+ "smithing_anvil_front": {
+  "gen": "framed",
+  "base": "cobble",
+  "colors": [
+   "#26262a",
+   "#8f8f94",
+   "#5a5a60"
+  ],
+  "seed": 1205,
+  "feature": "tools"
+ },
+ "smithing_anvil_side": {
+  "gen": "framed",
+  "base": "cobble",
+  "colors": [
+   "#26262a",
+   "#3a3a40",
+   "#6a6a72"
+  ],
+  "seed": 1206,
+  "feature": "latch"
+ },
+ "writing_desk_top": {
+  "gen": "framed",
+  "base": "palebark_planks",
+  "colors": [
+   "#5a4a38",
+   "#e8e0c8"
+  ],
+  "seed": 1207,
+  "feature": "grid"
+ },
+ "writing_desk_front": {
+  "gen": "framed",
+  "base": "palebark_planks",
+  "colors": [
+   "#5a4a38",
+   "#2a2a2a",
+   "#e8e0c8"
+  ],
+  "seed": 1208,
+  "feature": "latch"
+ },
+ "writing_desk_side": {
+  "gen": "framed",
+  "base": "palebark_planks",
+  "colors": [
+   "#5a4a38",
+   "#2a2a2a",
+   "#e8e0c8"
+  ],
+  "seed": 1209,
+  "feature": "tools"
+ },
+ "fletching_bench_top": {
+  "gen": "framed",
+  "base": "fir_planks",
+  "colors": [
+   "#2e2012",
+   "#e8e4d8"
+  ],
+  "seed": 1210,
+  "feature": "grid"
+ },
+ "fletching_bench_front": {
+  "gen": "framed",
+  "base": "fir_planks",
+  "colors": [
+   "#2e2012",
+   "#e8e4d8",
+   "#8a6a3c"
+  ],
+  "seed": 1211,
+  "feature": "tools"
+ },
+ "fletching_bench_side": {
+  "gen": "framed",
+  "base": "fir_planks",
+  "colors": [
+   "#2e2012",
+   "#4a3420",
+   "#8a6a3c"
+  ],
+  "seed": 1212,
+  "feature": "latch"
+ },
+ "village_bell_front": {
+  "gen": "framed",
+  "base": "alder_planks",
+  "colors": [
+   "#3a2a14",
+   "#d8a830",
+   "#ffe070"
+  ],
+  "seed": 1213,
+  "feature": "mouth"
+ },
+ "village_bell_side": {
+  "gen": "framed",
+  "base": "alder_planks",
+  "colors": [
+   "#3a2a14",
+   "#b08a28",
+   "#e0b840"
+  ],
+  "seed": 1214,
+  "feature": "latch"
+ },
+ "village_bell_top": {
+  "gen": "framed",
+  "base": "alder_planks",
+  "colors": [
+   "#3a2a14",
+   "#d8a830"
+  ],
+  "seed": 1215,
+  "feature": "grid"
+ },
+ "villager_skin": {
+  "gen": "mottle",
+  "colors": [
+   "#b07a56",
+   "#bc8662",
+   "#c8926c"
+  ],
+  "seed": 1301,
+  "scale": 4,
+  "density": 0.15
+ },
+ "villager_face": {
+  "gen": "creature_face",
+  "base": "villager_skin",
+  "colors": [
+   "#2a1a10",
+   "#f4ece0",
+   "#8a5a3a"
+  ],
+  "seed": 1302,
+  "feature": "kind"
+ },
+ "villager_robe": {
+  "gen": "mottle",
+  "colors": [
+   "#5a4632",
+   "#664f38",
+   "#725840",
+   "#7e6248"
+  ],
+  "seed": 1303,
+  "scale": 2
  }
 }

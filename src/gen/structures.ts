@@ -222,6 +222,19 @@ export class StructureLayer {
     this.seed = seed;
   }
 
+  setById(id: string): StructureSet | undefined {
+    return this.sets.find((s) => s.id === id);
+  }
+
+  /** The creatures a piece places: world position, creature id and (villagers) profession. */
+  pieceSpawns(piece: Piece): { x: number; y: number; z: number; kind: string; profession?: string }[] {
+    return piece.template.spawns.map((sp) => {
+      const [ox, oz] = rotateXZ(piece.template, sp.x, sp.z, piece.rot);
+      const parts = sp.creature.split(':');
+      return { x: piece.x + ox + 0.5, y: piece.y + sp.y, z: piece.z + oz + 0.5, kind: parts.slice(0, 2).join(':'), profession: parts[2] };
+    });
+  }
+
   get setIds(): string[] {
     return this.sets.map((s) => s.id);
   }
@@ -461,7 +474,11 @@ export class StructureLayer {
       const [ox, oz] = rotateXZ(t, sp.x, sp.z, piece.rot);
       const x = piece.x + ox + 0.5, y = piece.y + sp.y, z = piece.z + oz + 0.5;
       if (Math.floor(x) < baseX || Math.floor(x) > baseX + 15 || Math.floor(z) < baseZ || Math.floor(z) > baseZ + 15) continue;
-      out.entities.push({ type: 'lw:creature', version: 1, x, y, z, data: { kind: sp.creature, yaw: 0, health: 20, home: [Math.floor(x), y, Math.floor(z)] } });
+      // "lw:villager:farmer" = the creature, then its profession.
+      const parts = sp.creature.split(':');
+      const kind = parts.slice(0, 2).join(':');
+      const profession = parts[2];
+      out.entities.push({ type: 'lw:creature', version: 1, x, y, z, data: { kind, yaw: 0, home: [Math.floor(x), y, Math.floor(z)], ...(profession ? { profession } : {}) } });
     }
   }
 }

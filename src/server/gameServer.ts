@@ -46,7 +46,7 @@ import { encodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
 import { DIFFICULTIES, newVitals, sanitizeVitals, serializeVitals, type Difficulty, type Vitals } from '../survival/vitals.ts';
 import { SurvivalSystem } from './survivalSystem.ts';
-import { CreatureSystem } from './creatureSystem.ts';
+import { CreatureSystem, restoreVillager } from './creatureSystem.ts';
 import { FluidSystem } from './fluids.ts';
 import { GrowthSystem } from './growth.ts';
 import { FireSystem } from './fire.ts';
@@ -54,7 +54,7 @@ import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
 import { DYE_COLOURS, sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { Machines } from './machines.ts';
-import { rotatedSize, type StructureLayer } from '../gen/structures.ts';
+import { rotatedSize, type Placement, type StructureLayer } from '../gen/structures.ts';
 import { Hoppers } from './hoppers.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
@@ -319,6 +319,7 @@ export class GameServer {
       p.items.xp += 1 + Math.floor(this.random.float() * 4);
       p.stats.add('animals_bred');
     };
+    this.creatures.onSetBlock = (x, y, z, state) => void this.setBlock(x, y, z, state);
     this.creatures.onRemoved = (c) => {
       if (c.container) this.itemSystem.closeContainer(this.players, c.container);
     };
@@ -1063,6 +1064,10 @@ export class GameServer {
     if (this.content.blocks.defOf(state).interaction === 'bed') return this.useBed(player, x, y, z, state);
     if (this.content.blocks.defOf(state).interaction === 'door') return this.toggleOpening(x, y, z, state, player);
     if (this.content.blocks.defOf(state).interaction === 'signal' && this.signals.use(x, y, z)) return;
+    if (this.content.blocks.defOf(state).interaction === 'bell') {
+      this.playSound('bell', x + 0.5, y + 0.5, z + 0.5);
+      return;
+    }
     if (this.content.blocks.defOf(state).interaction === 'sign') {
       const be = this.blockEntities.ensureFor(x, y, z);
       if (be?.type !== 'sign') return;
@@ -1652,6 +1657,7 @@ export class GameServer {
       const y = found.pieces[0]?.y ?? found.y;
       return ctx.reply({ level: 'info', key: 'command.structure.located', params: { name: found.id, x: found.cx, y, z: found.cz, distance: Math.round(Math.hypot(found.cx - p.x, found.cz - p.z)) } });
     }
+    if (name === 'village' && action === 'place') return this.placeVillage(ctx, layer, ax ?? p.x, az ?? p.z);
     const template = layer.templates.get(name.includes(':') ? name.split(':')[1]! : name);
     if (!template || (action !== 'place' && action !== 'preview')) return ctx.reply({ level: 'error', key: 'command.structure.unknown', params: { name: name.slice(0, 40) } });
     // Facing the caller: rotate so the template's front (its north side) points back at them.
@@ -1683,6 +1689,52 @@ export class GameServer {
       }
     }
     ctx.reply({ level: 'info', key: 'command.structure.placed', params: { name: template.id, count: placed } });
+  }
+
+  /** Builds a whole village (plaza, roads, houses, farms) planned around x, z, with its villagers. */
+  private placeVillage(ctx: CommandContext<ServerPlayer>, layer: StructureLayer, x: number, z: number): void {
+    const set = layer.setById('villages');
+    // Try the spot asked for, then nearby ones, until a village fits.
+    let plan: Placement | null = null;
+    for (let r = 0; r <= 80 && !plan && set && layer.planVillage; r += 16) {
+      for (let a = 0; a < (r === 0 ? 1 : 8) && !plan; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        plan = layer.planVillage(Math.floor(x + Math.cos(ang) * r), Math.floor(z + Math.sin(ang) * r), new Random((Math.random() * 0x7fffffff) | 0), { ...set, maxSlope: 8 });
+      }
+    }
+    if (!plan) return ctx.reply({ level: 'warn', key: 'command.structure.no_room' });
+    const b = this.content.blocks;
+    for (let i = 0; i + 2 < plan.paths.length; i += 3) {
+      const px = plan.paths[i]!, pz = plan.paths[i + 1]!, py = plan.paths[i + 2]!;
+      if (!this.world.isLoaded(px, pz)) continue;
+      this.setBlock(px, py, pz, b.stateOf('lw:gravel'));
+      for (let dy = 1; dy <= 2; dy++) if (b.replaceable[this.world.getState(px, py + dy, pz)] === 1) this.setBlock(px, py + dy, pz, b.airState);
+    }
+    let villagers = 0;
+    for (const piece of plan.pieces) {
+      const chunk = this.world.getChunk(blockToChunk(piece.x), blockToChunk(piece.z));
+      const category = chunk ? this.content.biomes.get(chunk.biomes[((piece.z & 15) << 4) | (piece.x & 15)]!).category : 'temperate';
+      for (const c of layer.pieceCells(piece, category)) {
+        if (!this.world.inYRange(c.y) || !this.world.isLoaded(c.x, c.z)) continue;
+        this.setBlock(c.x, c.y, c.z, c.state);
+        // Foundations down to the ground.
+        if (c.bottom && piece.template.foundation >= 0 && c.state !== b.airState) {
+          for (let fy = c.y - 1; fy > c.y - 12 && this.world.inYRange(fy); fy--) {
+            const cur = this.world.getState(c.x, fy, c.z);
+            if (b.solid[cur] === 1 && b.replaceable[cur] !== 1) break;
+            this.setBlock(c.x, fy, c.z, piece.template.foundation);
+          }
+        }
+      }
+      for (const sp of layer.pieceSpawns(piece)) {
+        const v = this.creatures.spawn(sp.kind, sp.x, sp.y, sp.z, { persistent: true });
+        if (v?.villager) {
+          restoreVillager(v.villager, { home: [sp.x, sp.y, sp.z], profession: sp.profession ?? 'none' });
+          villagers++;
+        }
+      }
+    }
+    ctx.reply({ level: 'info', key: 'command.structure.village', params: { houses: plan.pieces.filter((q) => q.template.id.startsWith('house_')).length, villagers } });
   }
 
   /** Bodies on pressure plates and carts on detector rails press them. */
@@ -1929,6 +1981,12 @@ export class GameServer {
     this.creatures.spawningEnabled = this.meta.rules.creatureSpawning;
     this.creatures.hostileSpawning = this.meta.difficulty !== 'peaceful';
     this.creatures.damageScale = DIFFICULTY_DAMAGE[this.meta.difficulty];
+    {
+      const len = this.dimension.dayLength;
+      const t = ((this.meta.dayTime % len) + len) % len;
+      this.creatures.dayFraction = t / len;
+      this.creatures.day = Math.floor(this.meta.dayTime / len);
+    }
     this.creatures.tick(playing, this.isDaylight());
     this.tickRiders();
     this.creatures.replicate(playing);

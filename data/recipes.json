@@ -2324,5 +2324,90 @@
    "count": 1
   },
   "category": "misc"
+ },
+ {
+  "id": "lw:potting_bench",
+  "type": "shaped",
+  "pattern": [
+   "DD",
+   "PP"
+  ],
+  "key": {
+   "D": "lw:dirt",
+   "P": "lw:alder_planks"
+  },
+  "result": {
+   "item": "lw:potting_bench",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:smithing_anvil",
+  "type": "shaped",
+  "pattern": [
+   "II",
+   "CC"
+  ],
+  "key": {
+   "I": "lw:iron_ingot",
+   "C": "lw:cobble"
+  },
+  "result": {
+   "item": "lw:smithing_anvil",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:writing_desk",
+  "type": "shaped",
+  "pattern": [
+   "FF",
+   "PP"
+  ],
+  "key": {
+   "F": "lw:feather",
+   "P": "lw:palebark_planks"
+  },
+  "result": {
+   "item": "lw:writing_desk",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:fletching_bench",
+  "type": "shaped",
+  "pattern": [
+   "TT",
+   "PP"
+  ],
+  "key": {
+   "T": "lw:thorn",
+   "P": "lw:fir_planks"
+  },
+  "result": {
+   "item": "lw:fletching_bench",
+   "count": 1
+  },
+  "category": "station"
+ },
+ {
+  "id": "lw:village_bell",
+  "type": "shaped",
+  "pattern": [
+   "SGS",
+   " G "
+  ],
+  "key": {
+   "S": "lw:stick",
+   "G": "lw:gold_ingot"
+  },
+  "result": {
+   "item": "lw:village_bell",
+   "count": 1
+  },
+  "category": "station"
  }
 ]

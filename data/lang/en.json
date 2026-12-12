@@ -640,7 +640,20 @@
   "command.structure.none": "This world has no structures.",
   "command.structure.not_found": "No {name} found nearby.",
   "command.structure.located": "Nearest {name}: {x} {y} {z} ({distance} blocks away).",
-  "command.structure.unknown": "Unknown structure \"{name}\". Try ruin, watchtower, well or cache.",
+  "command.structure.unknown": "Unknown structure \"{name}\". Try ruin, watchtower, well, cache or village.",
   "command.structure.preview": "{name}: {w} × {h} × {d}, outlined for 10 seconds.",
-  "command.structure.placed": "Placed {name} ({count} blocks)."
+  "command.structure.placed": "Placed {name} ({count} blocks).",
+  "block.lw.potting_bench": "Potting Bench",
+  "block.lw.smithing_anvil": "Smithing Anvil",
+  "block.lw.writing_desk": "Writing Desk",
+  "block.lw.fletching_bench": "Fletching Bench",
+  "block.lw.village_bell": "Village Bell",
+  "creature.lw.villager": "Villager",
+  "profession.none": "Villager",
+  "profession.farmer": "Farmer",
+  "profession.smith": "Smith",
+  "profession.scribe": "Scribe",
+  "profession.fletcher": "Fletcher",
+  "command.structure.no_room": "No room for a village here (water or rough ground). Try somewhere flatter.",
+  "command.structure.village": "Built a village: {houses} houses, {villagers} villagers."
 }

@@ -148,7 +148,7 @@ test('creatures: passive animals spawn near players in daylight up to a cap', as
   const p = me(h);
   h.server.creatures.spawningEnabled = true;
   // Try many spawn attempts directly (the natural spawner does one per second).
-  const defs = [...content().creatures.defs.values()].filter((d) => d.category === 'passive');
+  const defs = [...content().creatures.defs.values()].filter((d) => d.category === 'passive' && d.spawn);
   let placed = 0;
   for (let i = 0; i < 400 && placed === 0; i++) {
     const a = (i / 400) * Math.PI * 2 * 7;
@@ -157,7 +157,7 @@ test('creatures: passive animals spawn near players in daylight up to a cap', as
   assert.ok(placed > 0, 'some animals found suitable ground');
   for (const cr of h.server.creatures.all.values()) {
     // One mid-hop (or swimming) right now says nothing about where it spawned.
-    if (!cr.onGround || cr.inWater) continue;
+    if (!cr.onGround || cr.inWater || !cr.def.spawn) continue;
     const below = content().blocks.defOf(h.server.world.getState(Math.floor(cr.x), Math.floor(cr.y) - 1, Math.floor(cr.z))).id;
     assert.ok(cr.def.spawn!.on.includes(below), `${cr.def.id} spawned on ${below}`);
   }

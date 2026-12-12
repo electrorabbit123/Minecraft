@@ -96,6 +96,8 @@ export interface ClientCreature {
   dyingAt: number | null;
   baby: boolean;
   tamed: boolean;
+  /** A villager asleep in bed (drawn lying down). */
+  sleeping?: boolean;
 }
 
 /** Reach for hitting creatures in survival. */
@@ -683,7 +685,7 @@ export class ClientGame {
         const def = this.content.creatures.get(msg.kind);
         if (!def) break;
         const now = performance.now();
-        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, loveAt: -1e9, dyingAt: null, baby: msg.baby, tamed: msg.tamed });
+        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, loveAt: -1e9, dyingAt: null, baby: msg.baby, tamed: msg.tamed, sleeping: msg.sleeping === true });
         break;
       }
       case 'creatureMove': {
@@ -718,6 +720,8 @@ export class ClientGame {
         if (c && msg.event === 'attack') c.attackAt = performance.now();
         if (c && msg.event === 'love') c.loveAt = performance.now();
         if (c && msg.event === 'grown') c.baby = false;
+        if (c && msg.event === 'sleep') c.sleeping = true;
+        if (c && msg.event === 'wake') c.sleeping = false;
         break;
       }
       case 'projectiles': {
@@ -1353,7 +1357,7 @@ export class ClientGame {
       const light = this.world.getLight(Math.floor(x), Math.floor(y + c.def.height * 0.5), Math.floor(z));
       const dying = c.dyingAt === null ? 0 : Math.min(1, (now - c.dyingAt) / (DEATH_MS * 0.6));
       const swing = now - c.attackAt < 350 ? Math.sin(((now - c.attackAt) / 350) * Math.PI) : 0;
-      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200 }, light >> 4, light & 15);
+      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200, lying: c.sleeping === true }, light >> 4, light & 15);
     }
     // Projectiles: a thin shaft pointing along its flight.
     for (const pr of this.projectiles.values()) {
