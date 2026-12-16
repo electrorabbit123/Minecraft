@@ -11,6 +11,7 @@
  */
 import type { RecipeBook } from '../../crafting/recipes.ts';
 import type { ItemRegistry } from '../../items/items.ts';
+import { spreadPlan } from '../../items/inventory.ts';
 import type { WindowMsg, WireStack } from '../../net/protocol.ts';
 import { t } from '../i18n.ts';
 import { el } from './dom.ts';
@@ -18,7 +19,7 @@ import { itemNameKey, renderStack, type BlockIcons } from './hud.ts';
 import { RecipeBookView } from './recipeBook.ts';
 
 export interface InventoryActions {
-  op(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor', slot: number, button?: number, hotbar?: number, all?: boolean): void;
+  op(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor' | 'spread', slot: number, button?: number, hotbar?: number, all?: boolean, slots?: number[]): void;
   close(): void;
   /** Recipe book: fill the grid with a recipe (`all` = as many as possible). */
   fill(recipe: string, all: boolean): void;
@@ -51,6 +52,8 @@ export class InventoryView {
   private msg: WindowMsg | null = null;
   private hovered = -1;
   private lastClick = { slot: -1, at: 0 };
+  /** A held stack being dragged over slots: left button splits it evenly, right drops one in each. */
+  private drag: { button: 0 | 1; slots: number[] } | null = null;
   private readonly book: RecipeBookView;
   /** Ingredients of a recipe the player is missing, shown faded in the grid; null when none. */
   private ghost: (string | null)[] | null = null;
@@ -79,6 +82,10 @@ export class InventoryView {
       if (e.target === this.root && this.msg?.cursor) this.actions.op('dropCursor', -1, 0, 0, e.button === 0);
     });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Releasing anywhere ends a drag (even outside the window).
+    window.addEventListener('mouseup', (e) => {
+      if (this.drag && (e.button === 2 ? 1 : 0) === this.drag.button) this.endDrag();
+    });
     this.root.addEventListener('keydown', (e) => this.onKey(e));
   }
 
@@ -144,13 +151,80 @@ export class InventoryView {
       e.preventDefault();
       e.stopPropagation();
       b.focus({ preventScroll: true });
-      this.click(index, e.button === 2 ? 1 : 0, e.shiftKey);
+      const button = e.button === 2 ? 1 : 0;
+      if (this.drag) return;
+      // Holding a stack: the click waits for the release, in case this becomes a drag.
+      if (!e.shiftKey && this.msg?.cursor && this.canTake(index)) {
+        this.drag = { button, slots: [index] };
+        return;
+      }
+      this.click(index, button, e.shiftKey);
     });
-    b.addEventListener('mouseenter', () => this.hover(index));
+    b.addEventListener('mouseenter', (e) => {
+      this.hover(index);
+      const d = this.drag;
+      if (!d || !(e.buttons & (d.button === 0 ? 1 : 2))) return;
+      if (d.slots.includes(index) || !this.canTake(index) || d.slots.length >= (this.msg?.cursor?.count ?? 0)) return;
+      d.slots.push(index);
+      this.renderDrag();
+    });
     b.addEventListener('focus', () => this.hover(index));
     b.addEventListener('mouseleave', () => this.hover(-1));
     this.slotEls.set(index, b);
     return b;
+  }
+
+  /** Whether the held stack could go into a slot (the server has the final say). */
+  private canTake(slot: number): boolean {
+    const msg = this.msg;
+    const held = msg?.cursor;
+    if (!msg || !held) return false;
+    const out = msg.ranges.output;
+    if (out && slot >= out[0] && slot < out[1]) return false;
+    const s = msg.slots[slot] ?? null;
+    return !s || (s.item === held.item && JSON.stringify(s.data ?? null) === JSON.stringify(held.data ?? null) && s.count < this.items.maxStack(s.item));
+  }
+
+  /** What the drag would leave in each slot and in the hand, shown until it is released. */
+  private dragPreview(): { slots: Map<number, WireStack>; cursor: WireStack | null } | null {
+    const d = this.drag;
+    const held = this.msg?.cursor;
+    if (!d || !held || d.slots.length < 2) return null;
+    const max = this.items.maxStack(held.item);
+    const rooms = d.slots.map((i) => max - (this.msg!.slots[i]?.count ?? 0));
+    const plan = spreadPlan(held.count, rooms, d.button);
+    const slots = new Map<number, WireStack>();
+    let given = 0;
+    d.slots.forEach((i, k) => {
+      given += plan[k]!;
+      slots.set(i, { ...held, count: (this.msg!.slots[i]?.count ?? 0) + plan[k]! });
+    });
+    return { slots, cursor: held.count - given > 0 ? { ...held, count: held.count - given } : null };
+  }
+
+  private renderDrag(): void {
+    const preview = this.dragPreview();
+    if (!preview || !this.msg) return;
+    for (const [i, stack] of preview.slots) {
+      const b = this.slotEls.get(i);
+      if (!b) continue;
+      renderStack(b, stack, this.icons, this.items);
+      b.classList.add('drag-target');
+    }
+    renderStack(this.cursorEl, preview.cursor, this.icons, this.items);
+  }
+
+  private endDrag(): void {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+    for (const b of this.slotEls.values()) b.classList.remove('drag-target');
+    if (d.slots.length >= 2) {
+      this.actions.op('spread', d.slots[0]!, d.button, 0, false, d.slots);
+      this.lastClick = { slot: -1, at: 0 };
+    } else this.click(d.slots[0]!, d.button, false);
+    // Back to what the server last said until its answer arrives.
+    if (this.msg) this.update(this.msg);
   }
 
   private click(slot: number, button: 0 | 1, shift: boolean): void {
@@ -268,6 +342,7 @@ export class InventoryView {
     this.cursorEl.hidden = !msg.cursor;
     this.book.update(msg);
     this.renderGhost();
+    this.renderDrag();
     if (msg.kind === 'trade' && msg.trade) this.renderOffers(msg.trade);
     if (msg.kind === 'furnace') {
       this.gauges.hidden = false;

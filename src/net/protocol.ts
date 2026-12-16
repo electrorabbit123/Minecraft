@@ -148,11 +148,13 @@ export interface CloseWindowMsg {
 export interface WindowOpMsg {
   t: 'windowOp';
   window: number;
-  op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor';
+  op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor' | 'spread';
   slot: number;
   button: number;
   hotbar: number;
   all: boolean;
+  /** 'spread': the slots dragged over, in order. */
+  slots?: number[];
 }
 /** Recipe book: fill the open window's grid with a recipe's ingredients (`all` = as many as possible). */
 /** Choose a villager's offer in an open trade window (the payment is moved into place). */
@@ -692,10 +694,16 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (!isInt(raw.window, 0, 1e9)) return null;
       return { t: 'closeWindow', window: raw.window };
     case 'windowOp': {
-      const ops = ['click', 'shift', 'swap', 'drop', 'collect', 'dropCursor'];
+      const ops = ['click', 'shift', 'swap', 'drop', 'collect', 'dropCursor', 'spread'];
       if (!isInt(raw.window, 0, 1e9) || typeof raw.op !== 'string' || !ops.includes(raw.op)) return null;
       if (!isInt(raw.slot, -1, 255) || !isInt(raw.button, 0, 1) || !isInt(raw.hotbar, 0, 8) || typeof raw.all !== 'boolean') return null;
-      return { t: 'windowOp', window: raw.window, op: raw.op as WindowOpMsg['op'], slot: raw.slot, button: raw.button, hotbar: raw.hotbar, all: raw.all };
+      const msg: WindowOpMsg = { t: 'windowOp', window: raw.window, op: raw.op as WindowOpMsg['op'], slot: raw.slot, button: raw.button, hotbar: raw.hotbar, all: raw.all };
+      if (raw.op === 'spread') {
+        const slots = raw.slots;
+        if (!Array.isArray(slots) || slots.length < 1 || slots.length > 64 || !slots.every((s) => isInt(s, 0, 255))) return null;
+        msg.slots = slots as number[];
+      }
+      return msg;
     }
     case 'tradeSelect':
       if (!isInt(raw.window, 0, 1e9) || !isInt(raw.index, 0, 63)) return null;

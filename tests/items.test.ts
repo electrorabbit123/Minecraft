@@ -277,6 +277,46 @@ test('inventory: chest and furnace windows route items by slot rules', () => {
   assert.equal(fw.apply({ op: 'click', slot: 1, button: 0 }).ok, false);
 });
 
+test('inventory: dragging a held stack splits it evenly, or drops one in each slot', () => {
+  const { items, recipes } = content();
+  const inv = createPlayerInventory();
+  const chest = new Container(27);
+  const { window: w, layout } = chestWindow(5, items, inv, chest);
+  const c0 = layout.ranges.container![0];
+  // 64 over three empty slots: 21 each, one left in hand.
+  w.cursor = stack('lw:dirt', 64);
+  assert.ok(w.apply({ op: 'spread', slots: [c0, c0 + 1, c0 + 2], button: 0 }).ok);
+  assert.deepEqual(chest.slots.slice(0, 3), [stack('lw:dirt', 21), stack('lw:dirt', 21), stack('lw:dirt', 21)]);
+  assert.deepEqual(w.cursor, stack('lw:dirt', 1));
+  // Onto partly full stacks: each takes its share, capped by its room (the rest stays held).
+  chest.slots[3] = stack('lw:dirt', 60);
+  w.cursor = stack('lw:dirt', 20);
+  assert.ok(w.apply({ op: 'spread', slots: [c0 + 3, c0 + 4], button: 0 }).ok);
+  assert.deepEqual([chest.slots[3], chest.slots[4]], [stack('lw:dirt', 64), stack('lw:dirt', 10)]);
+  assert.deepEqual(w.cursor, stack('lw:dirt', 6));
+  // Right button: one apiece; slots holding something else are skipped.
+  chest.slots[5] = stack('lw:cobble', 3);
+  assert.ok(w.apply({ op: 'spread', slots: [c0 + 5, c0 + 6, c0 + 7, c0 + 6], button: 1 }).ok);
+  assert.deepEqual([chest.slots[5], chest.slots[6], chest.slots[7]], [stack('lw:cobble', 3), stack('lw:dirt', 1), stack('lw:dirt', 1)]);
+  assert.deepEqual(w.cursor, stack('lw:dirt', 4));
+  // More slots than items: only the first few are used; the hand empties.
+  assert.ok(w.apply({ op: 'spread', slots: [c0 + 8, c0 + 9, c0 + 10, c0 + 11, c0 + 12, c0 + 13], button: 0 }).ok);
+  assert.equal(w.cursor, null);
+  assert.deepEqual(chest.slots.slice(8, 14), [stack('lw:dirt', 1), stack('lw:dirt', 1), stack('lw:dirt', 1), stack('lw:dirt', 1), null, null]);
+  // Nothing held, bad slots, or nowhere it fits: no effect.
+  assert.equal(w.apply({ op: 'spread', slots: [c0 + 20, c0 + 21], button: 0 }).ok, false);
+  w.cursor = stack('lw:dirt', 5);
+  assert.equal(w.apply({ op: 'spread', slots: [999], button: 0 }).ok, false);
+  assert.equal(w.apply({ op: 'spread', slots: [c0 + 5], button: 0 }).ok, false, 'only a slot of cobble');
+  // Crafting outputs never take a drag.
+  const grid = new Container(4);
+  const { window: pw, layout: pl } = playerWindow(6, items, recipes, createPlayerInventory(), grid);
+  pw.cursor = stack('lw:alder_planks', 8);
+  assert.ok(pw.apply({ op: 'spread', slots: [pl.ranges.output![0], pl.ranges.grid![0], pl.ranges.grid![0] + 1], button: 0 }).ok);
+  assert.deepEqual(grid.slots.slice(0, 2), [stack('lw:alder_planks', 4), stack('lw:alder_planks', 4)]);
+  assert.equal(pw.cursor, null);
+});
+
 test('inventory fuzz: random operations never create or destroy items', () => {
   const { items, recipes } = content();
   const rng = new Random(77);
@@ -300,10 +340,10 @@ test('inventory fuzz: random operations never create or destroy items', () => {
     };
     let ledger = count();
     for (let step = 0; step < 300; step++) {
-      const kind = rng.int(6);
+      const kind = rng.int(7);
       const slot = rng.int(w.slots.length + 2) - 1;
       const op: InventoryOp =
-        kind === 0 ? { op: 'click', slot, button: rng.int(2) as 0 | 1 } : kind === 1 ? { op: 'shift', slot } : kind === 2 ? { op: 'swap', slot, hotbar: rng.int(10) } : kind === 3 ? { op: 'collect', slot } : kind === 4 ? { op: 'drop', slot, all: rng.chance(0.5) } : { op: 'dropCursor', all: rng.chance(0.5) };
+        kind === 0 ? { op: 'click', slot, button: rng.int(2) as 0 | 1 } : kind === 1 ? { op: 'shift', slot } : kind === 2 ? { op: 'swap', slot, hotbar: rng.int(10) } : kind === 3 ? { op: 'collect', slot } : kind === 4 ? { op: 'drop', slot, all: rng.chance(0.5) } : kind === 5 ? { op: 'dropCursor', all: rng.chance(0.5) } : { op: 'spread', slots: Array.from({ length: 1 + rng.int(6) }, () => rng.int(w.slots.length + 2) - 1), button: rng.int(2) as 0 | 1 };
       const r = w.apply(op);
       const now = count();
       if (r.ok) {

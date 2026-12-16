@@ -128,6 +128,8 @@ export type InventoryOp =
   | { op: 'drop'; slot: number; all: boolean }
   | { op: 'collect'; slot: number }
   | { op: 'dropCursor'; all: boolean }
+  /** Drag the held stack over slots: split it evenly (left button) or one in each (right). */
+  | { op: 'spread'; slots: readonly number[]; button: 0 | 1 }
   /**
    * Recipe book fill (server-built, never sent raw by clients): empties `targets` into `sources`,
    * then moves the chosen ingredients from `sources` into `targets`: one set, or as many as
@@ -147,6 +149,21 @@ export interface OpResult {
 const tally = (into: Map<string, number>, s: ItemStack | null, sign: number): void => {
   if (!s) return;
   into.set(s.item, (into.get(s.item) ?? 0) + s.count * sign);
+};
+
+/**
+ * How a held stack of `count` spreads over slots with `rooms` space left each (in drag order):
+ * evenly with the left button (the remainder stays held), one apiece with the right. A drag over
+ * more slots than there are items only uses the first `count` of them, as you cannot split
+ * fewer items than that. Returns how many go into each slot.
+ */
+export const spreadPlan = (count: number, rooms: readonly number[], button: 0 | 1): number[] => {
+  const out = rooms.map(() => 0);
+  const used = rooms.map((r, i) => (r > 0 ? i : -1)).filter((i) => i >= 0).slice(0, count);
+  if (used.length === 0) return out;
+  const each = button === 0 ? Math.floor(count / used.length) : 1;
+  for (const i of used) out[i] = Math.min(each, rooms[i]!);
+  return out;
 };
 
 export class Window {
@@ -345,6 +362,32 @@ export class Window {
         const n = op.all ? cursor.count : 1;
         dropped.push({ ...cloneStack(cursor), count: n });
         cursor = cursor.count - n > 0 ? { ...cursor, count: cursor.count - n } : null;
+        break;
+      }
+      case 'spread': {
+        if (!cursor) return fail('nothing held');
+        if (op.button !== 0 && op.button !== 1) return fail('bad button');
+        if (!Array.isArray(op.slots) || op.slots.length === 0 || op.slots.length > n || !op.slots.every(validSlot)) return fail('bad slots');
+        const slots = [...new Set(op.slots)];
+        const held = cursor;
+        // Slots that cannot take the held item get nothing (as if the drag skipped them).
+        const rooms = slots.map((i) => {
+          const s = getD(i);
+          if (this.slots[i]!.role === 'output' || !this.allows(i, held)) return 0;
+          if (!s) return this.slotLimit(i, held);
+          return canMerge(s, held) ? Math.max(0, this.slotLimit(i, s) - s.count) : 0;
+        });
+        const plan = spreadPlan(held.count, rooms, op.button);
+        let given = 0;
+        slots.forEach((i, k) => {
+          const put = plan[k]!;
+          if (put <= 0) return;
+          const s = getD(i);
+          setD(i, s ? { ...s, count: s.count + put } : { ...cloneStack(held), count: put });
+          given += put;
+        });
+        if (given === 0) return fail('nowhere to put it');
+        cursor = held.count - given > 0 ? { ...held, count: held.count - given } : null;
         break;
       }
       case 'collect': {

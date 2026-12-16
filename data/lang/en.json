@@ -316,7 +316,7 @@
   "inventory.furnace_fuel": "Fuel",
   "inventory.fuel_left": "Fuel left",
   "inventory.progress": "Smelting progress",
-  "inventory.hint": "Left click: take or place all. Right click: half or one. Shift-click: move. 1–9: swap with hotbar. Q: drop. Arrow keys and Enter work too.",
+  "inventory.hint": "Left click: take or place all. Right click: half or one. Drag a held stack over slots: left splits it evenly, right drops one in each. Shift-click: move. 1–9: swap with hotbar. Q: drop. Arrow keys and Enter work too.",
   "command.gamemode.help": "Changes your game mode: survival, creative or spectator.",
   "command.gamemode.set": "Game mode set to {mode}.",
   "item.lw.copper_helm": "Copper Helm",

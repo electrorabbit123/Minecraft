@@ -299,7 +299,9 @@ export class ItemSystem {
             ? { op: 'drop', slot: msg.slot, all: msg.all }
             : msg.op === 'dropCursor'
               ? { op: 'dropCursor', all: msg.all }
-              : { op: msg.op, slot: msg.slot };
+              : msg.op === 'spread'
+                ? { op: 'spread', slots: msg.slots ?? [], button: msg.button as 0 | 1 }
+                : { op: msg.op, slot: msg.slot };
     const outputBefore = open.be?.type === 'furnace' ? (open.be.container.slots[2]?.count ?? 0) : 0;
     const result = open.window.apply(op);
     open.dirty = true;

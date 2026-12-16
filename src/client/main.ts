@@ -125,7 +125,7 @@ class App {
       this.touch.bindHotbar(this.hud.hotbarElement, (slot) => this.game?.selectSlot(slot));
     }
     this.inventoryView = new InventoryView(this.content.items, this.content.recipes, this.icons, {
-      op: (op, slot, button, hotbar, all) => this.game?.windowOp(op, slot, button, hotbar, all),
+      op: (op, slot, button, hotbar, all, slots) => this.game?.windowOp(op, slot, button, hotbar, all, slots),
       close: () => this.game?.closeWindow(),
       fill: (recipe, all) => this.game?.fillRecipe(recipe, all),
       selectTrade: (index) => this.game?.selectTrade(index),

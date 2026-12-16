@@ -1126,9 +1126,9 @@ export class ClientGame {
     this.endpoint?.send({ t: 'fillRecipe', window: this.window.window, recipe, all });
   }
 
-  windowOp(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor', slot: number, button = 0, hotbar = 0, all = false): void {
+  windowOp(op: 'click' | 'shift' | 'swap' | 'drop' | 'collect' | 'dropCursor' | 'spread', slot: number, button = 0, hotbar = 0, all = false, slots?: number[]): void {
     if (!this.window) return;
-    this.endpoint?.send({ t: 'windowOp', window: this.window.window, op, slot, button, hotbar, all });
+    this.endpoint?.send(slots ? { t: 'windowOp', window: this.window.window, op, slot, button, hotbar, all, slots } : { t: 'windowOp', window: this.window.window, op, slot, button, hotbar, all });
   }
 
   /* ---------------------------------------------------------------------------------------- */
