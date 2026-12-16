@@ -105,6 +105,32 @@ try {
   await page.waitForFunction(`window.__lw.app.screens.active !== null`, undefined, { timeout: 5000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${shots}/02-inventory.png` });
+  // Drag to split by touch: pick up a stack, then slide a finger over three slots.
+  await page.evaluate(`document.querySelector('.inv-close').click()`);
+  await page.waitForTimeout(200);
+  await page.evaluate(`${g}.sendCommand('/gamemode survival')`);
+  await page.evaluate(`${g}.sendCommand('/give cobble 30')`);
+  await page.waitForTimeout(400);
+  await tap('.touch-btn.t-inventory');
+  await page.waitForSelector('.inv-slot.role-hotbar', { timeout: 5000 });
+  await page.waitForTimeout(300);
+  await tap('.inv-slot.role-hotbar');
+  await page.waitForFunction(`!!document.querySelector('.inventory.holding')`, undefined, { timeout: 3000 });
+  const slotAt = (i: number): Promise<{ x: number; y: number }> => page.evaluate(`(() => { const r = document.querySelectorAll('.inv-slot.role-storage')[${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const s0 = await slotAt(0);
+  await touch('touchStart', [{ ...s0, id: 2 }]);
+  for (let i = 1; i <= 2; i++) {
+    const a = await slotAt(i - 1), b = await slotAt(i);
+    for (let k = 1; k <= 4; k++) {
+      await touch('touchMove', [{ x: a.x + ((b.x - a.x) * k) / 4, y: a.y + ((b.y - a.y) * k) / 4, id: 2 }]);
+      await page.waitForTimeout(30);
+    }
+  }
+  await page.screenshot({ path: `${shots}/03-touch-drag.png` });
+  await touch('touchEnd', []);
+  await page.waitForTimeout(500);
+  const split = await page.evaluate(`[...document.querySelectorAll('.inv-slot.role-storage')].slice(0, 3).map((e) => e.textContent.trim()).join(',')`);
+  check(split === '10,10,10', `dragging a finger over slots splits the held stack evenly (${split})`);
   await page.evaluate(`document.querySelector('.inv-close').click()`);
   await page.waitForFunction(`window.__lw.app.screens.active === null`, undefined, { timeout: 5000 }).then(() => check(true, 'the inventory opens and closes by touch'), () => check(false, 'the inventory opens and closes by touch'));
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

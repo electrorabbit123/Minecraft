@@ -40,7 +40,8 @@ Known limitations
   per-stack durability and names, validated sanitising of every stack from saves or the network.
 - Inventory: player inventory (hotbar, storage, armor, off-hand), transactional window ops with
   item-conservation checks (fuzz-tested), click/split/merge/swap/shift/double-click/drop, and
-  dragging a held stack over slots (left: split evenly, remainder stays held; right: one in each).
+  dragging a held stack over slots with the mouse or a finger (left/finger: split evenly, the
+  remainder stays held; right: one in each).
 - Crafting: shaped (offset and mirrored), shapeless, tags, processing (smelting/smoking/blasting),
   cutting, upgrade (keeps name and wear); startup validation including duplication-loop detection;
   ingredient/output index for search; 2x2 inventory grid and 3x3 workbench; upgrades (e.g.

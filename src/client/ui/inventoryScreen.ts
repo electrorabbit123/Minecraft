@@ -53,7 +53,7 @@ export class InventoryView {
   private hovered = -1;
   private lastClick = { slot: -1, at: 0 };
   /** A held stack being dragged over slots: left button splits it evenly, right drops one in each. */
-  private drag: { button: 0 | 1; slots: number[] } | null = null;
+  private drag: { button: 0 | 1; slots: number[]; pointer: number } | null = null;
   private readonly book: RecipeBookView;
   /** Ingredients of a recipe the player is missing, shown faded in the grid; null when none. */
   private ghost: (string | null)[] | null = null;
@@ -82,10 +82,19 @@ export class InventoryView {
       if (e.target === this.root && this.msg?.cursor) this.actions.op('dropCursor', -1, 0, 0, e.button === 0);
     });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
-    // Releasing anywhere ends a drag (even outside the window).
-    window.addEventListener('mouseup', (e) => {
-      if (this.drag && (e.button === 2 ? 1 : 0) === this.drag.button) this.endDrag();
+    // A drag follows its pointer (mouse or finger) over the slots, and ends wherever it is
+    // released, even outside the window. A finger stays "captured" by the slot it started on, so
+    // the slot under it is looked up by position.
+    window.addEventListener('pointermove', (e) => {
+      if (!this.drag || e.pointerId !== this.drag.pointer) return;
+      const slotEl = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.inv-slot');
+      if (slotEl?.dataset.slot !== undefined) this.dragOver(Number(slotEl.dataset.slot));
     });
+    const release = (e: PointerEvent): void => {
+      if (this.drag && e.pointerId === this.drag.pointer) this.endDrag();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
     this.root.addEventListener('keydown', (e) => this.onKey(e));
   }
 
@@ -147,7 +156,10 @@ export class InventoryView {
 
   private makeSlot(index: number, range: string): HTMLButtonElement {
     const b = el('button', { type: 'button', class: `inv-slot role-${range}`, 'data-slot': String(index) });
-    b.addEventListener('mousedown', (e) => {
+    // Pointer events cover the mouse and touch alike (and stop the browser's imitation mouse
+    // events after a tap, so a tap is one click).
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.button !== 2) return;
       e.preventDefault();
       e.stopPropagation();
       b.focus({ preventScroll: true });
@@ -155,23 +167,25 @@ export class InventoryView {
       if (this.drag) return;
       // Holding a stack: the click waits for the release, in case this becomes a drag.
       if (!e.shiftKey && this.msg?.cursor && this.canTake(index)) {
-        this.drag = { button, slots: [index] };
+        this.drag = { button, slots: [index], pointer: e.pointerId };
         return;
       }
       this.click(index, button, e.shiftKey);
     });
-    b.addEventListener('mouseenter', (e) => {
-      this.hover(index);
-      const d = this.drag;
-      if (!d || !(e.buttons & (d.button === 0 ? 1 : 2))) return;
-      if (d.slots.includes(index) || !this.canTake(index) || d.slots.length >= (this.msg?.cursor?.count ?? 0)) return;
-      d.slots.push(index);
-      this.renderDrag();
-    });
+    b.addEventListener('mouseenter', () => this.hover(index));
     b.addEventListener('focus', () => this.hover(index));
     b.addEventListener('mouseleave', () => this.hover(-1));
     this.slotEls.set(index, b);
     return b;
+  }
+
+  /** The drag passes over a slot: it joins the drag if the held stack could go there. */
+  private dragOver(index: number): void {
+    const d = this.drag;
+    if (!d || d.slots.includes(index) || !this.canTake(index) || d.slots.length >= (this.msg?.cursor?.count ?? 0)) return;
+    d.slots.push(index);
+    this.hover(index);
+    this.renderDrag();
   }
 
   /** Whether the held stack could go into a slot (the server has the final say). */
@@ -340,6 +354,8 @@ export class InventoryView {
     }
     renderStack(this.cursorEl, msg.cursor, this.icons, this.items);
     this.cursorEl.hidden = !msg.cursor;
+    // While a stack is held, a finger on the slots drags it rather than scrolling the window.
+    this.root.classList.toggle('holding', msg.cursor !== null);
     this.book.update(msg);
     this.renderGhost();
     this.renderDrag();
