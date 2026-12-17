@@ -70,6 +70,8 @@ export interface SurvivalHooks {
 }
 
 export class SurvivalSystem {
+  /** The dimension's gravity relative to the overworld (scales fall damage). */
+  gravityScale = 1;
   private readonly content: GameContent;
   private readonly world: World;
   private readonly items: ItemSystem;
@@ -147,7 +149,8 @@ export class SurvivalSystem {
     } else if (!grounded) {
       v.fallFrom = Math.max(v.fallFrom ?? p.y, p.y, from.y);
     } else if (v.fallFrom !== null) {
-      const amount = fallDamage(v.fallFrom, p.y);
+      // A fall hurts by the speed it ends at, so lighter gravity softens it.
+      const amount = fallDamage(p.y + (v.fallFrom - p.y) * this.gravityScale, p.y);
       p.stats.add('distance_fallen', Math.round(Math.max(0, v.fallFrom - p.y) * 100));
       // Landing hard on farmland tramples it.
       if (v.fallFrom - p.y > 0.9) this.hooks.onLand?.(p, Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z));

@@ -30,7 +30,7 @@ import { describeError } from '../core/errors.ts';
 import { getLogger, logHub } from '../core/log.ts';
 import { AABB, clamp, lerp } from '../core/math.ts';
 import { resolvePlacement } from '../blocks/placement.ts';
-import type { GameContent } from '../content/content.ts';
+import type { DimensionDef, GameContent } from '../content/content.ts';
 import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
 import { SURVIVAL, type Difficulty } from '../survival/vitals.ts';
 import { breakTicks } from '../items/mining.ts';
@@ -51,7 +51,7 @@ import { ChestTracker } from './render/chests.ts';
 import { addBobber, addCreature, addLine, addProjectile, rayHitsBox } from './render/creatureModel.ts';
 import type { CreatureDef } from '../entities/creatures.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
-import { computeSky, dayFraction, type Rgb } from './render/sky.ts';
+import { computeFixedSky, computeSky, dayFraction, type Rgb } from './render/sky.ts';
 import type { Settings } from './settings.ts';
 
 const log = getLogger('client');
@@ -129,6 +129,8 @@ export interface GameCallbacks {
   onOpenBook(view: { pages: string[]; title?: string; author?: string; editable: boolean }): void;
   /** The session cannot continue (worker crashed, rejected, world failed to open). */
   onFatal(key: string, detail: string): void;
+  /** The player is travelling to another dimension (its terrain loads behind the loading screen). */
+  onTravel?(dimension: string): void;
 }
 
 export interface DebugInfo {
@@ -246,6 +248,9 @@ export class ClientGame {
   private dayTimeAt = 0;
   private timeFrozen = false;
   private dayLength = 24000;
+  /** The dimension the player is in, and its world border (none until the server says). */
+  private dim: DimensionDef;
+  border: { x: number; z: number; radius: number } | null = null;
   private skyColor: Rgb = [0.5, 0.7, 0.95];
   private fogColor: Rgb = [0.75, 0.85, 0.95];
   private frameMsAvg = 16;
@@ -268,6 +273,7 @@ export class ClientGame {
     this.input = input;
     this.callbacks = callbacks;
     const dim = content.dimensions.get('lw:overworld')!;
+    this.dim = dim;
     this.world = new World(content.blocks, dim);
     this.light = new LightEngine(this.world);
     this.renderer = new Renderer(canvas, tiles, dim.minY, settings.anisotropy);
@@ -511,6 +517,7 @@ export class ClientGame {
       case 'welcome':
         this.mode = msg.mode;
         this.dayLength = msg.dayLength;
+        this.dim = this.content.dimensions.get(msg.dimension) ?? this.dim;
         this.callbacks.onModeChange(msg.mode);
         if (msg.recoveredFromCrash) this.callbacks.onNotice('warn', 'notice.recovered_from_crash');
         break;
@@ -588,11 +595,13 @@ export class ClientGame {
         this.chests.setOpen(msg.x, msg.y, msg.z, msg.open);
         break;
       case 'unload':
-        this.world.removeChunk(msg.cx, msg.cz);
-        for (const [k, d] of this.decor) if (Math.floor(d.x / 16) === msg.cx && Math.floor(d.z / 16) === msg.cz) this.decor.delete(k);
-        this.decals.prune(this.decor);
-        this.chests.removeChunk(msg.cx, msg.cz);
-        this.scheduler.removeChunk(msg.cx, msg.cz);
+        this.unloadChunk(msg.cx, msg.cz);
+        break;
+      case 'dimension':
+        this.travelTo(msg.id, msg.dayLength);
+        break;
+      case 'border':
+        this.border = { x: msg.x, z: msg.z, radius: msg.radius };
         break;
       case 'piston': {
         const now = performance.now();
@@ -841,6 +850,7 @@ export class ClientGame {
       // A buffered press counts as a jump even if the key was released before this tick ran.
       const jump = input.consumePress('jump', performance.now()) || input.isDown('jump');
       stepPlayer(body, { forward, strafe, jump, sprint: sprinting, crouch: input.isDown('crouch'), using }, this.world, this.content.blocks, cfg, this.mode);
+      this.keepInsideBorder();
     }
     this.curEye = eyeHeight(body, cfg);
 
@@ -1072,14 +1082,74 @@ export class ClientGame {
   private physicsWithEffects(): PhysicsConfig {
     const speed = this.attributes.movement_speed ?? 1;
     const jump = this.attributes.jump_boost ?? 0;
-    if (speed === 1 && jump === 0) return this.content.physics;
-    const key = `${speed}|${jump}`;
+    const gravity = this.dim.gravityScale;
+    if (speed === 1 && jump === 0 && gravity === 1) return this.content.physics;
+    const key = `${speed}|${jump}|${gravity}`;
     if (this.effectPhysicsKey !== key) {
       const base = this.content.physics;
-      this.effectPhysics = { ...base, movement: { ...base.movement, walkAcceleration: base.movement.walkAcceleration * speed, jumpImpulse: base.movement.jumpImpulse + jump } };
+      const m = base.movement;
+      // A dimension's gravity scales how fast bodies fall (and the fastest they can).
+      this.effectPhysics = { ...base, movement: { ...m, walkAcceleration: m.walkAcceleration * speed, jumpImpulse: m.jumpImpulse + jump, gravity: m.gravity * gravity, terminalVelocity: m.terminalVelocity * Math.sqrt(gravity) } };
       this.effectPhysicsKey = key;
     }
     return this.effectPhysics!;
+  }
+
+  /** Forgets one chunk and everything drawn from it. */
+  private unloadChunk(cx: number, cz: number): void {
+    this.world.removeChunk(cx, cz);
+    for (const [k, d] of this.decor) if (Math.floor(d.x / 16) === cx && Math.floor(d.z / 16) === cz) this.decor.delete(k);
+    this.decals.prune(this.decor);
+    this.chests.removeChunk(cx, cz);
+    this.scheduler.removeChunk(cx, cz);
+  }
+
+  /**
+   * Off to another dimension: everything of the old one goes (terrain, creatures, items, signs),
+   * and the new one loads behind the loading screen until the server places the player.
+   */
+  private travelTo(id: string, dayLength: number): void {
+    const def = this.content.dimensions.get(id);
+    if (!def) {
+      log.error('The server sent an unknown dimension', { id });
+      return;
+    }
+    for (const c of [...this.world.allChunks()]) this.unloadChunk(c.cx, c.cz);
+    this.creatures.clear();
+    this.entities.clear();
+    this.projectiles.clear();
+    this.decor.clear();
+    this.decals.prune(this.decor);
+    this.outlines = [];
+    this.dim = def;
+    this.dayLength = dayLength;
+    this.border = null;
+    this.spawned = false;
+    this.stage = 'terrain';
+    this.body.vx = this.body.vy = this.body.vz = 0;
+    this.callbacks.onTravel?.(id);
+  }
+
+  /** Current dimension id. */
+  get dimensionId(): string {
+    return this.dim.id;
+  }
+
+  /** Keeps the body inside the world border (the server enforces it too; this avoids rubber-banding). */
+  private keepInsideBorder(): void {
+    const b = this.border;
+    if (!b) return;
+    const half = this.content.physics.player.width / 2;
+    const r = b.radius - half;
+    const body = this.body;
+    if (body.x < b.x - r || body.x > b.x + r) {
+      body.x = Math.max(b.x - r, Math.min(b.x + r, body.x));
+      body.vx = 0;
+    }
+    if (body.z < b.z - r || body.z > b.z + r) {
+      body.z = Math.max(b.z - r, Math.min(b.z + r, body.z));
+      body.vz = 0;
+    }
   }
 
   /** Asks the server for the player's statistics (answered through onStats). */
@@ -1224,7 +1294,10 @@ export class ClientGame {
         this.fogColor[i] = lerp(this.fogColor[i]!, biome.fogColor[i]! / 255, k);
       }
     }
-    const sky = computeSky(dayFraction(dayTime, this.dayLength), Math.floor(dayTime / this.dayLength), this.skyColor, this.fogColor);
+    const sky =
+      this.dim.sky.mode === 'fixed'
+        ? computeFixedSky(this.dim.sky.light ?? 1, this.dim.sky.stars ?? 0, this.skyColor, this.fogColor)
+        : computeSky(dayFraction(dayTime, this.dayLength), Math.floor(dayTime / this.dayLength), this.skyColor, this.fogColor);
     this.applyWeatherToSky(sky, now, dt);
 
     let submerged: { color: [number, number, number]; density: number } | null = null;
@@ -1286,6 +1359,7 @@ export class ClientGame {
       gamma: this.settings.gamma,
       reducedMotion: this.settings.reducedMotion,
       selection,
+      border: this.border,
       entities: this.entityMesh.quads > 0 ? this.dynamicOf(this.entityMesh) : null,
       overlay: this.overlayMesh.quads > 0 ? this.dynamicOf(this.overlayMesh) : null,
       decals,

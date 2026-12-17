@@ -12,7 +12,7 @@
  * never treated as "no data".
  */
 import { ByteReader, ByteWriter, crc32, deflate, inflate } from '../../core/binary.ts';
-import { REGION_SIZE, chunkToRegion, chunkToRegionLocal } from '../../core/coords.ts';
+import { REGION_SIZE, WORLD_LIMIT, chunkToRegion, chunkToRegionLocal } from '../../core/coords.ts';
 import { GameError } from '../../core/errors.ts';
 import { getLogger } from '../../core/log.ts';
 import type { GameMode } from '../../physics/player.ts';
@@ -58,6 +58,8 @@ export interface WorldMeta {
   spawn: { x: number; y: number; z: number } | null;
   /** True while a server has the world open; still true on load means the last session crashed. */
   sessionOpen: boolean;
+  /** World borders set by command, by dimension id (others use the dimension's default). */
+  borders?: Record<string, { x: number; z: number; radius: number }>;
 }
 
 export interface PlayerRecord {
@@ -205,6 +207,19 @@ const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
     difficulty: (DIFFICULTIES as readonly unknown[]).includes(m.difficulty) ? (m.difficulty as Difficulty) : 'normal',
     spawn: spawn && typeof spawn.x === 'number' && typeof spawn.y === 'number' && typeof spawn.z === 'number' ? { x: spawn.x, y: spawn.y, z: spawn.z } : null,
     sessionOpen: m.sessionOpen === true,
+    borders: (() => {
+      // Only well-formed borders inside the coordinate limit survive; the rest fall back to defaults.
+      const out: Record<string, { x: number; z: number; radius: number }> = {};
+      const raw = m.borders;
+      if (typeof raw !== 'object' || raw === null) return out;
+      for (const [id, b] of Object.entries(raw as Record<string, unknown>)) {
+        const v = b as { x?: unknown; z?: unknown; radius?: unknown } | null;
+        if (!v || !/^[a-z0-9_]+:[a-z0-9_]+$/.test(id)) continue;
+        const ok = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
+        if (ok(v.x, -WORLD_LIMIT, WORLD_LIMIT) && ok(v.z, -WORLD_LIMIT, WORLD_LIMIT) && ok(v.radius, 16, WORLD_LIMIT)) out[id] = { x: v.x, z: v.z, radius: v.radius };
+      }
+      return out;
+    })(),
   };
 };
 

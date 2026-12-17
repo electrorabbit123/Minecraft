@@ -4,8 +4,7 @@
  */
 import { describeError } from '../core/errors.ts';
 import { parseSeed } from '../core/rng.ts';
-import { createGenerator, loadContent } from '../content/content.ts';
-import type { OverworldGenerator } from '../gen/overworld.ts';
+import { createGenerator, loadContent, type ChunkGenerator } from '../content/content.ts';
 import { encodeChunk } from '../world/chunkCodec.ts';
 import type { GenRequest, GenResponse } from './chunkSource.ts';
 
@@ -14,16 +13,25 @@ const content = loadContent();
 
 scope.onmessage = (ev) => {
   const port = ev.data.port;
-  let generator: OverworldGenerator | null = null;
+  let seedText: string | null = null;
+  // One generator per dimension, made on its first request.
+  const generators = new Map<string, ChunkGenerator>();
   port.onmessage = (msg: MessageEvent<GenRequest>) => {
     const req = msg.data;
     if (req.t === 'init') {
-      generator = createGenerator(content, req.dimension!, parseSeed(req.seedText!));
+      seedText = req.seedText!;
+      generators.clear();
       return;
     }
     const reply = (r: GenResponse, transfer: Transferable[] = []): void => port.postMessage(r, transfer);
     try {
-      if (!generator) throw new Error('generator not initialised');
+      if (seedText === null) throw new Error('generator not initialised');
+      const dim = req.dimension ?? 'lw:overworld';
+      let generator = generators.get(dim);
+      if (!generator) {
+        generator = createGenerator(content, dim, parseSeed(seedText));
+        generators.set(dim, generator);
+      }
       const chunk = generator.generateChunk(req.cx!, req.cz!);
       const data = encodeChunk(chunk, content.blocks, content.biomes, chunk.blockEntities.size > 0 || chunk.savedEntities.length > 0 ? 'save' : 'net', false);
       reply({ id: req.id!, data }, [data.buffer as ArrayBuffer]);

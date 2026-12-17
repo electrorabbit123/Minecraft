@@ -333,5 +333,29 @@ Known limitations
 - Tested in an emulated phone (tools/e2e-mobile.ts, part of `npm run ci`); not yet on real
   hardware.
 
-## M8-M12: not started
+## M8 Dimensions and bosses: in progress
+- Slice A (done): several dimensions at once. Each dimension has its own world, chunk loading,
+  saves (dim/<id>/ in the world store) and everything that lives in it (creatures, items,
+  fluids, fire, signals, machines, block entities); the server ticks each in turn, and one with
+  nobody in it only saves and unloads. Players are saved with the dimension they are in.
+- Dimension registry (data/dimensions.json): generator and its options, gravity, coordinate
+  scale, sky (a sun and moon, or one fixed light with stars), weather, day length, build limits,
+  default border, which creature categories spawn, whether beds work there, and the arrival
+  platform block. Content is checked at load; generators register by name (overworld, islands).
+- Experimental realm, development builds only: the Driftlands, floating grassy islands in a
+  lavender sky with low gravity (0.45: higher jumps, slower falls, softer landings, for creatures
+  and dropped items too). Beds do not work there; dying sends you home.
+- /dimension (list) and /dimension <id> [x y z] (operators). Without coordinates the position is
+  mapped by the two dimensions' coordinate scales. Arrival: where asked if free, else the nearest
+  safe spot, else a small platform (never inside terrain); a cooldown is set for portals.
+- World border per dimension: /worldborder [set <radius> | center <x> <z> | reset]. Saved with
+  the world. Movement, teleports, building, chunk generation, creatures and dropped items all
+  stay inside; a player left outside (the border moved) is put back in. Drawn as a glowing grid
+  when you are within 24 blocks of it. Coordinates are capped at 8,000,000 blocks.
+- Deviation: every dimension has the same stored height as the overworld (-64..191); a realm's
+  playable height comes from its build limits. This keeps one column layout for clients.
+- Not yet: portals and the underground realm (slice B); the endgame void realm, boss and boss
+  arena (slice C).
+
+## M9-M12: not started
 See docs/PLAN.md.

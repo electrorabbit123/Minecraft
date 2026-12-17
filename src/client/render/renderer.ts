@@ -45,6 +45,8 @@ export interface FrameState {
   reducedMotion: boolean;
   /** World-space selection boxes [minX,minY,minZ,maxX,maxY,maxZ,...] or null. */
   selection: number[] | null;
+  /** The world border (a square of half-size radius around x, z), drawn when the camera is near it. */
+  border?: { x: number; z: number; radius: number } | null;
   /** Per-frame geometry drawn with the cutout pass (dropped items). */
   entities?: DynamicMesh | null;
   /** Per-frame geometry drawn blended on top (breaking cracks). */
@@ -541,6 +543,7 @@ export class Renderer {
 
     /* ---- selection outline ---- */
     if (frame.selection && frame.selection.length >= 6) this.drawSelection(frame, viewProj);
+    if (frame.border) this.drawBorder(frame, viewProj);
 
     /* ---- translucent ---- */
     gl.useProgram(p.program);
@@ -593,6 +596,57 @@ export class Renderer {
     gl.drawArrays(gl.LINES, 0, verts.length / 3);
     gl.disable(gl.BLEND);
     this.stats.drawCalls++;
+  }
+
+  /**
+   * The world border: a grid of glowing lines on each side of the square that the camera is
+   * within BORDER_SHOW blocks of, fading in as it gets closer. Only the patch around the camera
+   * is drawn, so the cost does not depend on the size of the border.
+   */
+  private drawBorder(frame: FrameState, viewProj: Float32Array): void {
+    const b = frame.border!;
+    const SHOW = 24;
+    const SPAN = 28;
+    const ox = Math.floor(frame.x), oy = Math.floor(frame.y), oz = Math.floor(frame.z);
+    const x0 = b.x - b.radius, x1 = b.x + b.radius, z0 = b.z - b.radius, z1 = b.z + b.radius;
+    const sides: { axis: 'x' | 'z'; at: number; d: number }[] = [
+      { axis: 'x', at: x0, d: frame.x - x0 },
+      { axis: 'x', at: x1, d: x1 - frame.x },
+      { axis: 'z', at: z0, d: frame.z - z0 },
+      { axis: 'z', at: z1, d: z1 - frame.z },
+    ];
+    const gl = this.gl;
+    const p = this.lineProgram;
+    let used = false;
+    for (const side of sides) {
+      if (side.d > SHOW || side.d < -SHOW) continue;
+      const along = side.axis === 'x' ? frame.z : frame.x;
+      const lo = Math.max(side.axis === 'x' ? z0 : x0, Math.floor(along - SPAN));
+      const hi = Math.min(side.axis === 'x' ? z1 : x1, Math.ceil(along + SPAN));
+      if (hi <= lo) continue;
+      const yLo = Math.floor(frame.y - SPAN / 2), yHi = Math.ceil(frame.y + SPAN / 2);
+      const verts: number[] = [];
+      // Points on the wall, relative to the camera's block (as the line shader expects).
+      const pt = (a: number, y: number): number[] => (side.axis === 'x' ? [side.at - ox, y - oy, a - oz] : [a - ox, y - oy, side.at - oz]);
+      for (let a = Math.ceil(lo / 2) * 2; a <= hi; a += 2) verts.push(...pt(a, yLo), ...pt(a, yHi));
+      for (let y = Math.ceil(yLo / 2) * 2; y <= yHi; y += 2) verts.push(...pt(lo, y), ...pt(hi, y));
+      if (!used) {
+        gl.useProgram(p.program);
+        gl.uniformMatrix4fv(p.loc('uViewProj'), false, viewProj);
+        gl.uniform3f(p.loc('uOffset'), ox - frame.x, oy - frame.y, oz - frame.z);
+        gl.bindVertexArray(this.lineVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        used = true;
+      }
+      const alpha = 0.85 * (1 - Math.min(1, Math.abs(side.d) / SHOW));
+      gl.uniform4f(p.loc('uColor'), 0.35, 0.78, 1.0, alpha);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.LINES, 0, verts.length / 3);
+      this.stats.drawCalls++;
+    }
+    if (used) gl.disable(gl.BLEND);
   }
 
   /** Reads back the centre of the framebuffer (testing and diagnostics). */

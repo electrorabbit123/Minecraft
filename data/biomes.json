@@ -83,5 +83,15 @@
   { "id": "lw:lumen_hollow", "layer": "underground", "category": "underground", "climate": {}, "selectable": false,
     "surface": { "top": "lw:glowmoss", "filler": "lw:stone", "fillerDepth": 0, "underwater": "lw:clay" },
     "colors": { "grass": "#58c9a2", "foliage": "#45b6c0", "water": "#3fb8c0", "sky": "#000000", "fog": "#0e1a1c" }, "precipitation": "none",
-    "features": [ { "type": "plant", "block": "lw:glowcap", "chance": 0.08 }, { "type": "patch", "block": "lw:glowmoss", "chance": 0.35 } ] }
+    "features": [ { "type": "plant", "block": "lw:glowcap", "chance": 0.08 }, { "type": "patch", "block": "lw:glowmoss", "chance": 0.35 } ] },
+  {
+    "id": "lw:drift_meadow",
+    "layer": "realm",
+    "category": "temperate",
+    "climate": {},
+    "surface": { "top": "lw:grass_block", "filler": "lw:dirt", "fillerDepth": 3, "underwater": "lw:dirt" },
+    "colors": { "grass": "#8fd6a0", "foliage": "#6cc48a", "water": "#5aa7e8", "sky": "#c9b8ff", "fog": "#e6dcff" },
+    "precipitation": "none",
+    "features": []
+  }
 ]

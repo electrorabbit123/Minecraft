@@ -60,7 +60,8 @@ export interface BiomeFeature {
 export interface BiomeDef {
   readonly id: string;
   readonly index: number;
-  readonly layer: 'surface' | 'underground';
+  /** surface and underground biomes are picked by the overworld; realm biomes belong to other dimensions. */
+  readonly layer: 'surface' | 'underground' | 'realm';
   readonly category: string;
   readonly priority: number;
   readonly selectable: boolean;
@@ -121,7 +122,7 @@ export class BiomeRegistry implements BiomeIdMap {
         report.error(`${where}: duplicate identifier`);
         continue;
       }
-      if (r.layer !== 'surface' && r.layer !== 'underground') report.error(`${where}: layer must be "surface" or "underground"`);
+      if (r.layer !== 'surface' && r.layer !== 'underground' && r.layer !== 'realm') report.error(`${where}: layer must be "surface", "underground" or "realm"`);
       if (!['rain', 'snow', 'none'].includes(r.precipitation)) report.error(`${where}: unknown precipitation "${r.precipitation}"`);
       const box = new Float64Array(CLIMATE_AXES.length * 2);
       CLIMATE_AXES.forEach((axis, i) => {
@@ -152,7 +153,7 @@ export class BiomeRegistry implements BiomeIdMap {
         reg.defs.register({
           id: r.id,
           index: reg.defs.size,
-          layer: r.layer as 'surface' | 'underground',
+          layer: r.layer as 'surface' | 'underground' | 'realm',
           category: r.category,
           priority: r.priority ?? 0,
           selectable: r.selectable !== false && r.layer === 'surface',

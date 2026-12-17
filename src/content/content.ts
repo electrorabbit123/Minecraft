@@ -23,22 +23,63 @@ import { RecipeBook, type RawRecipe } from '../crafting/recipes.ts';
 import { LootTables, type LootTable } from '../loot/loot.ts';
 import { CreatureRegistry, type RawCreatureDef } from '../entities/creatures.ts';
 import { GameError } from '../core/errors.ts';
+import { WORLD_LIMIT } from '../core/coords.ts';
 import type { WorldSeed } from '../core/rng.ts';
 import { BlockRegistry, type RawBlockDef } from '../blocks/registry.ts';
 import { BiomeRegistry, type RawBiome } from '../gen/biomes.ts';
 import { OverworldGenerator, type OverworldConfig } from '../gen/overworld.ts';
+import { IslandGenerator } from '../gen/islands.ts';
 import { resolveTemplates, type StructuresConfig } from '../gen/structures.ts';
 import { validateTrades, type TradeData } from '../server/trading.ts';
 import type { PhysicsConfig } from '../physics/config.ts';
 import type { DimensionInfo } from '../world/world.ts';
 
+/** How a dimension's sky looks: a sun, moon and day/night cycle, or one unchanging light. */
+export interface DimensionSky {
+  readonly mode: 'celestial' | 'fixed';
+  /** Fixed skies: how bright sky light is (0..1) and how visible the stars are (0..1). */
+  readonly light?: number;
+  readonly stars?: number;
+  readonly clouds: boolean;
+}
+
+/**
+ * A dimension (realm). Everything that differs between realms is data here, so a new realm needs
+ * no core code: a generator (registered in GENERATORS) with its options, physics, sky, scale,
+ * build limits and which creatures live there.
+ */
 export interface DimensionDef extends DimensionInfo {
+  /** Localization key of its name. */
+  readonly name: string;
   readonly generator: string;
+  readonly generatorOptions?: unknown;
   readonly gravityScale: number;
   /** Ticks in one full day/night cycle. */
   readonly dayLength: number;
   readonly hasWeather: boolean;
+  /** Horizontal blocks here per overworld block (portals map coordinates by the ratio). */
+  readonly coordinateScale: number;
+  readonly sky: DimensionSky;
+  /** Lowest and highest Y a player may build at (inside the stored height). */
+  readonly buildMinY: number;
+  readonly buildMaxY: number;
+  /** Default world-border radius in blocks (the world rule can change it). */
+  readonly borderRadius: number;
+  /** Creature spawn categories that appear naturally here (e.g. passive, hostile). */
+  readonly spawnCategories: readonly string[];
+  /** Beds work and deaths respawn here; otherwise beds refuse and death returns to the overworld. */
+  readonly respawnHere: boolean;
+  /** Block of the platform built when a traveller arrives with nothing to stand on (default stone). */
+  readonly platformBlock?: string;
+  /** Only in development builds (experimental realms). */
+  readonly development?: boolean;
 }
+
+declare const __DEV__: boolean | undefined;
+/** Whether a dimension exists in this build: experimental realms only in development builds. */
+export const dimensionEnabled = (def: DimensionDef): boolean => !def.development || typeof __DEV__ === 'undefined' || __DEV__ === true;
+
+
 
 export interface GameContent {
   readonly blocks: BlockRegistry;
@@ -93,17 +134,33 @@ export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
   const blocks = BlockRegistry.fromData(pack.blocks);
   const biomes = BiomeRegistry.fromData(pack.biomes, blocks);
   const dimensions = new Map<string, DimensionDef>();
+  const bad = (d: DimensionDef, what: string): GameError =>
+    new GameError(`Dimension "${d.id}": ${what}`, { subsystem: 'content', code: 'content.bad_dimension', severity: 'fatal', recovery: 'Fix data/dimensions.json.' });
   for (const d of pack.dimensions) {
-    if (d.minY % 16 !== 0 || d.sectionCount < 1 || d.sectionCount > 32) {
-      throw new GameError(`Dimension "${d.id}" has an invalid height (minY must be a multiple of 16, 1..32 sections)`, {
-        subsystem: 'content',
-        code: 'content.bad_dimension',
-        severity: 'fatal',
-        recovery: 'Fix data/dimensions.json.',
-      });
+    if (d.minY % 16 !== 0 || d.sectionCount < 1 || d.sectionCount > 32) throw bad(d, 'invalid height (minY must be a multiple of 16, 1..32 sections)');
+    if (dimensions.has(d.id)) throw bad(d, 'defined twice');
+    if (!GENERATORS[d.generator]) throw bad(d, `unknown generator "${d.generator}"`);
+    if (!(d.gravityScale > 0 && d.gravityScale <= 4)) throw bad(d, 'gravityScale must be in (0, 4]');
+    if (!(d.coordinateScale > 0 && d.coordinateScale <= 64)) throw bad(d, 'coordinateScale must be in (0, 64]');
+    if (!(d.dayLength >= 1200)) throw bad(d, 'dayLength must be at least 1200 ticks');
+    if (!(d.buildMinY >= d.minY && d.buildMaxY <= d.minY + d.sectionCount * 16 - 1 && d.buildMinY < d.buildMaxY)) throw bad(d, 'build limits must lie inside the world height');
+    if (!(d.borderRadius >= 16 && d.borderRadius <= WORLD_LIMIT)) throw bad(d, `borderRadius must be 16..${WORLD_LIMIT}`);
+    if (d.sky?.mode !== 'celestial' && d.sky?.mode !== 'fixed') throw bad(d, 'sky.mode must be "celestial" or "fixed"');
+    if (!Array.isArray(d.spawnCategories)) throw bad(d, 'spawnCategories must be a list');
+    if (typeof d.name !== 'string') throw bad(d, 'needs a name (localization key)');
+    if (d.platformBlock !== undefined) {
+      try {
+        blocks.stateOf(d.platformBlock);
+      } catch {
+        throw bad(d, `unknown platformBlock "${d.platformBlock}"`);
+      }
     }
     dimensions.set(d.id, d);
   }
+  // Every dimension shares the overworld's stored height: clients keep one column layout, and
+  // realms use build limits for their own playable band.
+  const ow = dimensions.get('lw:overworld');
+  for (const d of dimensions.values()) if (ow && (d.minY !== ow.minY || d.sectionCount !== ow.sectionCount)) throw bad(d, 'must have the same minY and sectionCount as the overworld');
   if (!dimensions.has('lw:overworld')) {
     throw new GameError('The content pack does not define "lw:overworld"', { subsystem: 'content', code: 'content.no_overworld', severity: 'fatal' });
   }
@@ -127,18 +184,23 @@ export interface ChunkGenerator {
   clearCaches(): void;
 }
 
-/** Creates the terrain generator for a dimension. New generator types register here. */
-export const createGenerator = (content: GameContent, dimensionId: string, seed: WorldSeed): OverworldGenerator => {
+/** Terrain generator types by name. New generator types register here; realms pick one in data. */
+const GENERATORS: Record<string, (content: GameContent, dim: DimensionDef, seed: WorldSeed) => ChunkGenerator> = {
+  overworld: (content, dim, seed) => new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, dim, content.structures),
+  islands: (content, dim, seed) => new IslandGenerator(seed, content.blocks, content.biomes, dim, dim.generatorOptions),
+};
+
+/** Creates the terrain generator for a dimension. */
+export const createGenerator = (content: GameContent, dimensionId: string, seed: WorldSeed): ChunkGenerator => {
   const dim = content.dimensions.get(dimensionId);
   if (!dim) {
     throw new GameError(`Unknown dimension "${dimensionId}"`, { subsystem: 'generation', code: 'gen.unknown_dimension', severity: 'fatal' });
   }
-  if (dim.generator !== 'overworld') {
-    throw new GameError(`Dimension "${dimensionId}" uses unknown generator "${dim.generator}"`, {
-      subsystem: 'generation',
-      code: 'gen.unknown_generator',
-      severity: 'fatal',
-    });
-  }
-  return new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, dim, content.structures);
+  const make = GENERATORS[dim.generator];
+  if (!make) throw new GameError(`Dimension "${dimensionId}" uses unknown generator "${dim.generator}"`, { subsystem: 'generation', code: 'gen.unknown_generator', severity: 'fatal' });
+  return make(content, dim, seed);
 };
+
+/** The overworld's generator, with its analytic queries (spawn search, structures, maps). */
+export const createOverworld = (content: GameContent, seed: WorldSeed): OverworldGenerator =>
+  new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, content.dimensions.get('lw:overworld')!, content.structures);

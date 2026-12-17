@@ -14,6 +14,8 @@ export class TestClient {
   readonly serverSide: LoopbackEndpoint<ServerMessage, ClientMessage>;
   readonly world: World;
   readonly received: ServerMessage[] = [];
+  dimension = 'lw:overworld';
+  border: { x: number; z: number; radius: number } | null = null;
   position: { x: number; y: number; z: number } | null = null;
   welcome: Extract<ServerMessage, { t: 'welcome' }> | null = null;
   rejected: Extract<ServerMessage, { t: 'reject' }> | null = null;
@@ -58,6 +60,16 @@ export class TestClient {
         break;
       case 'unload':
         this.world.removeChunk(msg.cx, msg.cz);
+        break;
+      case 'dimension':
+        // Like the real client: everything of the old dimension goes.
+        for (const ch of [...this.world.allChunks()]) this.world.removeChunk(ch.cx, ch.cz);
+        this.entities.clear();
+        this.dimension = msg.id;
+        this.position = null;
+        break;
+      case 'border':
+        this.border = { x: msg.x, z: msg.z, radius: msg.radius };
         break;
       case 'blocks':
         for (let i = 0; i < msg.updates.length; i += 4) {

@@ -10,7 +10,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseSeed } from '../src/core/rng.ts';
-import { createGenerator, loadContent } from '../src/content/content.ts';
+import { createOverworld, loadContent } from '../src/content/content.ts';
 import type { ColumnDebug } from '../src/gen/overworld.ts';
 import { encodePng } from './png.ts';
 
@@ -27,7 +27,7 @@ const step = Number(args.get('step') ?? 4);
 const outDir = args.get('out') ?? 'test-output/genmap';
 
 const content = loadContent();
-const gen = createGenerator(content, 'lw:overworld', parseSeed(seedText));
+const gen = createOverworld(content, parseSeed(seedText));
 mkdirSync(outDir, { recursive: true });
 
 type Rgb = [number, number, number];

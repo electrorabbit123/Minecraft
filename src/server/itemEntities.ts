@@ -49,6 +49,8 @@ export interface ItemEntity {
 }
 
 export class ItemEntities {
+  /** The dimension's gravity relative to the overworld. */
+  gravityScale = 1;
   private readonly world: World;
   private readonly blocks: BlockRegistry;
   private readonly items: ItemRegistry;
@@ -123,7 +125,7 @@ export class ItemEntities {
           e.vy += flow.y * k + 0.01;
           e.vy *= 0.8;
           e.onGround = false;
-        } else e.vy -= GRAVITY;
+        } else e.vy -= GRAVITY * this.gravityScale;
         box.minX = e.x - SIZE / 2;
         box.maxX = e.x + SIZE / 2;
         box.minY = e.y;

@@ -15,7 +15,7 @@ import { parseSeed } from '../core/rng.ts';
 import { loadContent } from '../content/content.ts';
 import type { ServerMessage } from '../net/protocol.ts';
 import { PortEndpoint } from '../net/transport.ts';
-import { InlineChunkSource, WorkerChunkSource } from './chunkSource.ts';
+import { InlineChunkSource, WorkerGenPool } from './chunkSource.ts';
 import { GameServer, type CreateWorldOptions } from './gameServer.ts';
 import { IdbStore } from './save/idbStore.ts';
 import type { WorldMeta } from './save/worldStorage.ts';
@@ -69,8 +69,10 @@ scope.onmessage = (ev) => {
         send({ ctl: 'created', meta });
       } else if (req.ctl === 'open') {
         if (server) throw new GameError('A world is already open in this host', { subsystem: 'server', code: 'server.already_open' });
+        // One worker pool serves every dimension.
+        let pool: WorkerGenPool | null = null;
         server = await GameServer.open(await store(), req.worldId, content, (seedText, dimension) =>
-          req.genPorts.length > 0 ? new WorkerChunkSource(req.genPorts, dimension, seedText) : new InlineChunkSource(content, dimension, parseSeed(seedText)),
+          req.genPorts.length > 0 ? (pool ??= new WorkerGenPool(req.genPorts, seedText)).source(dimension) : new InlineChunkSource(content, dimension, parseSeed(seedText)),
         );
         server.connect(new PortEndpoint<ServerMessage, never>(req.gamePort));
         startTicking(server);

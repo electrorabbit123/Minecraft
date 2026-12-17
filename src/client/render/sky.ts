@@ -83,3 +83,26 @@ export const computeSky = (fraction: number, day: number, biomeSky: Rgb, biomeFo
     sunGlow: twilight,
   };
 };
+
+/**
+ * A sky with no sun or moon (realms with a fixed sky): one unchanging light level from the
+ * dimension, coloured by the biome, with stars as bright as the dimension says. The sun and moon
+ * are put below the horizon so neither is drawn.
+ */
+export const computeFixedSky = (light: number, stars: number, biomeSky: Rgb, biomeFog: Rgb): SkyState => {
+  const l = clamp(light, 0, 1);
+  const zenith = scaleRgb(biomeSky, 0.35 + 0.55 * l);
+  const horizon = mixRgb(biomeSky, biomeFog, 0.75);
+  return {
+    sunDir: [0, -1, 0],
+    moonDir: [0, -1, 0],
+    moonPhase: 0,
+    skyLight: NIGHT_SKY_LIGHT + (1 - NIGHT_SKY_LIGHT) * l,
+    ambient: mixRgb([0.7, 0.72, 1.0], [1, 1, 1], l),
+    zenith,
+    horizon,
+    fog: horizon,
+    stars: clamp(stars, 0, 1),
+    sunGlow: 0,
+  };
+};

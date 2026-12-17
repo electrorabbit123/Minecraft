@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createGenerator } from '../src/content/content.ts';
+import { createOverworld } from '../src/content/content.ts';
 import { parseSeed } from '../src/core/rng.ts';
 import { MemoryStore } from '../src/server/save/store.ts';
 import type { Creature } from '../src/server/creatureSystem.ts';
@@ -8,7 +8,7 @@ import { content } from './helpers.ts';
 import { newWorld, openHarness, type Harness } from './serverHarness.ts';
 
 test('villages: planned around a plaza with houses facing roads; generated with beds, workstations and villagers', () => {
-  const g = createGenerator(content(), 'lw:overworld', parseSeed('village-a'));
+  const g = createOverworld(content(), parseSeed('village-a'));
   const v = g.structures!.locate('villages', 0, 0, 10);
   assert.ok(v, 'a village exists');
   assert.equal(v!.pieces[0]!.template.id, 'plaza');

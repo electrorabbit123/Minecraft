@@ -350,6 +350,13 @@ class App {
     let game: ClientGame;
     try {
       game = new ClientGame(this.canvas, this.content, this.tiles, this.layerOf, this.settings, this.input, urls, {
+        // Off to another dimension: its terrain loads behind the loading screen.
+        onTravel: () => {
+          this.screens.clear();
+          this.hud.setVisible(false);
+          this.screens.show('loading');
+          this.screens.setLoading('terrain', 0, 1);
+        },
         onLoadProgress: (stage, done, total) => {
           this.screens.setLoading(stage, done, total);
           if (stage === 'ready' && this.screens.active === 'loading') {

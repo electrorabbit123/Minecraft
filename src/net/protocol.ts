@@ -481,6 +481,22 @@ export interface WeatherMsg {
   t: 'weather';
   kind: 'clear' | 'rain' | 'thunder';
 }
+/**
+ * The player moved to another dimension: drop every chunk, creature and item of the old one and
+ * load the new one (a 'position' with reason 'spawn' follows once the player is placed).
+ */
+export interface DimensionMsg {
+  t: 'dimension';
+  id: string;
+  dayLength: number;
+}
+/** The world border of the player's dimension: a square of half-size `radius` around (x, z). */
+export interface BorderMsg {
+  t: 'border';
+  x: number;
+  z: number;
+  radius: number;
+}
 /** The player lay down in the bed whose head is at x,y,z. */
 export interface SleepMsg {
   t: 'sleep';
@@ -571,6 +587,8 @@ export type ServerMessage =
   | EffectsMsg
   | PlayerStatsMsg
   | WeatherMsg
+  | DimensionMsg
+  | BorderMsg
   | SleepMsg
   | WakeMsg
   | VitalsMsg

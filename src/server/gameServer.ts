@@ -8,7 +8,7 @@
  *
  * The host drives `tick()` at the fixed rate from data/physics.json (20 per second).
  */
-import { DIR_NAMES, blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, dirFromYaw, isBlockPosValid, lookVector, type Direction } from '../core/coords.ts';
+import { DIR_NAMES, blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, dirFromYaw, isBlockPosValid, lookVector, type Direction, WORLD_LIMIT } from '../core/coords.ts';
 import { GameError, describeError } from '../core/errors.ts';
 import { getLogger } from '../core/log.ts';
 import { AABB } from '../core/math.ts';
@@ -21,7 +21,7 @@ import { Random, streamSeed } from '../core/rng.ts';
 import { BlockEntities } from './blockEntities.ts';
 import { ItemEntities } from './itemEntities.ts';
 import { ItemSystem, PlayerItemState, type ItemPlayer } from './playerItems.ts';
-import { createGenerator, type DimensionDef, type GameContent } from '../content/content.ts';
+import { createOverworld, dimensionEnabled, type DimensionDef, type GameContent } from '../content/content.ts';
 import { GENERATION_VERSION } from '../gen/overworld.ts';
 import {
   MAX_VIEW_DISTANCE,
@@ -89,6 +89,8 @@ const DIFFICULTY_DAMAGE: Record<Difficulty, number> = { peaceful: 0.5, easy: 0.6
 /** Most blocks one /fill may change. */
 const FILL_LIMIT = 32768;
 /** Ticks everyone must have been in bed before the night passes. */
+/** Ticks after arriving in a dimension before a portal will take you again. */
+const PORTAL_COOLDOWN_TICKS = 100;
 const SLEEP_TICKS = 100;
 
 export interface ServerConfig {
@@ -115,6 +117,10 @@ type PlayerPhase = 'handshake' | 'loading' | 'spawning' | 'playing' | 'closed';
 
 export class ServerPlayer implements ItemPlayer {
   id = '';
+  /** The dimension the player is in. */
+  dim = OVERWORLD;
+  /** No portal travel until this tick (after arriving somewhere). */
+  portalCooldownUntil = 0;
   name = '';
   phase: PlayerPhase = 'handshake';
   readonly endpoint: Endpoint<ServerMessage, never>;
@@ -148,7 +154,10 @@ export class ServerPlayer implements ItemPlayer {
   readonly effects = new EffectSet();
   effectsStamp = '';
   readonly stats = new Stats();
-  spawnPoint: { x: number; y: number; z: number } | null = null;
+  /** Bed to respawn at, and the dimension it is in (the overworld when not given). */
+  spawnPoint: { x: number; y: number; z: number; dim?: string } | null = null;
+  /** Just arrived in a dimension: if nowhere safe is found, a platform is built to stand on. */
+  arriving = false;
   sleeping: { x: number; y: number; z: number; since: number } | null = null;
   dead = false;
   /** Creature being ridden (0 when on foot). */
@@ -190,19 +199,14 @@ export interface CreateWorldOptions {
   difficulty?: Difficulty;
 }
 
-export class GameServer {
-  readonly content: GameContent;
-  readonly storage: WorldStorage;
-  readonly meta: WorldMeta;
-  readonly config: ServerConfig;
-  readonly dimension: DimensionDef;
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** Everything that exists once per dimension: its world, chunk streaming and world systems. */
+export interface DimRuntime {
+  readonly def: DimensionDef;
   readonly world: World;
   readonly light: LightEngine;
   readonly streamer: ChunkStreamer;
-  readonly commands = new CommandRegistry<ServerPlayer>();
-  readonly players: ServerPlayer[] = [];
-  /** True when the world was found with its session flag still set (previous run did not shut down cleanly). */
-  readonly recoveredFromCrash: boolean;
   readonly itemEntities: ItemEntities;
   readonly creatures: CreatureSystem;
   readonly fluids: FluidSystem;
@@ -211,17 +215,35 @@ export class GameServer {
   readonly signals: SignalSystem;
   readonly machines: Machines;
   readonly hoppers: Hoppers;
-  readonly trading: Trading;
   readonly explosions: ExplosionSystem;
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
   readonly survival: SurvivalSystem;
+  /** Block changes waiting to be sent (x, y, z, state) and neighbour updates waiting to run. */
+  readonly blockUpdates: number[];
+  readonly neighbourQueue: number[];
+}
+
+export class GameServer {
+  readonly content: GameContent;
+  readonly storage: WorldStorage;
+  readonly meta: WorldMeta;
+  readonly config: ServerConfig;
+  readonly commands = new CommandRegistry<ServerPlayer>();
+  /** Everyone connected, in every dimension. */
+  readonly allPlayers: ServerPlayer[] = [];
+  /** One runtime per dimension that has been visited (created on first use). */
+  private readonly runtimes = new Map<string, DimRuntime>();
+  /** The dimension being ticked or acted in right now (see inDim); the overworld at rest. */
+  private rt!: DimRuntime;
+  private readonly makeSource: (seedText: string, dimension: string) => ChunkSource;
+  /** True when the world was found with its session flag still set (previous run did not shut down cleanly). */
+  readonly recoveredFromCrash: boolean;
+  readonly trading: Trading;
   /** Gameplay randomness (drops, scatter). Seeded from the world, separate from generation streams. */
   readonly random: Random;
 
   tickCount = 0;
-  private readonly blockUpdates: number[] = [];
-  private readonly neighbourQueue: number[] = [];
   private currentEditor: ServerPlayer | null = null;
   private saving = false;
   private saveChain: Promise<unknown> = Promise.resolve();
@@ -231,16 +253,124 @@ export class GameServer {
   /** Suspicious-event log for administrators (bounded). */
   readonly auditLog: { tick: number; player: string; event: string; detail: string }[] = [];
 
-  private constructor(content: GameContent, storage: WorldStorage, meta: WorldMeta, source: ChunkSource, config: ServerConfig, recovered: boolean) {
+  // The current dimension's world and systems (see DimRuntime).
+  get dimension(): DimensionDef {
+    return this.rt.def;
+  }
+  get world(): World {
+    return this.rt.world;
+  }
+  get light(): LightEngine {
+    return this.rt.light;
+  }
+  get streamer(): ChunkStreamer {
+    return this.rt.streamer;
+  }
+  get itemEntities(): ItemEntities {
+    return this.rt.itemEntities;
+  }
+  get creatures(): CreatureSystem {
+    return this.rt.creatures;
+  }
+  get fluids(): FluidSystem {
+    return this.rt.fluids;
+  }
+  get growth(): GrowthSystem {
+    return this.rt.growth;
+  }
+  get fire(): FireSystem {
+    return this.rt.fire;
+  }
+  get signals(): SignalSystem {
+    return this.rt.signals;
+  }
+  get machines(): Machines {
+    return this.rt.machines;
+  }
+  get hoppers(): Hoppers {
+    return this.rt.hoppers;
+  }
+  get explosions(): ExplosionSystem {
+    return this.rt.explosions;
+  }
+  get blockEntities(): BlockEntities {
+    return this.rt.blockEntities;
+  }
+  get itemSystem(): ItemSystem {
+    return this.rt.itemSystem;
+  }
+  get survival(): SurvivalSystem {
+    return this.rt.survival;
+  }
+  private get blockUpdates(): number[] {
+    return this.rt.blockUpdates;
+  }
+  private get neighbourQueue(): number[] {
+    return this.rt.neighbourQueue;
+  }
+  /** Players in the current dimension. */
+  get players(): ServerPlayer[] {
+    const id = this.rt.def.id;
+    return this.allPlayers.filter((p) => p.dim === id);
+  }
+
+  /** Runs `fn` with `rt` as the current dimension, restoring the previous one after. */
+  inDim<T>(rt: DimRuntime, fn: () => T): T {
+    const prev = this.rt;
+    this.rt = rt;
+    try {
+      return fn();
+    } finally {
+      this.rt = prev;
+    }
+  }
+
+  /** The runtime of a dimension, created (and its chunks streamed) on first use. */
+  runtime(id: string): DimRuntime {
+    return this.runtimes.get(id) ?? this.createRuntime(this.dimensionDef(id));
+  }
+
+  /** A dimension that exists and is enabled in this build. */
+  dimensionDef(id: string): DimensionDef {
+    const def = this.content.dimensions.get(id);
+    if (!def || !dimensionEnabled(def)) throw new GameError(`Unknown dimension "${id}"`, { subsystem: 'server', code: 'server.unknown_dimension' });
+    return def;
+  }
+
+  /** The dimension runtime a player is in. */
+  runtimeOf(player: ServerPlayer): DimRuntime {
+    return this.runtime(player.dim);
+  }
+
+  private constructor(content: GameContent, storage: WorldStorage, meta: WorldMeta, makeSource: (seedText: string, dimension: string) => ChunkSource, config: ServerConfig, recovered: boolean) {
     this.content = content;
     this.storage = storage;
     this.meta = meta;
     this.config = config;
     this.recoveredFromCrash = recovered;
-    this.dimension = content.dimensions.get(OVERWORLD)!;
-    this.world = new World(content.blocks, this.dimension);
-    this.light = new LightEngine(this.world);
-    this.streamer = new ChunkStreamer(this.world, content, this.light, storage, source, OVERWORLD, config.budgets);
+    this.makeSource = makeSource;
+    this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
+    this.trading = new Trading(content.trades);
+    this.rt = this.createRuntime(content.dimensions.get(OVERWORLD)!);
+    this.registerCommands();
+  }
+
+  /**
+   * Builds a dimension's world and every system that lives in it, wired to this server. While it
+   * is built the new runtime is current, so the hooks below (which read this.world, this.creatures
+   * and so on) are written exactly as for a single world; they run later with their own dimension
+   * current, because the server only ever ticks or acts in one dimension at a time (see inDim).
+   */
+  private createRuntime(def: DimensionDef): DimRuntime {
+    const content = this.content;
+    const world = new World(content.blocks, def);
+    const light = new LightEngine(world);
+    const streamer = new ChunkStreamer(world, content, light, this.storage, this.makeSource(this.meta.seed, def.id), def.id, this.config.budgets);
+    const rt = { def, world, light, streamer, blockUpdates: [], neighbourQueue: [] } as unknown as Mutable<DimRuntime>;
+    streamer.chunkFilter = (cx, cz) => this.inDim(rt, () => this.chunkAllowed(cx, cz));
+    this.runtimes.set(def.id, rt);
+    const prev = this.rt as DimRuntime | undefined;
+    this.rt = rt;
     this.streamer.onChunkUnload = (chunk) => this.handleChunkUnload(chunk);
     this.streamer.onChunkCorrupt = (cx, cz, code) => {
       this.broadcast({ t: 'notice', level: 'error', key: 'notice.chunk_corrupt', params: { cx, cz, code } });
@@ -248,10 +378,9 @@ export class GameServer {
     this.streamer.onSaveError = (_e, count) => {
       this.broadcast({ t: 'notice', level: 'error', key: 'notice.save_failed', params: { count } });
     };
-    this.random = new Random(streamSeed(parseSeed(meta.seed), 'server/gameplay') ^ (meta.worldTime | 0));
-    this.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
-    this.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
-    this.fire = new FireSystem(this.world, content.blocks, this.random, {
+    rt.itemEntities = new ItemEntities(this.world, content.blocks, content.items);
+    rt.creatures = new CreatureSystem(content, this.world, this.itemEntities, this.random);
+    rt.fire = new FireSystem(this.world, content.blocks, this.random, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       rainingAt: (x, y, z) => this.rainingAt(x, y, z),
       // Fire reaching a blast keg lights its fuse instead of burning it.
@@ -262,7 +391,7 @@ export class GameServer {
         return true;
       },
     });
-    this.signals = new SignalSystem(this.world, content.blocks, {
+    rt.signals = new SignalSystem(this.world, content.blocks, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       sound: (name, x, y, z) => this.playSound(name, x, y, z),
       occupied: (x, y, z, kind) => this.cellOccupied(x, y, z, kind),
@@ -282,7 +411,7 @@ export class GameServer {
       },
     });
     this.streamer.onChunkReady = (chunk) => this.signals.chunkReady(chunk);
-    this.explosions = new ExplosionSystem(this.world, content.blocks, this.random, {
+    rt.explosions = new ExplosionSystem(this.world, content.blocks, this.random, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       destroyed: (x, y, z, state, power) => {
         const blocks = this.content.blocks;
@@ -295,7 +424,7 @@ export class GameServer {
         for (const drop of this.content.loot.blockDrops(state, { random: this.random, explosionRadius: power }, true)) this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
       },
     });
-    this.growth = new GrowthSystem(this.world, content, this.random, {
+    rt.growth = new GrowthSystem(this.world, content, this.random, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       magmaTick: (x, y, z) => {
         // Magma now and then lights something flammable near it.
@@ -308,7 +437,7 @@ export class GameServer {
         }
       },
     });
-    this.fluids = new FluidSystem(this.world, content.blocks, {
+    rt.fluids = new FluidSystem(this.world, content.blocks, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       washedAway: (x, y, z, state) => {
         for (const drop of this.content.loot.blockDrops(state, { random: this.random }, true)) this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
@@ -355,9 +484,9 @@ export class GameServer {
       p.stats.add('creatures_killed');
       p.stats.addFor('killed', c.def.id);
     };
-    this.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
+    rt.blockEntities = new BlockEntities(this.world, content.blocks, content.items, content.recipes);
     this.blockEntities.rollLoot = (table, seed) => this.content.loot.roll(table, { random: new Random(seed) });
-    this.machines = new Machines(this.world, content, this.blockEntities, this.random, {
+    rt.machines = new Machines(this.world, content, this.blockEntities, this.random, {
       setBlock: (x, y, z, state) => void this.setBlock(x, y, z, state),
       sound: (name, x, y, z) => this.playSound(name, x, y, z),
       breakBlock: (x, y, z, state) => {
@@ -381,7 +510,7 @@ export class GameServer {
         return this.creatures.spawn(creature, x + 0.5, y, z + 0.5, { persistent: true }) !== null;
       },
     });
-    this.hoppers = new Hoppers(this.world, content, this.blockEntities, {
+    rt.hoppers = new Hoppers(this.world, content, this.blockEntities, {
       creatureStorage: (x, y, z) => {
         for (const c of this.creatures.all.values()) if (c.container && Math.floor(c.x) === x && Math.floor(c.y + 0.1) === y && Math.floor(c.z) === z) return c.container;
         return null;
@@ -404,8 +533,7 @@ export class GameServer {
       if (t === 'hopper' || t === 'chute') this.hoppers.onPower(x, y, z, state, power, (ax, ay, az, st) => void this.setBlock(ax, ay, az, st));
       else this.machines.onPower(x, y, z, state, power);
     };
-    this.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
-    this.trading = new Trading(content.trades);
+    rt.itemSystem = new ItemSystem(content, this.itemEntities, this.blockEntities);
     this.itemSystem.trading = this.trading;
     this.creatures.onVillagerWork = (c) => {
       if (c.villager) this.trading.restock(c.villager);
@@ -421,12 +549,12 @@ export class GameServer {
       this.signals.containerChanged(be.x, be.y, be.z);
     };
     this.itemSystem.onContainerEdited = (be) => this.signals.containerChanged(be.x, be.y, be.z);
-    this.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, meta.difficulty, {
+    rt.survival = new SurvivalSystem(content, this.world, this.itemSystem, this.itemEntities, this.random, this.meta.difficulty, {
       onLand: (_p, x, y, z) => this.growth.trample(x, y, z),
       sound: (name, x, y, z) => this.playSound(name, x, y, z),
       onDeath: (p, cause, by) => {
         const params: Record<string, string> = { name: p.name, ...(by ? { creature: `@creature.${by.replace(':', '.')}` } : {}) };
-        for (const other of this.players) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params });
+        for (const other of this.allPlayers) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params });
         log.info('Player died', { player: p.id, cause });
       },
     });
@@ -478,7 +606,15 @@ export class GameServer {
       },
     };
     this.world.onBlockChange((x, y, z, oldState, newState) => this.handleBlockChange(x, y, z, oldState, newState));
-    this.registerCommands();
+    // Physics and life that differ by realm.
+    this.creatures.gravityScale = def.gravityScale;
+    this.creatures.spawnCategories = new Set(def.spawnCategories);
+    this.creatures.brightSky = def.sky.mode === 'fixed' && (def.sky.light ?? 0) >= 0.5;
+    this.itemEntities.gravityScale = def.gravityScale;
+    this.survival.gravityScale = def.gravityScale;
+    if (prev) this.rt = prev;
+    if (def.id !== OVERWORLD) log.info('Dimension loaded', { dimension: def.id });
+    return rt;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -519,7 +655,7 @@ export class GameServer {
    * analytic queries, so no chunks need to exist yet and the result depends only on the seed.
    */
   static findWorldSpawn(content: GameContent, seedText: string): { x: number; y: number; z: number } {
-    const gen = createGenerator(content, OVERWORLD, parseSeed(seedText));
+    const gen = createOverworld(content, parseSeed(seedText));
     const sea = content.overworld.seaLevel;
     const avoid = new Set(['ocean', 'shore', 'river']);
     let fallback: { x: number; y: number; z: number } | null = null;
@@ -571,7 +707,7 @@ export class GameServer {
       meta.sessionOpen = true;
       meta.lastPlayedAt = Date.now();
       await storage.saveMeta(meta);
-      const server = new GameServer(content, storage, meta, makeSource(meta.seed, OVERWORLD), { ...DEFAULT_SERVER_CONFIG, ...config }, recovered);
+      const server = new GameServer(content, storage, meta, makeSource, { ...DEFAULT_SERVER_CONFIG, ...config }, recovered);
       log.info('World opened', { world: meta.id, seed: '[hidden]', generationVersion: meta.generationVersion, worldTime: meta.worldTime });
       return server;
     } catch (e) {
@@ -588,13 +724,17 @@ export class GameServer {
   connect(endpoint: Endpoint<ServerMessage, never>): ServerPlayer {
     const player = new ServerPlayer(endpoint);
     player.editTokens = this.config.editsPerSecond;
-    this.players.push(player);
+    this.allPlayers.push(player);
     endpoint.onClose = () => this.disconnect(player);
     endpoint.onMessage = (raw: unknown) => this.receive(player, raw);
     return player;
   }
 
   private disconnect(player: ServerPlayer): void {
+    this.inDim(this.runtimeOf(player), () => this.disconnectHere(player));
+  }
+
+  private disconnectHere(player: ServerPlayer): void {
     if (player.riding) {
       const c = this.creatures.all.get(player.riding);
       if (c) this.creatures.dismount(c);
@@ -604,8 +744,8 @@ export class GameServer {
     if (player.phase === 'closed') return;
     const wasPlaying = player.phase === 'playing' || player.phase === 'spawning';
     player.phase = 'closed';
-    const i = this.players.indexOf(player);
-    if (i >= 0) this.players.splice(i, 1);
+    const i = this.allPlayers.indexOf(player);
+    if (i >= 0) this.allPlayers.splice(i, 1);
     // Crafting grids and the cursor go back into the inventory before it is saved.
     this.itemSystem.closeAll(player);
     if (wasPlaying && !player.isNew) void this.savePlayer(player).catch((e) => log.error('Saving player on disconnect failed', { player: player.id, error: describeError(e) }));
@@ -635,7 +775,8 @@ export class GameServer {
       return;
     }
     try {
-      this.handle(player, msg);
+      // Everything a player does happens in the dimension they are in.
+      this.inDim(this.runtimeOf(player), () => this.handle(player, msg));
     } catch (e) {
       // A handler bug must not take the server down or be triggerable into a crash loop by a client.
       log.error('Message handler failed', { type: msg.t, player: player.id, error: describeError(e) });
@@ -773,7 +914,7 @@ export class GameServer {
     if (msg.content !== this.content.fingerprint) return reject('content_mismatch', 'content packs differ');
     const id = msg.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 24);
     if (id.length === 0) return reject('bad_hello', 'name has no usable characters');
-    if (this.players.some((p) => p !== player && p.id === id)) return reject('server_full', 'that player is already connected');
+    if (this.allPlayers.some((p) => p !== player && p.id === id)) return reject('server_full', 'that player is already connected');
 
     player.id = id;
     player.name = msg.name;
@@ -810,9 +951,23 @@ export class GameServer {
           player.effects.restore(record.effects);
           player.stats.restore(record.stats);
           const sp = record.spawnPoint as { x?: unknown; y?: unknown; z?: unknown } | null | undefined;
-          player.spawnPoint = sp && Number.isInteger(sp.x) && Number.isInteger(sp.y) && Number.isInteger(sp.z) ? { x: sp.x as number, y: sp.y as number, z: sp.z as number } : null;
+          const spDim = (sp as { dim?: unknown } | null | undefined)?.dim;
+          player.spawnPoint =
+            sp && Number.isInteger(sp.x) && Number.isInteger(sp.y) && Number.isInteger(sp.z)
+              ? { x: sp.x as number, y: sp.y as number, z: sp.z as number, ...(typeof spDim === 'string' && spDim !== OVERWORLD ? { dim: spDim } : {}) }
+              : null;
+          // Back in the dimension they left from, if this build still has it.
+          const saved = this.content.dimensions.get(record.dimension);
+          if (saved && dimensionEnabled(saved)) player.dim = saved.id;
+          else if (record.dimension !== OVERWORLD) {
+            log.warn('Player was in a dimension this build does not have; starting at the world spawn', { player: id, dimension: record.dimension });
+            player.x = spawn.x;
+            player.y = spawn.y;
+            player.z = spawn.z;
+          }
           if (record.dead) {
             // Quit while dead: come back to life at the world spawn.
+            player.dim = OVERWORLD;
             player.vitals = newVitals();
             player.x = spawn.x;
             player.y = spawn.y;
@@ -823,20 +978,22 @@ export class GameServer {
           player.isNew = false;
         }
         player.phase = 'spawning';
+        const def = this.runtimeOf(player).def;
         player.endpoint.send({
           t: 'welcome',
           protocol: PROTOCOL_VERSION,
           playerId: player.id,
           worldName: this.meta.name,
-          dimension: this.dimension.id,
+          dimension: def.id,
           mode: player.mode,
           viewDistance: player.viewDistance,
           ticksPerSecond: this.content.physics.ticksPerSecond,
-          dayLength: this.dimension.dayLength,
+          dayLength: def.dayLength,
           recoveredFromCrash: this.recoveredFromCrash,
         });
         this.sendTime(player);
-        player.endpoint.send({ t: 'weather', kind: this.meta.weather.kind });
+        player.endpoint.send({ t: 'weather', kind: def.hasWeather ? this.meta.weather.kind : 'clear' });
+        this.sendBorder(player);
         log.info('Player joined', { player: player.id, returning: !player.isNew });
       });
   }
@@ -888,12 +1045,15 @@ export class GameServer {
       pos = { x: player.x, y: player.y, z: player.z };
     } else {
       pos = this.findSafePosition(player.x, player.y, player.z);
+      // Arriving in a realm with nothing to stand on (open sky): a platform to stand on, never terrain.
+      if (!pos && player.arriving && player.mode !== 'spectate') pos = this.buildPlatform(player.x, player.y, player.z);
       // Nothing to stand on nearby (open ocean, void): start hovering above the column instead of inside terrain.
       if (!pos) {
         pos = { x: player.x, y: Math.max(this.world.getHeight(Math.floor(player.x), Math.floor(player.z)) + 2, this.dimension.seaLevel + 2), z: player.z };
         player.flying = true;
       }
     }
+    player.arriving = false;
     player.x = pos.x;
     player.y = pos.y;
     player.z = pos.z;
@@ -914,9 +1074,22 @@ export class GameServer {
     player.respawning = false;
   }
 
-  /** Back to life at the world spawn (beds and other spawn points come later). */
+  /**
+   * Back to life at the bed they last slept in, or the world spawn. Both may be in another
+   * dimension (dying in a realm without beds brings you home).
+   */
   private handleRespawn(player: ServerPlayer): void {
     if (!this.survival.respawn(player)) return;
+    const bedDim = player.spawnPoint?.dim ?? OVERWORLD;
+    const bedDef = this.content.dimensions.get(bedDim);
+    const home = player.spawnPoint && bedDef && dimensionEnabled(bedDef) ? bedDim : OVERWORLD;
+    if (home !== player.dim) {
+      const bed = home === bedDim ? player.spawnPoint : null;
+      const to = bed ? { x: bed.x + 0.5, y: bed.y + 1, z: bed.z + 0.5 } : (this.meta.spawn ?? { x: 8.5, y: 41, z: 8.5 });
+      this.moveToDimension(player, home, to.x, to.y, to.z);
+      player.respawning = true;
+      return;
+    }
     let spawn = this.meta.spawn ?? { x: 8.5, y: this.dimension.seaLevel + 1, z: 8.5 };
     const bed = player.spawnPoint;
     if (bed) {
@@ -961,6 +1134,11 @@ export class GameServer {
       return this.correct(player);
     }
     if (msg.y < this.dimension.minY - 64 || msg.y > this.world.maxY + 256 || !this.world.isLoaded(Math.floor(msg.x), Math.floor(msg.z))) {
+      return this.correct(player);
+    }
+    // The world border: no stepping past it (moving back in from outside is always allowed).
+    const half = this.content.physics.player.width / 2;
+    if (!this.insideBorder(msg.x, msg.z, half - 0.05) && Math.max(Math.abs(msg.x - this.border().x), Math.abs(msg.z - this.border().z)) > Math.max(Math.abs(player.x - this.border().x), Math.abs(player.z - this.border().z))) {
       return this.correct(player);
     }
     if (player.mode !== 'spectate') {
@@ -1016,6 +1194,8 @@ export class GameServer {
       return false;
     }
     if (!isBlockPosValid(x, y, z) || !this.world.inYRange(y)) return false;
+    // The dimension's build limits and its world border.
+    if (y < this.dimension.buildMinY || y > this.dimension.buildMaxY || !this.insideBorder(x + 0.5, z + 0.5, 0.5)) return false;
     const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
     if (!chunk || chunk.status !== ChunkStatus.Ready) return false;
     const p = this.content.physics.player;
@@ -1152,7 +1332,7 @@ export class GameServer {
 
   /** Rain is falling on this cell: wet weather, a rainy biome, and open sky above. */
   rainingAt(x: number, y: number, z: number): boolean {
-    if (this.meta.weather.kind === 'clear' || !this.world.isLoaded(x, z)) return false;
+    if (this.meta.weather.kind === 'clear' || !this.dimension.hasWeather || !this.world.isLoaded(x, z)) return false;
     const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
     if (!chunk || this.content.biomes.get(chunk.biomes[((z & 15) << 4) | (x & 15)]!).precipitation !== 'rain') return false;
     return this.world.getHeight(x, z) < y;
@@ -1194,6 +1374,8 @@ export class GameServer {
 
   /** The sun is up (creatures that need daylight, spawning). */
   isDaylight(): boolean {
+    // A fixed sky has no sun to burn creatures of the dark.
+    if (this.dimension.sky.mode !== 'celestial') return false;
     const f = (((this.meta.dayTime % this.dimension.dayLength) + this.dimension.dayLength) % this.dimension.dayLength) / this.dimension.dayLength;
     return f < 0.5;
   }
@@ -1459,9 +1641,15 @@ export class GameServer {
     const blocks = this.content.blocks;
     const head = blocks.getProperty(state, 'part') === 'head' ? { x, y, z } : this.bedPartner(x, y, z, state);
     if (blocks.defOf(this.world.getState(head.x, head.y, head.z)).modelType !== 'bed') return;
+    // Some realms have no rest: the bed will not take you.
+    if (!this.dimension.respawnHere) {
+      player.endpoint.send({ t: 'notice', level: 'warn', key: 'bed.wrong_dimension' });
+      return;
+    }
     const sp = player.spawnPoint;
-    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z) {
-      player.spawnPoint = head;
+    const dim = this.dimension.id === OVERWORLD ? undefined : this.dimension.id;
+    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z || sp.dim !== dim) {
+      player.spawnPoint = dim ? { ...head, dim } : head;
       player.dirty = true;
       player.endpoint.send({ t: 'notice', level: 'info', key: 'bed.spawn_set' });
     }
@@ -1526,7 +1714,7 @@ export class GameServer {
     const len = this.dimension.dayLength;
     this.meta.dayTime = (Math.floor(this.meta.dayTime / len) + 1) * len + Math.floor(len * 0.01);
     if (this.meta.weather.kind !== 'clear') this.setWeather('clear', this.randomWeatherTicks('clear'));
-    for (const p of this.players) if (p.phase === 'playing' || p.phase === 'spawning') this.sendTime(p);
+    for (const p of this.allPlayers) if (p.phase === 'playing' || p.phase === 'spawning') this.sendTime(p);
     for (const p of still) this.wake(p, true);
   }
 
@@ -1541,7 +1729,8 @@ export class GameServer {
   setWeather(kind: WeatherKind, ticks: number): void {
     const changed = this.meta.weather.kind !== kind;
     this.meta.weather = { kind, ticks: Math.max(1, Math.floor(ticks)) };
-    if (changed) this.broadcast({ t: 'weather', kind });
+    // Realms without weather stay clear.
+    if (changed) for (const p of this.allPlayers) if ((p.phase === 'playing' || p.phase === 'spawning') && this.runtimeOf(p).def.hasWeather) p.endpoint.send({ t: 'weather', kind });
   }
 
   private tickWeather(): void {
@@ -1668,7 +1857,7 @@ export class GameServer {
   private structureProbe: StructureLayer | null | undefined;
 
   private structureLayer(): StructureLayer | null {
-    if (this.structureProbe === undefined) this.structureProbe = createGenerator(this.content, OVERWORLD, parseSeed(this.meta.seed)).structures;
+    if (this.structureProbe === undefined) this.structureProbe = createOverworld(this.content, parseSeed(this.meta.seed)).structures;
     return this.structureProbe;
   }
 
@@ -1988,19 +2177,41 @@ export class GameServer {
     this.meta.worldTime++;
     this.meta.playTimeTicks++;
     if (!this.meta.timeFrozen) this.meta.dayTime++;
-
-    const targets: StreamTarget[] = [];
-    for (const player of this.players) {
+    for (const player of this.allPlayers) {
       player.messagesThisTick = 0;
       player.editTokens = Math.min(this.config.editsPerSecond * 2, player.editTokens + this.config.editsPerSecond / this.content.physics.ticksPerSecond);
+    }
+    // Every dimension that has been visited runs in turn, as the current one.
+    for (const rt of [...this.runtimes.values()]) this.inDim(rt, () => this.tickDimension());
+    this.inDim(this.runtime(OVERWORLD), () => this.tickSleep());
+    this.tickWeather();
+
+    if (this.tickCount % 20 === 0) for (const player of this.allPlayers) if (player.phase === 'playing' || player.phase === 'spawning') this.sendTime(player);
+    if (this.tickCount % this.config.autosaveIntervalTicks === 0) void this.save(false);
+
+    const elapsed = performance.now() - start;
+    this.tickMsAvg += (elapsed - this.tickMsAvg) * 0.1;
+    if (elapsed > this.tickMsMax) this.tickMsMax = elapsed;
+    if (this.tickCount % 20 === 0) {
+      for (const rt of this.runtimes.values()) this.inDim(rt, () => this.sendStats());
+      this.tickMsMax = 0;
+    }
+  }
+
+  /** One tick of the current dimension. Without players it only streams (saving and unloading). */
+  private tickDimension(): void {
+    const here = this.players;
+    const targets: StreamTarget[] = [];
+    for (const player of here) {
       if (player.phase !== 'spawning' && player.phase !== 'playing') continue;
       const look = lookVector(player.yaw, 0);
       targets.push({ cx: player.cx, cz: player.cz, viewDistance: player.viewDistance, lookX: look.x, lookZ: look.z });
     }
     this.streamer.setTargets(targets);
     this.streamer.tick(this.tickCount);
+    if (here.length === 0) return;
 
-    for (const player of this.players) {
+    for (const player of here) {
       if (player.phase === 'spawning') this.trySpawn(player);
       if (player.phase === 'spawning' || player.phase === 'playing') this.sendChunks(player);
     }
@@ -2010,10 +2221,10 @@ export class GameServer {
     this.fire.tick();
     this.tickPlates();
     this.signals.tick();
-    this.growth.tick(this.players.filter((p) => p.phase === 'playing'));
+    const playing = here.filter((p) => p.phase === 'playing');
+    this.growth.tick(playing);
     this.blockEntities.tick();
     this.hoppers.tick();
-    const playing = this.players.filter((p) => p.phase === 'playing');
     this.itemEntities.tick(
       playing.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, alive: p.mode !== 'spectate' && !p.dead })),
       (playerId, stack) => {
@@ -2036,42 +2247,39 @@ export class GameServer {
     this.tickRiders();
     this.creatures.replicate(playing);
     this.survival.tick(playing);
-    this.tickSleep();
-    this.tickWeather();
+    this.tickBorder(playing);
     this.itemSystem.flush(playing);
     this.itemSystem.replicate(playing);
     this.flushBlockUpdates();
     this.flushLight();
+  }
 
-    if (this.tickCount % 20 === 0) for (const player of this.players) if (player.phase === 'playing' || player.phase === 'spawning') this.sendTime(player);
-    if (this.tickCount % this.config.autosaveIntervalTicks === 0) void this.save(false);
-
-    const elapsed = performance.now() - start;
-    this.tickMsAvg += (elapsed - this.tickMsAvg) * 0.1;
-    if (elapsed > this.tickMsMax) this.tickMsMax = elapsed;
-    if (this.tickCount % 20 === 0) {
-      let ready = 0;
-      for (const c of this.world.allChunks()) if (c.status === ChunkStatus.Ready) ready++;
-      this.broadcast({
-        t: 'stats',
-        tickMs: this.tickMsAvg,
-        maxTickMs: this.tickMsMax,
-        loadedChunks: this.world.chunkCount,
-        readyChunks: ready,
-        pendingLoads: this.streamer.pendingLoads,
-        pendingSaves: this.streamer.pendingSaves,
-        lightMs: this.streamer.lastLightMs,
-      });
-      this.tickMsMax = 0;
-    }
+  /** Diagnostics for the players in the current dimension. */
+  private sendStats(): void {
+    const here = this.players;
+    if (here.length === 0) return;
+    let ready = 0;
+    for (const c of this.world.allChunks()) if (c.status === ChunkStatus.Ready) ready++;
+    const msg: ServerMessage = {
+      t: 'stats',
+      tickMs: this.tickMsAvg,
+      maxTickMs: this.tickMsMax,
+      loadedChunks: this.world.chunkCount,
+      readyChunks: ready,
+      pendingLoads: this.streamer.pendingLoads,
+      pendingSaves: this.streamer.pendingSaves,
+      lightMs: this.streamer.lastLightMs,
+    };
+    for (const p of here) if (p.phase === 'playing' || p.phase === 'spawning') p.endpoint.send(msg);
   }
 
   private sendTime(player: ServerPlayer): void {
     player.endpoint.send({ t: 'time', worldTime: this.meta.worldTime, dayTime: this.meta.dayTime, frozen: this.meta.timeFrozen });
   }
 
+  /** To everyone, in every dimension. */
   private broadcast(msg: ServerMessage): void {
-    for (const player of this.players) if (player.phase === 'playing' || player.phase === 'spawning') player.endpoint.send(msg);
+    for (const player of this.allPlayers) if (player.phase === 'playing' || player.phase === 'spawning') player.endpoint.send(msg);
   }
 
   private sendChunks(player: ServerPlayer): void {
@@ -2248,9 +2456,11 @@ export class GameServer {
           args: [{ name: 'x', type: 'coord', axis: 'x' }, { name: 'y', type: 'coord', axis: 'y' }, { name: 'z', type: 'coord', axis: 'z' }],
           run: (ctx, a) => {
             const p = ctx.caller;
-            p.x = a.x as number;
+            // Never past the world border.
+            const c = this.clampToBorder(a.x as number, a.z as number, this.content.physics.player.width / 2 + 0.05);
+            p.x = c.x;
             p.y = Math.max(this.dimension.minY, Math.min(this.world.maxY + 64, a.y as number));
-            p.z = a.z as number;
+            p.z = c.z;
             p.lastMoveTick = this.tickCount;
             p.dirty = true;
             this.survival.resetFall(p);
@@ -2258,6 +2468,65 @@ export class GameServer {
             if (!this.world.isLoaded(Math.floor(p.x), Math.floor(p.z))) p.flying = true;
             this.correct(p, 'teleport');
             ctx.reply({ level: 'info', key: 'command.tp.done', params: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } });
+          },
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'dimension',
+      permission: PermissionLevel.Operator,
+      help: 'command.dimension.help',
+      forms: [
+        {
+          args: [],
+          run: (ctx) => {
+            const all = [...this.content.dimensions.values()].filter(dimensionEnabled).map((d) => d.id);
+            ctx.reply({ level: 'info', key: 'command.dimension.list', params: { current: this.dimension.id, all: all.join(', ') } });
+          },
+        },
+        {
+          args: [{ name: 'id', type: 'word' }, { name: 'x', type: 'coord', axis: 'x' }, { name: 'y', type: 'coord', axis: 'y' }, { name: 'z', type: 'coord', axis: 'z' }],
+          run: (ctx, a) => this.dimensionCommand(ctx, String(a.id), a.x as number, a.y as number, a.z as number),
+        },
+        { args: [{ name: 'id', type: 'word' }], run: (ctx, a) => this.dimensionCommand(ctx, String(a.id)) },
+      ],
+    });
+    this.commands.register({
+      name: 'worldborder',
+      permission: PermissionLevel.Operator,
+      help: 'command.worldborder.help',
+      forms: [
+        {
+          args: [],
+          run: (ctx) => {
+            const b = this.border();
+            ctx.reply({ level: 'info', key: 'command.worldborder.show', params: { x: b.x, z: b.z, radius: b.radius, dimension: this.dimension.id } });
+          },
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['set'] }, { name: 'radius', type: 'int', min: 16, max: WORLD_LIMIT }],
+          run: (ctx, a) => {
+            const b = this.border();
+            this.setBorder(this.dimension.id, { x: b.x, z: b.z, radius: a.radius as number });
+            ctx.reply({ level: 'info', key: 'command.worldborder.set', params: { radius: this.border().radius } });
+          },
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['center'] }, { name: 'x', type: 'coord', axis: 'x' }, { name: 'z', type: 'coord', axis: 'z' }],
+          run: (ctx, a) => {
+            const b = this.border();
+            const x = Math.round(a.x as number), z = Math.round(a.z as number);
+            // The whole square must stay inside the coordinate limit.
+            if (Math.abs(x) + b.radius > WORLD_LIMIT || Math.abs(z) + b.radius > WORLD_LIMIT) return ctx.reply({ level: 'error', key: 'command.worldborder.too_far', params: { limit: WORLD_LIMIT } });
+            this.setBorder(this.dimension.id, { x, z, radius: b.radius });
+            ctx.reply({ level: 'info', key: 'command.worldborder.center', params: { x, z } });
+          },
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['reset'] }],
+          run: (ctx) => {
+            this.setBorder(this.dimension.id, null);
+            ctx.reply({ level: 'info', key: 'command.worldborder.reset', params: { radius: this.border().radius } });
           },
         },
       ],
@@ -2540,6 +2809,173 @@ export class GameServer {
   }
 
   /* ---------------------------------------------------------------------------------------- */
+  /* Dimensions and the world border                                                           */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /**
+   * /dimension <id> [x y z]: travel there. Without coordinates the position is mapped by the two
+   * dimensions' coordinate scales (as portals will), keeping the height.
+   */
+  private dimensionCommand(ctx: CommandContext<ServerPlayer>, id: string, x?: number, y?: number, z?: number): void {
+    const fullId = id.includes(':') ? id : `lw:${id}`;
+    const def = this.content.dimensions.get(fullId);
+    if (!def || !dimensionEnabled(def)) return ctx.reply({ level: 'error', key: 'command.dimension.unknown', params: { id } });
+    const p = ctx.caller;
+    const ratio = def.coordinateScale / this.dimension.coordinateScale;
+    const tx = x ?? p.x * ratio;
+    const tz = z ?? p.z * ratio;
+    const ty = y ?? p.y;
+    this.moveToDimension(p, def.id, tx, ty, tz);
+    ctx.reply({ level: 'info', key: 'command.dimension.done', params: { dimension: `@${def.name}` } });
+  }
+
+  /** A dimension's border: the one set by command, or its default around the origin. */
+  border(id: string = this.dimension.id): { x: number; z: number; radius: number } {
+    const set = this.meta.borders?.[id];
+    if (set) return set;
+    const def = this.content.dimensions.get(id);
+    return { x: 0, z: 0, radius: def ? def.borderRadius : WORLD_LIMIT };
+  }
+
+  /** Whether (x, z) is inside the current dimension's border, at least `margin` blocks in. */
+  insideBorder(x: number, z: number, margin = 0): boolean {
+    const b = this.border();
+    const r = b.radius - margin;
+    return Number.isFinite(x) && Number.isFinite(z) && Math.abs(x - b.x) <= r && Math.abs(z - b.z) <= r;
+  }
+
+  /** The nearest point to (x, z) at least `margin` blocks inside the current border. */
+  clampToBorder(x: number, z: number, margin = 0.5): { x: number; z: number } {
+    const b = this.border();
+    const r = Math.max(0, b.radius - margin);
+    const fx = Number.isFinite(x) ? x : b.x;
+    const fz = Number.isFinite(z) ? z : b.z;
+    return { x: Math.max(b.x - r, Math.min(b.x + r, fx)), z: Math.max(b.z - r, Math.min(b.z + r, fz)) };
+  }
+
+  /** Changes (or with null, resets) a dimension's border and tells its players. */
+  setBorder(id: string, border: { x: number; z: number; radius: number } | null): void {
+    this.meta.borders ??= {};
+    if (border) this.meta.borders[id] = { x: Math.round(border.x), z: Math.round(border.z), radius: Math.max(16, Math.min(WORLD_LIMIT, Math.round(border.radius))) };
+    else delete this.meta.borders[id];
+    const rt = this.runtimes.get(id);
+    if (rt) {
+      rt.streamer.invalidateTargets();
+      for (const p of this.allPlayers) if (p.dim === id && p.phase !== 'handshake') this.sendBorder(p);
+    }
+  }
+
+  private sendBorder(player: ServerPlayer): void {
+    const b = this.border(player.dim);
+    player.endpoint.send({ t: 'border', x: b.x, z: b.z, radius: b.radius });
+  }
+
+  /** Chunks the streamer may load or generate: inside the border, plus two chunks for its edge's neighbours. */
+  private chunkAllowed(cx: number, cz: number): boolean {
+    const b = this.border();
+    const x0 = cx * 16, z0 = cz * 16;
+    const m = b.radius + 32;
+    return x0 + 16 >= b.x - m && x0 <= b.x + m && z0 + 16 >= b.z - m && z0 <= b.z + m;
+  }
+
+  /**
+   * Keeps everything inside the border: players outside it (it shrank, or they were moved) are
+   * put back at the nearest point inside, and creatures and dropped items cannot cross it.
+   */
+  private tickBorder(playing: readonly ServerPlayer[]): void {
+    const half = this.content.physics.player.width / 2;
+    for (const p of playing) {
+      if (this.insideBorder(p.x, p.z, half - 0.01)) continue;
+      const c = this.clampToBorder(p.x, p.z, half + 0.05);
+      const top = this.world.isLoaded(Math.floor(c.x), Math.floor(c.z)) ? this.findSafePosition(c.x, p.y, c.z) : null;
+      p.x = top?.x ?? c.x;
+      p.y = top?.y ?? p.y;
+      p.z = top?.z ?? c.z;
+      p.lastMoveTick = this.tickCount;
+      p.dirty = true;
+      this.survival.resetFall(p);
+      this.correct(p, 'teleport');
+      p.endpoint.send({ t: 'notice', level: 'warn', key: 'border.pushed' });
+    }
+    if (this.tickCount % 10 !== 0) return;
+    for (const c of this.creatures.all.values()) {
+      if (this.insideBorder(c.x, c.z, 0.5)) continue;
+      const k = this.clampToBorder(c.x, c.z, 0.6);
+      c.x = k.x;
+      c.z = k.z;
+      c.vx = c.vz = 0;
+    }
+    for (const e of this.itemEntities.all.values()) {
+      if (this.insideBorder(e.x, e.z, 0.2)) continue;
+      const k = this.clampToBorder(e.x, e.z, 0.3);
+      e.x = k.x;
+      e.z = k.z;
+      e.vx = e.vz = 0;
+    }
+  }
+
+  /**
+   * Builds a small platform to arrive on when a realm has nothing to stand on near the arrival
+   * point: the dimension's platform block underfoot, with air cleared for the body.
+   */
+  private buildPlatform(x: number, y: number, z: number): { x: number; y: number; z: number } {
+    const def = this.dimension;
+    const bx = Math.floor(x), bz = Math.floor(z);
+    const by = Math.max(def.buildMinY + 1, Math.min(def.buildMaxY - 3, Math.floor(y)));
+    const floor = this.content.blocks.stateOf(def.platformBlock ?? 'lw:stone');
+    const air = this.content.blocks.airState;
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (!this.world.isLoaded(bx + dx, bz + dz)) continue;
+        this.setBlock(bx + dx, by - 1, bz + dz, floor);
+        for (let dy = 0; dy < 3; dy++) this.setBlock(bx + dx, by + dy, bz + dz, air);
+      }
+    }
+    log.info('Built an arrival platform', { dimension: def.id, x: bx, y: by - 1, z: bz });
+    return { x: bx + 0.5, y: by, z: bz + 0.5 };
+  }
+
+  /**
+   * Moves a player to another dimension (or anywhere in their own, by a different route). They
+   * leave everything of the old dimension behind: windows close, mounts and beds are let go, and
+   * their client drops all it has of it. They arrive like a joining player once the chunk at the
+   * destination is ready: where asked if that is a free spot, else at the nearest safe one (or a
+   * platform), inside the border.
+   */
+  moveToDimension(player: ServerPlayer, id: string, x: number, y: number, z: number): void {
+    const def = this.dimensionDef(id);
+    const from = this.runtimeOf(player);
+    this.inDim(from, () => {
+      if (player.sleeping) this.wake(player, false);
+      if (player.riding) this.dismount(player);
+      this.itemSystem.closeAll(player);
+      this.creatures.forgetPlayer(player.id);
+    });
+    player.sent.clear();
+    player.needed = [];
+    player.neededFor = '';
+    player.dig = null;
+    player.dim = def.id;
+    const to = this.runtime(def.id);
+    const c = this.inDim(to, () => this.clampToBorder(x, z, 1));
+    player.x = c.x;
+    player.y = Math.max(def.buildMinY + 1, Math.min(def.buildMaxY, Number.isFinite(y) ? y : def.buildMinY + 64));
+    player.z = c.z;
+    player.arriving = true;
+    player.respawning = true;
+    player.phase = 'spawning';
+    player.lastMoveTick = this.tickCount;
+    player.portalCooldownUntil = this.tickCount + PORTAL_COOLDOWN_TICKS;
+    player.dirty = true;
+    this.inDim(to, () => this.survival.resetFall(player));
+    player.endpoint.send({ t: 'dimension', id: def.id, dayLength: def.dayLength });
+    player.endpoint.send({ t: 'weather', kind: def.hasWeather ? this.meta.weather.kind : 'clear' });
+    this.sendBorder(player);
+    this.sendTime(player);
+    if (from.def.id !== def.id) log.info('Player changed dimension', { player: player.id, from: from.def.id, to: def.id });
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
   /* Saving and shutdown                                                                       */
   /* ---------------------------------------------------------------------------------------- */
 
@@ -2548,7 +2984,7 @@ export class GameServer {
       formatVersion: SAVE_FORMAT_VERSION,
       id: player.id,
       name: player.name,
-      dimension: this.dimension.id,
+      dimension: player.dim,
       x: player.x,
       y: player.y,
       z: player.z,
@@ -2556,7 +2992,7 @@ export class GameServer {
       pitch: player.pitch,
       mode: player.mode,
       flying: player.flying,
-      ...this.itemSystem.serialize(player.items),
+      ...this.runtimeOf(player).itemSystem.serialize(player.items),
       vitals: serializeVitals(player.vitals),
       dead: player.dead,
       effects: player.effects.serialize(),
@@ -2591,8 +3027,12 @@ export class GameServer {
     this.saving = true;
     let result = { saved: 0, failed: 0 };
     try {
-      result = await this.streamer.saveDirty(all);
-      for (const player of this.players) {
+      for (const rt of [...this.runtimes.values()]) {
+        const r = await rt.streamer.saveDirty(all);
+        result.saved += r.saved;
+        result.failed += r.failed;
+      }
+      for (const player of this.allPlayers) {
         if ((player.phase === 'playing' && player.dirty) || (all && player.phase === 'playing')) {
           await this.savePlayer(player).catch((e) => {
             result.failed++;
@@ -2617,7 +3057,7 @@ export class GameServer {
   async shutdown(): Promise<{ ok: boolean; saved: number; failed: number }> {
     if (this.shuttingDown) return { ok: true, saved: 0, failed: 0 };
     this.shuttingDown = true;
-    this.streamer.stop();
+    for (const rt of this.runtimes.values()) rt.streamer.stop();
     // Queues behind any save already running.
     const result = await this.save(true);
     await this.storage.idle();
@@ -2631,7 +3071,7 @@ export class GameServer {
         log.error('Could not mark the world as cleanly closed', { error: describeError(e) });
       }
     }
-    for (const player of [...this.players]) player.endpoint.close();
+    for (const player of [...this.allPlayers]) player.endpoint.close();
     await this.storage.releaseLock();
     log.info('World closed', { world: this.meta.id, saved: result.saved, failed: result.failed });
     return { ok: result.failed === 0, ...result };

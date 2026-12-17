@@ -1,6 +1,7 @@
 [
   {
     "id": "lw:overworld",
+    "name": "dimension.overworld",
     "generator": "overworld",
     "minY": -64,
     "sectionCount": 16,
@@ -8,6 +9,45 @@
     "seaLevel": 40,
     "gravityScale": 1.0,
     "dayLength": 24000,
-    "hasWeather": true
+    "hasWeather": true,
+    "coordinateScale": 1,
+    "sky": { "mode": "celestial", "clouds": true },
+    "buildMinY": -64,
+    "buildMaxY": 191,
+    "borderRadius": 7900000,
+    "spawnCategories": ["passive", "hostile"],
+    "respawnHere": true
+  },
+  {
+    "id": "lw:driftlands",
+    "name": "dimension.driftlands",
+    "development": true,
+    "generator": "islands",
+    "generatorOptions": {
+      "biome": "lw:drift_meadow",
+      "band": [40, 150],
+      "shape": { "scale": 56, "octaves": 4, "yScale": 2.5 },
+      "spread": { "scale": 220, "octaves": 2 },
+      "threshold": 0.28,
+      "top": "lw:grass_block",
+      "filler": "lw:dirt",
+      "fillerDepth": 3,
+      "core": "lw:stone",
+      "plants": [["lw:grass_tuft", 0.18], ["lw:sunbloom", 0.02], ["lw:dawnpetal", 0.015]]
+    },
+    "minY": -64,
+    "sectionCount": 16,
+    "hasSkyLight": true,
+    "seaLevel": -64,
+    "gravityScale": 0.45,
+    "dayLength": 24000,
+    "hasWeather": false,
+    "coordinateScale": 1,
+    "sky": { "mode": "fixed", "light": 0.85, "stars": 0.55, "clouds": false },
+    "buildMinY": 0,
+    "buildMaxY": 191,
+    "borderRadius": 4096,
+    "spawnCategories": ["passive"],
+    "respawnHere": false
   }
 ]

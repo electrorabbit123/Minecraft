@@ -28,6 +28,8 @@ const EMPTY: MeshOutput = {
 };
 
 interface Pending {
+  /** The job whose result this waits for (an older job for the same section is stale). */
+  id: number;
   cx: number;
   sy: number;
   cz: number;
@@ -120,6 +122,8 @@ export class MeshScheduler {
       const key = MeshScheduler.key(cx, sy, cz);
       this.dirty.delete(key);
       this.meshed.delete(key);
+      // A job still running for it would bring back the old terrain: its result is dropped.
+      this.inFlight.delete(key);
     }
     this.renderer.removeChunk(cx, cz, n);
     // Neighbours lose a side: their border sections wait (dirty) until a chunk is there again.
@@ -219,7 +223,7 @@ export class MeshScheduler {
       for (let i = 1; i < this.busy.length; i++) if (this.busy[i]! < this.busy[worker]!) worker = i;
       const id = this.nextJob++;
       const input = extractSection(this.world, cx, sy, cz);
-      this.inFlight.set(key, { cx, sy, cz, version });
+      this.inFlight.set(key, { id, cx, sy, cz, version });
       this.jobKeys.set(id, key);
       this.busy[worker]!++;
       capacity--;
@@ -234,8 +238,13 @@ export class MeshScheduler {
     if (key === undefined) return;
     this.jobKeys.delete(result.id);
     const pending = this.inFlight.get(key);
+    // Only the latest job for a section counts; an older one (the section was removed, or
+    // changed and queued again) is stale.
+    if (!pending || pending.id !== result.id) {
+      this.pump();
+      return;
+    }
     this.inFlight.delete(key);
-    if (!pending) return;
     if (result.error || !result.output) {
       log.error('Meshing failed', { cx: pending.cx, sy: pending.sy, cz: pending.cz, error: result.error });
       this.pump();

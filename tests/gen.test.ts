@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseSeed } from '../src/core/rng.ts';
-import { createGenerator } from '../src/content/content.ts';
+import { createOverworld } from '../src/content/content.ts';
 import { GENERATION_VERSION } from '../src/gen/overworld.ts';
 import type { Chunk } from '../src/world/chunk.ts';
 import { encodeChunk } from '../src/world/chunkCodec.ts';
@@ -10,7 +10,7 @@ import { content, hashBytes } from './helpers.ts';
 
 const FIXTURE = new URL('./fixtures/generation-hashes.json', import.meta.url);
 
-const gen = (seed: string) => createGenerator(content(), 'lw:overworld', parseSeed(seed));
+const gen = (seed: string) => createOverworld(content(), parseSeed(seed));
 const encode = (chunk: Chunk): Uint8Array => {
   const c = content();
   return encodeChunk(chunk, c.blocks, c.biomes, 'save', false);

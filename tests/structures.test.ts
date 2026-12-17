@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createGenerator } from '../src/content/content.ts';
+import { createOverworld } from '../src/content/content.ts';
 import { parseSeed } from '../src/core/rng.ts';
 import { rotateState, rotateXZ, rotatedSize, type Placement } from '../src/gen/structures.ts';
 import { MemoryStore } from '../src/server/save/store.ts';
 import { content } from './helpers.ts';
 import { newWorld, openHarness } from './serverHarness.ts';
 
-const gen = (seed: string) => createGenerator(content(), 'lw:overworld', parseSeed(seed));
+const gen = (seed: string) => createOverworld(content(), parseSeed(seed));
 
 test('structures: templates load, rotate in place, and turn their blocks with them', () => {
   const g = gen('structures-a');

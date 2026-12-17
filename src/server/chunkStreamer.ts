@@ -143,6 +143,14 @@ export class ChunkStreamer {
     return this.savesInFlight;
   }
 
+  /** Chunks this returns false for are never loaded or generated (the world border). */
+  chunkFilter: ((cx: number, cz: number) => boolean) | null = null;
+
+  /** The filter changed: work out the wanted chunks again on the next setTargets. */
+  invalidateTargets(): void {
+    this.lastTargetsKey = '';
+  }
+
   /** Recomputes which chunks are wanted. Cheap to call every tick: it only rebuilds when viewers move. */
   setTargets(targets: readonly StreamTarget[]): void {
     const key = targets.map((t) => `${t.cx},${t.cz},${t.viewDistance},${Math.round(t.lookX * 2)},${Math.round(t.lookZ * 2)}`).join('|');
@@ -150,7 +158,7 @@ export class ChunkStreamer {
     this.lastTargetsKey = key;
     const wanted = new Map<number, Wanted>();
     const want = (cx: number, cz: number, level: number, priority: number): void => {
-      if (!isChunkInRange(cx, cz)) return;
+      if (!isChunkInRange(cx, cz) || (this.chunkFilter && !this.chunkFilter(cx, cz))) return;
       const k = chunkKey(cx, cz);
       const prev = wanted.get(k);
       if (!prev) wanted.set(k, { cx, cz, level, priority });

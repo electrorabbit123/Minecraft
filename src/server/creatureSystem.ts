@@ -258,6 +258,12 @@ export class CreatureSystem {
   /** Experience earned by killing creatures, handed to the server to credit. */
   onKill: ((playerId: string, creature: Creature, xp: number) => void) | null = null;
   spawningEnabled = true;
+  /** The dimension's gravity relative to the overworld. */
+  gravityScale = 1;
+  /** A fixed sky bright enough for daytime animals (realms without a sun). */
+  brightSky = false;
+  /** Creature categories that appear naturally in this dimension. */
+  spawnCategories: ReadonlySet<string> = new Set(['passive', 'hostile']);
 
   constructor(content: GameContent, world: World, items: ItemEntities, random: Random) {
     this.content = content;
@@ -433,7 +439,7 @@ export class CreatureSystem {
       c.vx *= 0.8;
       c.vz *= 0.8;
     } else {
-      c.vy -= GRAVITY;
+      c.vy -= GRAVITY * this.gravityScale;
       if (c.def.flutter && c.vy < -0.1) c.vy = -0.1;
       c.vy *= 0.98;
     }
@@ -1301,8 +1307,9 @@ export class CreatureSystem {
 
   /** Passive creatures appear in daylight on suitable ground near players, up to a cap per player. */
   private spawnNear(players: readonly CreaturePlayer[], daylight: boolean): void {
+    if (!this.spawnCategories.has('passive')) return;
     const passives = [...this.registry.defs.values()].filter((d) => d.category === 'passive' && d.spawn);
-    if (passives.length === 0 || !daylight) return;
+    if (passives.length === 0 || (!daylight && !this.brightSky)) return;
     for (const p of players) {
       if (p.dead || p.mode === 'spectate') continue;
       let near = 0;
@@ -1351,6 +1358,7 @@ export class CreatureSystem {
 
   /** Hostile creatures appear in darkness (night outdoors, or caves) near players, up to a cap. */
   private spawnHostiles(players: readonly CreaturePlayer[], daylight: boolean): void {
+    if (!this.spawnCategories.has('hostile')) return;
     const hostiles = [...this.registry.defs.values()].filter((d) => d.category === 'hostile' && d.spawn);
     if (hostiles.length === 0) return;
     for (const p of players) {
@@ -1513,7 +1521,7 @@ export class CreatureSystem {
       pr.x += pr.vx;
       pr.y += pr.vy;
       pr.z += pr.vz;
-      pr.vy -= PROJECTILE_GRAVITY;
+      pr.vy -= PROJECTILE_GRAVITY * this.gravityScale;
       pr.vx *= 0.99;
       pr.vy *= 0.99;
       pr.vz *= 0.99;
@@ -1617,7 +1625,7 @@ export class CreatureSystem {
         pr.stuck = true;
         return;
       }
-      pr.vy -= PROJECTILE_GRAVITY * 0.8;
+      pr.vy -= PROJECTILE_GRAVITY * 0.8 * this.gravityScale;
     }
     if (pr.stuck) return;
     pr.x += pr.vx;
