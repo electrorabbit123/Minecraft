@@ -490,6 +490,19 @@ export interface DimensionMsg {
   id: string;
   dayLength: number;
 }
+/** A boss's health bar (shown while near it; `visible: false` hides it). */
+export interface BossBarMsg {
+  t: 'bossBar';
+  id: number;
+  /** Localization key of its name. */
+  name: string;
+  /** 0..1 of full health. */
+  health: number;
+  phase: number;
+  phases: number;
+  shielded: boolean;
+  visible: boolean;
+}
 /** The world border of the player's dimension: a square of half-size `radius` around (x, z). */
 export interface BorderMsg {
   t: 'border';
@@ -589,6 +602,7 @@ export type ServerMessage =
   | WeatherMsg
   | DimensionMsg
   | BorderMsg
+  | BossBarMsg
   | SleepMsg
   | WakeMsg
   | VitalsMsg

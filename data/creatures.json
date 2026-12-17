@@ -1762,5 +1762,736 @@
     "tex": "villager_robe"
    }
   ]
+ },
+ {
+  "id": "lw:cinder_crawler",
+  "category": "hostile",
+  "health": 18,
+  "width": 1.2,
+  "height": 0.8,
+  "speed": 0.13,
+  "loot": "creatures/cinder_crawler",
+  "xp": [
+   4,
+   6
+  ],
+  "attack": {
+   "damage": 4,
+   "cooldown": 20,
+   "reach": 1.6
+  },
+  "fireproof": true,
+  "spawn": {
+   "biomes": [
+    "scorched"
+   ],
+   "on": [
+    "lw:cinderstone",
+    "lw:ashsoil",
+    "lw:scorchrock"
+   ],
+   "weight": 10,
+   "group": [
+    1,
+    3
+   ],
+   "maxLight": 15
+  },
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -8,
+     3,
+     -6
+    ],
+    "to": [
+     8,
+     11,
+     6
+    ],
+    "tex": "cinder_crawler_shell"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     6,
+     -6
+    ],
+    "from": [
+     -5,
+     3,
+     -11
+    ],
+    "to": [
+     5,
+     10,
+     -6
+    ],
+    "tex": "cinder_crawler_shell",
+    "front": "cinder_crawler_face"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -8,
+     5,
+     -3
+    ],
+    "from": [
+     -10,
+     0,
+     -5
+    ],
+    "to": [
+     -7,
+     5,
+     -2
+    ],
+    "tex": "cinder_crawler_leg"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     8,
+     5,
+     -3
+    ],
+    "from": [
+     7,
+     0,
+     -5
+    ],
+    "to": [
+     10,
+     5,
+     -2
+    ],
+    "tex": "cinder_crawler_leg"
+   },
+   {
+    "role": "leg_bl",
+    "pivot": [
+     -8,
+     5,
+     3
+    ],
+    "from": [
+     -10,
+     0,
+     2
+    ],
+    "to": [
+     -7,
+     5,
+     5
+    ],
+    "tex": "cinder_crawler_leg"
+   },
+   {
+    "role": "leg_br",
+    "pivot": [
+     8,
+     5,
+     3
+    ],
+    "from": [
+     7,
+     0,
+     2
+    ],
+    "to": [
+     10,
+     5,
+     5
+    ],
+    "tex": "cinder_crawler_leg"
+   }
+  ]
+ },
+ {
+  "id": "lw:ash_wisp",
+  "category": "hostile",
+  "health": 10,
+  "width": 0.7,
+  "height": 0.9,
+  "speed": 0.09,
+  "loot": "creatures/ash_wisp",
+  "xp": [
+   3,
+   5
+  ],
+  "ranged": {
+   "damage": 3,
+   "cooldown": 50,
+   "range": 14
+  },
+  "fireproof": true,
+  "flutter": true,
+  "spawn": {
+   "biomes": [
+    "scorched"
+   ],
+   "on": [
+    "lw:cinderstone",
+    "lw:ashsoil",
+    "lw:scorchrock"
+   ],
+   "weight": 5,
+   "group": [
+    1,
+    2
+   ],
+   "maxLight": 15
+  },
+  "model": [
+   {
+    "role": "head",
+    "from": [
+     -4,
+     4,
+     -4
+    ],
+    "to": [
+     4,
+     12,
+     4
+    ],
+    "tex": "ash_wisp_body",
+    "front": "ash_wisp_face",
+    "pivot": [
+     0,
+     8,
+     0
+    ]
+   },
+   {
+    "role": "wing_l",
+    "pivot": [
+     -4,
+     9,
+     0
+    ],
+    "from": [
+     -9,
+     7,
+     -1
+    ],
+    "to": [
+     -4,
+     11,
+     1
+    ],
+    "tex": "ash_wisp_ember"
+   },
+   {
+    "role": "wing_r",
+    "pivot": [
+     4,
+     9,
+     0
+    ],
+    "from": [
+     4,
+     7,
+     -1
+    ],
+    "to": [
+     9,
+     11,
+     1
+    ],
+    "tex": "ash_wisp_ember"
+   },
+   {
+    "role": "tail",
+    "from": [
+     -2,
+     0,
+     -2
+    ],
+    "to": [
+     2,
+     4,
+     2
+    ],
+    "tex": "ash_wisp_ember"
+   }
+  ]
+ },
+ {
+  "id": "lw:void_skulker",
+  "category": "hostile",
+  "health": 24,
+  "width": 0.7,
+  "height": 2.6,
+  "speed": 0.14,
+  "loot": "creatures/void_skulker",
+  "xp": [
+   5,
+   8
+  ],
+  "attack": {
+   "damage": 5,
+   "cooldown": 22,
+   "reach": 1.8
+  },
+  "spawn": {
+   "biomes": [
+    "void"
+   ],
+   "on": [
+    "lw:pale_moss",
+    "lw:voidstone"
+   ],
+   "weight": 10,
+   "group": [
+    1,
+    2
+   ],
+   "maxLight": 15
+  },
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -4,
+     16,
+     -2
+    ],
+    "to": [
+     4,
+     30,
+     2
+    ],
+    "tex": "void_skulker_skin"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     30,
+     0
+    ],
+    "from": [
+     -4,
+     30,
+     -4
+    ],
+    "to": [
+     4,
+     38,
+     4
+    ],
+    "tex": "void_skulker_skin",
+    "front": "void_skulker_face"
+   },
+   {
+    "role": "arm_l",
+    "pivot": [
+     -5,
+     29,
+     0
+    ],
+    "from": [
+     -6,
+     14,
+     -1
+    ],
+    "to": [
+     -4,
+     30,
+     1
+    ],
+    "tex": "void_skulker_skin"
+   },
+   {
+    "role": "arm_r",
+    "pivot": [
+     5,
+     29,
+     0
+    ],
+    "from": [
+     4,
+     14,
+     -1
+    ],
+    "to": [
+     6,
+     30,
+     1
+    ],
+    "tex": "void_skulker_skin"
+   },
+   {
+    "role": "leg_fl",
+    "pivot": [
+     -2,
+     16,
+     0
+    ],
+    "from": [
+     -3,
+     0,
+     -1
+    ],
+    "to": [
+     -1,
+     16,
+     1
+    ],
+    "tex": "void_skulker_skin"
+   },
+   {
+    "role": "leg_fr",
+    "pivot": [
+     2,
+     16,
+     0
+    ],
+    "from": [
+     1,
+     0,
+     -1
+    ],
+    "to": [
+     3,
+     16,
+     1
+    ],
+    "tex": "void_skulker_skin"
+   }
+  ]
+ },
+ {
+  "id": "lw:focus_crystal",
+  "category": "hostile",
+  "health": 12,
+  "width": 1.0,
+  "height": 1.8,
+  "speed": 0,
+  "stationary": true,
+  "loot": "creatures/focus_crystal",
+  "xp": [
+   2,
+   2
+  ],
+  "fireproof": true,
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -5,
+     4,
+     -5
+    ],
+    "to": [
+     5,
+     24,
+     5
+    ],
+    "tex": "focus_crystal"
+   },
+   {
+    "role": "head",
+    "from": [
+     -3,
+     24,
+     -3
+    ],
+    "to": [
+     3,
+     29,
+     3
+    ],
+    "tex": "focus_crystal_glow"
+   },
+   {
+    "role": "tail",
+    "from": [
+     -7,
+     0,
+     -7
+    ],
+    "to": [
+     7,
+     4,
+     7
+    ],
+    "tex": "void_bricks"
+   }
+  ]
+ },
+ {
+  "id": "lw:shard_sentinel",
+  "category": "hostile",
+  "health": 14,
+  "width": 0.8,
+  "height": 1.2,
+  "speed": 0.12,
+  "loot": "creatures/shard_sentinel",
+  "xp": [
+   3,
+   4
+  ],
+  "flutter": true,
+  "fireproof": true,
+  "attack": {
+   "damage": 3,
+   "cooldown": 18,
+   "reach": 1.5
+  },
+  "model": [
+   {
+    "role": "head",
+    "from": [
+     -4,
+     4,
+     -4
+    ],
+    "to": [
+     4,
+     16,
+     4
+    ],
+    "tex": "focus_crystal",
+    "front": "shard_sentinel_face",
+    "pivot": [
+     0,
+     10,
+     0
+    ]
+   },
+   {
+    "role": "wing_l",
+    "pivot": [
+     -4,
+     11,
+     0
+    ],
+    "from": [
+     -10,
+     8,
+     -1
+    ],
+    "to": [
+     -4,
+     14,
+     1
+    ],
+    "tex": "focus_crystal_glow"
+   },
+   {
+    "role": "wing_r",
+    "pivot": [
+     4,
+     11,
+     0
+    ],
+    "from": [
+     4,
+     8,
+     -1
+    ],
+    "to": [
+     10,
+     14,
+     1
+    ],
+    "tex": "focus_crystal_glow"
+   }
+  ]
+ },
+ {
+  "id": "lw:shardwarden",
+  "category": "hostile",
+  "health": 300,
+  "width": 2.2,
+  "height": 3.4,
+  "speed": 0.12,
+  "loot": "bosses/shardwarden",
+  "xp": [
+   60,
+   60
+  ],
+  "fireproof": true,
+  "boss": {
+   "name": "boss.shardwarden",
+   "arenaRadius": 40,
+   "phases": [
+    {
+     "id": "volley",
+     "from": 1.0,
+     "attacks": [
+      "volley"
+     ],
+     "interval": 70
+    },
+    {
+     "id": "shielded",
+     "from": 0.6,
+     "attacks": [
+      "volley",
+      "slam"
+     ],
+     "interval": 55,
+     "shield": true
+    },
+    {
+     "id": "enraged",
+     "from": 0.25,
+     "attacks": [
+      "volley",
+      "slam",
+      "summon"
+     ],
+     "interval": 40
+    }
+   ],
+   "volley": {
+    "bolts": 5,
+    "damage": 4,
+    "warn": 24
+   },
+   "slam": {
+    "radius": 6,
+    "damage": 9,
+    "warn": 30
+   },
+   "summon": {
+    "creature": "lw:shard_sentinel",
+    "count": 2,
+    "max": 4
+   },
+   "crystal": "lw:focus_crystal"
+  },
+  "model": [
+   {
+    "role": "body",
+    "from": [
+     -14,
+     16,
+     -10
+    ],
+    "to": [
+     14,
+     44,
+     10
+    ],
+    "tex": "shardwarden_plate"
+   },
+   {
+    "role": "head",
+    "pivot": [
+     0,
+     44,
+     0
+    ],
+    "from": [
+     -8,
+     44,
+     -8
+    ],
+    "to": [
+     8,
+     58,
+     8
+    ],
+    "tex": "shardwarden_plate",
+    "front": "shardwarden_face"
+   },
+   {
+    "role": "arm_l",
+    "pivot": [
+     -18,
+     42,
+     0
+    ],
+    "from": [
+     -22,
+     14,
+     -5
+    ],
+    "to": [
+     -14,
+     44,
+     5
+    ],
+    "tex": "shardwarden_shard"
+   },
+   {
+    "role": "arm_r",
+    "pivot": [
+     18,
+     42,
+     0
+    ],
+    "from": [
+     14,
+     14,
+     -5
+    ],
+    "to": [
+     22,
+     44,
+     5
+    ],
+    "tex": "shardwarden_shard"
+   },
+   {
+    "role": "wing_l",
+    "pivot": [
+     -14,
+     40,
+     0
+    ],
+    "from": [
+     -34,
+     30,
+     -1
+    ],
+    "to": [
+     -14,
+     52,
+     1
+    ],
+    "tex": "focus_crystal_glow"
+   },
+   {
+    "role": "wing_r",
+    "pivot": [
+     14,
+     40,
+     0
+    ],
+    "from": [
+     14,
+     30,
+     -1
+    ],
+    "to": [
+     34,
+     52,
+     1
+    ],
+    "tex": "focus_crystal_glow"
+   },
+   {
+    "role": "tail",
+    "from": [
+     -6,
+     0,
+     -6
+    ],
+    "to": [
+     6,
+     16,
+     6
+    ],
+    "tex": "shardwarden_shard"
+   }
+  ]
  }
 ]

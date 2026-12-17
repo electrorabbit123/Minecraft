@@ -139,7 +139,7 @@ test('hostiles: only spawn in darkness', async () => {
   await h.run(20);
   const a = await arena(h, c, false);
   const cs = h.server.creatures;
-  const defs = [...content().creatures.defs.values()].filter((d) => d.category === 'hostile');
+  const defs = [...content().creatures.defs.values()].filter((d) => d.category === 'hostile' && d.spawn);
   // Daylight, open sky: nothing.
   let placed = 0;
   for (let i = 0; i < 30; i++) placed += cs.trySpawnHostile(defs, a.x + 3 + (i % 8), a.y, a.z + 3, true);

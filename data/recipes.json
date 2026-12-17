@@ -2409,5 +2409,109 @@
    "count": 1
   },
   "category": "station"
+ },
+ {
+  "id": "lw:cinder_bricks",
+  "type": "shaped",
+  "pattern": [
+   "CC",
+   "CC"
+  ],
+  "key": {
+   "C": "lw:cinderstone"
+  },
+  "result": {
+   "item": "lw:cinder_bricks",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:void_bricks",
+  "type": "shaped",
+  "pattern": [
+   "VV",
+   "VV"
+  ],
+  "key": {
+   "V": "lw:voidstone"
+  },
+  "result": {
+   "item": "lw:void_bricks",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:void_key",
+  "type": "shapeless",
+  "ingredients": [
+   "lw:cinder_sigil",
+   "lw:ember_shard",
+   "lw:ember_shard",
+   "lw:ember_shard",
+   "lw:ember_shard",
+   "lw:glimmer_shard"
+  ],
+  "result": {
+   "item": "lw:void_key",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:starglass",
+  "type": "shaped",
+  "pattern": [
+   " G ",
+   "GSG",
+   " G "
+  ],
+  "key": {
+   "G": "lw:glass",
+   "S": "lw:star_shard"
+  },
+  "result": {
+   "item": "lw:starglass",
+   "count": 4
+  },
+  "category": "building"
+ },
+ {
+  "id": "lw:drift_charm",
+  "type": "shaped",
+  "pattern": [
+   "SFS",
+   "FCF",
+   "SFS"
+  ],
+  "key": {
+   "S": "lw:star_shard",
+   "F": "lw:feather",
+   "C": "lw:warden_core"
+  },
+  "result": {
+   "item": "lw:drift_charm",
+   "count": 1
+  },
+  "category": "misc"
+ },
+ {
+  "id": "lw:gate_frame",
+  "type": "shaped",
+  "pattern": [
+   "SES",
+   "E E",
+   "SES"
+  ],
+  "key": {
+   "S": "lw:scorchstone",
+   "E": "lw:ember_shard"
+  },
+  "result": {
+   "item": "lw:gate_frame",
+   "count": 2
+  },
+  "category": "building"
  }
 ]

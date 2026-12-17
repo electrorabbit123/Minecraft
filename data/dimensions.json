@@ -11,43 +11,207 @@
     "dayLength": 24000,
     "hasWeather": true,
     "coordinateScale": 1,
-    "sky": { "mode": "celestial", "clouds": true },
+    "sky": {
+      "mode": "celestial",
+      "clouds": true
+    },
     "buildMinY": -64,
     "buildMaxY": 191,
     "borderRadius": 7900000,
-    "spawnCategories": ["passive", "hostile"],
-    "respawnHere": true
+    "spawnCategories": [
+      "passive",
+      "hostile"
+    ],
+    "respawnHere": true,
+    "portalTo": "lw:cinderdeep"
   },
   {
-    "id": "lw:driftlands",
-    "name": "dimension.driftlands",
-    "development": true,
+    "id": "lw:cinderdeep",
+    "name": "dimension.cinderdeep",
+    "generator": "caverns",
+    "generatorOptions": {
+      "floor": 0,
+      "ceiling": 128,
+      "sea": 31,
+      "bed": "lw:deepbed",
+      "fluid": "lw:magma",
+      "light": "lw:emberlight",
+      "shape": {
+        "scale": 60,
+        "octaves": 4,
+        "yScale": 1.4
+      },
+      "regionNoise": {
+        "scale": 260,
+        "octaves": 2
+      },
+      "pillarNoise": {
+        "scale": 18,
+        "octaves": 2
+      },
+      "threshold": 0.0,
+      "regions": [
+        {
+          "biome": "lw:ember_wastes",
+          "base": "lw:cinderstone",
+          "top": "lw:cinderstone",
+          "filler": "lw:cinderstone",
+          "fillerDepth": 0,
+          "plants": [
+            [
+              "lw:ashgrass",
+              0.04
+            ],
+            [
+              "lw:emberstalk",
+              0.01
+            ]
+          ],
+          "ceilingLight": 0.012,
+          "open": 0.05
+        },
+        {
+          "biome": "lw:ash_grove",
+          "base": "lw:cinderstone",
+          "top": "lw:ashsoil",
+          "filler": "lw:ashsoil",
+          "fillerDepth": 3,
+          "plants": [
+            [
+              "lw:emberstalk",
+              0.14
+            ],
+            [
+              "lw:ashgrass",
+              0.2
+            ]
+          ],
+          "ceilingLight": 0.02,
+          "open": 0.0
+        },
+        {
+          "biome": "lw:scorched_spires",
+          "base": "lw:scorchrock",
+          "top": "lw:scorchrock",
+          "filler": "lw:scorchrock",
+          "fillerDepth": 0,
+          "plants": [
+            [
+              "lw:ashgrass",
+              0.02
+            ]
+          ],
+          "ceilingLight": 0.008,
+          "open": 0.15,
+          "pillars": 0.18
+        }
+      ],
+      "ores": [
+        {
+          "block": "lw:ember_ore",
+          "in": [
+            "lw:cinderstone",
+            "lw:scorchrock"
+          ],
+          "chance": 0.006
+        }
+      ]
+    },
+    "minY": -64,
+    "sectionCount": 16,
+    "hasSkyLight": false,
+    "seaLevel": 31,
+    "gravityScale": 1.0,
+    "dayLength": 24000,
+    "hasWeather": false,
+    "coordinateScale": 0.125,
+    "sky": {
+      "mode": "fixed",
+      "light": 0.0,
+      "stars": 0.0,
+      "clouds": false
+    },
+    "buildMinY": 1,
+    "buildMaxY": 127,
+    "borderRadius": 987500,
+    "spawnCategories": [
+      "hostile"
+    ],
+    "respawnHere": false,
+    "platformBlock": "lw:cinderstone",
+    "portalTo": "lw:overworld"
+  },
+  {
+    "id": "lw:stillvoid",
+    "name": "dimension.stillvoid",
     "generator": "islands",
     "generatorOptions": {
-      "biome": "lw:drift_meadow",
-      "band": [40, 150],
-      "shape": { "scale": 56, "octaves": 4, "yScale": 2.5 },
-      "spread": { "scale": 220, "octaves": 2 },
-      "threshold": 0.28,
-      "top": "lw:grass_block",
-      "filler": "lw:dirt",
-      "fillerDepth": 3,
-      "core": "lw:stone",
-      "plants": [["lw:grass_tuft", 0.18], ["lw:sunbloom", 0.02], ["lw:dawnpetal", 0.015]]
+      "biome": "lw:still_isles",
+      "band": [
+        20,
+        120
+      ],
+      "shape": {
+        "scale": 56,
+        "octaves": 4,
+        "yScale": 2.5
+      },
+      "spread": {
+        "scale": 260,
+        "octaves": 2
+      },
+      "threshold": 0.42,
+      "top": "lw:pale_moss",
+      "filler": "lw:voidstone",
+      "fillerDepth": 2,
+      "core": "lw:voidstone",
+      "plants": [
+        [
+          "lw:hushbloom",
+          0.03
+        ]
+      ],
+      "centerIsland": {
+        "radius": 40,
+        "top": 64
+      },
+      "ores": [
+        {
+          "block": "lw:starshard_ore",
+          "chance": 0.004
+        }
+      ]
     },
     "minY": -64,
     "sectionCount": 16,
     "hasSkyLight": true,
-    "seaLevel": -64,
-    "gravityScale": 0.45,
+    "seaLevel": 20,
+    "gravityScale": 1.0,
     "dayLength": 24000,
     "hasWeather": false,
     "coordinateScale": 1,
-    "sky": { "mode": "fixed", "light": 0.85, "stars": 0.55, "clouds": false },
+    "sky": {
+      "mode": "fixed",
+      "light": 0.3,
+      "stars": 1.0,
+      "clouds": false
+    },
     "buildMinY": 0,
     "buildMaxY": 191,
-    "borderRadius": 4096,
-    "spawnCategories": ["passive"],
-    "respawnHere": false
+    "borderRadius": 3000,
+    "spawnCategories": [
+      "hostile"
+    ],
+    "respawnHere": false,
+    "platformBlock": "lw:voidstone",
+    "arrival": {
+      "x": 0,
+      "z": 34
+    },
+    "bossArena": {
+      "boss": "lw:shardwarden",
+      "x": 0,
+      "z": 0
+    }
   }
 ]

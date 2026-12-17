@@ -29,6 +29,7 @@ import { BlockRegistry, type RawBlockDef } from '../blocks/registry.ts';
 import { BiomeRegistry, type RawBiome } from '../gen/biomes.ts';
 import { OverworldGenerator, type OverworldConfig } from '../gen/overworld.ts';
 import { IslandGenerator } from '../gen/islands.ts';
+import { CavernGenerator } from '../gen/caverns.ts';
 import { resolveTemplates, type StructuresConfig } from '../gen/structures.ts';
 import { validateTrades, type TradeData } from '../server/trading.ts';
 import type { PhysicsConfig } from '../physics/config.ts';
@@ -71,6 +72,12 @@ export interface DimensionDef extends DimensionInfo {
   readonly respawnHere: boolean;
   /** Block of the platform built when a traveller arrives with nothing to stand on (default stone). */
   readonly platformBlock?: string;
+  /** The realm's boss and where its arena stands (built when someone first arrives). */
+  readonly bossArena?: { readonly boss: string; readonly x: number; readonly z: number };
+  /** Portals lead here from (and back to) this dimension; travel by gate is fixed in code. */
+  readonly portalTo?: string;
+  /** Travellers arrive here (not at the mapped position): realms reached by a gate, not a portal. */
+  readonly arrival?: { readonly x: number; readonly z: number };
   /** Only in development builds (experimental realms). */
   readonly development?: boolean;
 }
@@ -148,6 +155,7 @@ export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
     if (d.sky?.mode !== 'celestial' && d.sky?.mode !== 'fixed') throw bad(d, 'sky.mode must be "celestial" or "fixed"');
     if (!Array.isArray(d.spawnCategories)) throw bad(d, 'spawnCategories must be a list');
     if (typeof d.name !== 'string') throw bad(d, 'needs a name (localization key)');
+    if (d.bossArena && !pack.creatures.some((c) => c.id === d.bossArena!.boss && c.boss)) throw bad(d, `bossArena names "${d.bossArena.boss}", which is not a boss`);
     if (d.platformBlock !== undefined) {
       try {
         blocks.stateOf(d.platformBlock);
@@ -187,7 +195,8 @@ export interface ChunkGenerator {
 /** Terrain generator types by name. New generator types register here; realms pick one in data. */
 const GENERATORS: Record<string, (content: GameContent, dim: DimensionDef, seed: WorldSeed) => ChunkGenerator> = {
   overworld: (content, dim, seed) => new OverworldGenerator(seed, content.blocks, content.biomes, content.overworld, dim, content.structures),
-  islands: (content, dim, seed) => new IslandGenerator(seed, content.blocks, content.biomes, dim, dim.generatorOptions),
+  islands: (content, dim, seed) => new IslandGenerator(seed, content.blocks, content.biomes, dim, dim.generatorOptions, content.structures),
+  caverns: (content, dim, seed) => new CavernGenerator(seed, content.blocks, content.biomes, dim, dim.generatorOptions, content.structures),
 };
 
 /** Creates the terrain generator for a dimension. */

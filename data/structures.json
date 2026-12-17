@@ -899,6 +899,203 @@
      "t"
     ]
    ]
+  },
+  "ember_keep": {
+   "sink": 1,
+   "palette": {
+    "B": "lw:cinder_bricks",
+    "L": "lw:emberlight",
+    "C": "lw:chest[facing=north]"
+   },
+   "loot": {
+    "C": "chests/ember_keep"
+   },
+   "layers": [
+    [
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB"
+    ],
+    [
+     "BBBB.BBBB",
+     "B.......B",
+     "B.......B",
+     "B...C...B",
+     ".........",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "BBBB.BBBB"
+    ],
+    [
+     "BBBB.BBBB",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     ".........",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "BBBB.BBBB"
+    ],
+    [
+     "BBBB.BBBB",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "BBBB.BBBB"
+    ],
+    [
+     "BBBBBBBBB",
+     "BL.....LB",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "B.......B",
+     "BL.....LB",
+     "BBBBBBBBB"
+    ],
+    [
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB",
+     "BBBBBBBBB"
+    ],
+    [
+     "B.B.B.B.B",
+     "........B",
+     "B........",
+     "........B",
+     "B........",
+     "........B",
+     "B........",
+     "........B",
+     "B.B.B.B.B"
+    ]
+   ],
+   "foundation": "lw:cinder_bricks"
+  },
+  "void_spire": {
+   "sink": 1,
+   "palette": {
+    "V": "lw:void_bricks",
+    "G": "lw:starglass",
+    "S": "lw:starglass",
+    "C": "lw:chest[facing=north]"
+   },
+   "loot": {
+    "C": "chests/void_spire"
+   },
+   "layers": [
+    [
+     "VVVVV",
+     "VVVVV",
+     "VVVVV",
+     "VVVVV",
+     "VVVVV"
+    ],
+    [
+     "VVVVV",
+     "V...V",
+     "V...V",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVVVV",
+     "V...V",
+     "V...V",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVGVV",
+     "V...V",
+     "G...G",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVVVV",
+     "V...V",
+     "V...V",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVVVV",
+     "V...V",
+     "V...V",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVGVV",
+     "V...V",
+     "G...G",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVVVV",
+     "V...V",
+     "V...V",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVVVV",
+     "V...V",
+     "V...V",
+     "V...V",
+     "VV.VV"
+    ],
+    [
+     "VVVVV",
+     "VVVVV",
+     "VVCVV",
+     "VVVVV",
+     "VVVVV"
+    ],
+    [
+     "V.V.V",
+     ".....",
+     "V...V",
+     ".....",
+     "V.V.V"
+    ],
+    [
+     "V.V.V",
+     ".....",
+     "V...V",
+     ".....",
+     "V.V.V"
+    ],
+    [
+     ".....",
+     ".VVV.",
+     ".VSV.",
+     ".VVV.",
+     "....."
+    ]
+   ],
+   "foundation": "lw:voidstone"
   }
  },
  "sets": [
@@ -1007,6 +1204,45 @@
    "chance": 0.6,
    "priority": 10,
    "buried": true
+  },
+  {
+   "id": "ember_keeps",
+   "kind": "single",
+   "templates": [
+    {
+     "id": "ember_keep",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "scorched"
+   ],
+   "spacing": 10,
+   "separation": 4,
+   "chance": 0.7,
+   "priority": 30,
+   "fixedY": [
+    36,
+    72
+   ]
+  },
+  {
+   "id": "void_spires",
+   "kind": "single",
+   "templates": [
+    {
+     "id": "void_spire",
+     "weight": 1
+    }
+   ],
+   "biomes": [
+    "void"
+   ],
+   "spacing": 6,
+   "separation": 2,
+   "chance": 0.8,
+   "priority": 30,
+   "footing": "centre"
   }
  ]
 }

@@ -17,7 +17,9 @@ import { hash3, hashToFloat, streamSeed, type WorldSeed } from '../core/rng.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
 import { Chunk, ChunkStatus } from '../world/chunk.ts';
 import type { DimensionInfo } from '../world/world.ts';
-import type { BiomeRegistry } from './biomes.ts';
+import type { BiomeDef, BiomeRegistry } from './biomes.ts';
+import type { BlockEntityRecord, EntityRecord } from '../world/chunk.ts';
+import { StructureLayer, type StructuresConfig, type TerrainProbe } from './structures.ts';
 
 export interface IslandOptions {
   /** Biome every column gets (it sets sky, fog, grass and water colours). */
@@ -35,6 +37,10 @@ export interface IslandOptions {
   core: string;
   /** Plants scattered on the top block: [block, chance per column]. */
   plants: [string, number][];
+  /** A large island always at the origin (a realm's landmark, e.g. a boss arena): radius and top height. */
+  centerIsland?: { radius: number; top: number };
+  /** Ores in the core rock: block and chance per core cell. */
+  ores?: { block: string; chance: number }[];
 }
 
 const LATTICE = 4;
@@ -52,7 +58,11 @@ export class IslandGenerator {
   private readonly sCore: number;
   private readonly plants: { state: number; chance: number }[];
 
-  constructor(seed: WorldSeed, blocks: BlockRegistry, biomes: BiomeRegistry, dim: DimensionInfo, options: unknown) {
+  private readonly ores: { state: number; chance: number }[];
+  private readonly biome: BiomeDef;
+  readonly structures: StructureLayer | null;
+
+  constructor(seed: WorldSeed, blocks: BlockRegistry, biomes: BiomeRegistry, dim: DimensionInfo, options: unknown, structures?: StructuresConfig) {
     const o = options as IslandOptions;
     const bad = (what: string): GameError => new GameError(`Island generator for "${dim.id}": ${what}`, { subsystem: 'generation', code: 'gen.bad_options', severity: 'fatal' });
     if (!o || !Array.isArray(o.band) || !(o.band[0] < o.band[1])) throw bad('band must be [low, high]');
@@ -76,12 +86,29 @@ export class IslandGenerator {
     this.sFiller = state(o.filler);
     this.sCore = state(o.core);
     this.plants = (o.plants ?? []).map(([id, chance]) => ({ state: state(id), chance }));
+    this.ores = (o.ores ?? []).map((v) => ({ state: state(v.block), chance: v.chance }));
+    this.biome = biomes.defs.require(o.biome);
+    const probe: TerrainProbe = { surfaceYAt: (x, z) => this.surfaceYAt(x, z), biomeAt: () => this.biome, seaLevel: o.band[0] };
+    this.structures = structures && structures.sets.length > 0 ? new StructureLayer(structures, blocks, probe, streamSeed(seed, `structures/${dim.id}`)) : null;
   }
 
   /** Solid where positive. */
   density(x: number, y: number, z: number): number {
     const [lo, hi] = this.opts.band;
     if (y <= lo || y >= hi) return -1;
+    const c = this.opts.centerIsland;
+    if (c) {
+      // The central island: a flat-topped dome of the given radius, roughened by the shape noise,
+      // with a clear moat of sky around it.
+      const r = Math.hypot(x, z);
+      if (r < c.radius * 1.6) {
+        if (r > c.radius * 1.15) return -1;
+        const depth = (c.radius - r) * 0.45 + 6;
+        const dy = c.top - y;
+        if (dy < 0) return -1;
+        return (depth - dy) / depth + this.shape.sample3(x, y, z) * 0.35 - (r > c.radius ? (r - c.radius) / (c.radius * 0.15) : 0);
+      }
+    }
     const t = (y - lo) / (hi - lo);
     // Flat tops, tapering bottoms: strongest a third of the way up the band.
     const profile = t < 0.33 ? smoothstep(t / 0.33) : 1 - smoothstep((t - 0.33) / 0.67) * 1.15;
@@ -163,10 +190,32 @@ export class IslandGenerator {
               }
             }
           } else if (run <= depth) buf[i] = this.sFiller;
+          else if (buf[i] === this.sCore) {
+            const h = hashToFloat(hash3(this.seed ^ 0x165667b1, baseX + lx, y, baseZ + lz));
+            let acc = 0;
+            for (const ore of this.ores) {
+              acc += ore.chance;
+              if (h < acc) {
+                buf[i] = ore.state;
+                break;
+              }
+            }
+          }
         }
       }
     }
+    const extras = { blockEntities: new Map<number, BlockEntityRecord>(), entities: [] as EntityRecord[] };
+    if (this.structures) {
+      // The central island is kept clear for what the realm builds there (the boss arena).
+      const c = this.opts.centerIsland;
+      const keep = c ? c.radius * 1.6 : 0;
+      const overlapsCentre = (p: { x0: number; x1: number; z0: number; z1: number }): boolean => p.x0 <= keep && p.x1 >= -keep && p.z0 <= keep && p.z1 >= -keep;
+      const placements = this.structures.placementsFor(cx, cz).filter((p) => !c || !overlapsCentre(p));
+      this.structures.apply(buf, cx, cz, minY, height, placements, () => this.biome, extras);
+    }
     const chunk = new Chunk(cx, cz, minY, sectionCount, air);
+    chunk.blockEntities = extras.blockEntities;
+    chunk.savedEntities = extras.entities;
     for (let sy = 0; sy < sectionCount; sy++) chunk.sections[sy]!.blocks.pack(buf.subarray(sy * SECTION_VOLUME, (sy + 1) * SECTION_VOLUME));
     chunk.biomes.fill(this.biomeIndex);
     chunk.recomputeDerived(this.blocks);

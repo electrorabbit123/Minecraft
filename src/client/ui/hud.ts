@@ -145,6 +145,7 @@ export interface HudGroups {
 }
 
 export class Hud {
+  private readonly bossBars: HTMLElement;
   readonly root: HTMLElement;
   private readonly crosshair: HTMLElement;
   private readonly hotbar: HTMLElement;
@@ -206,7 +207,8 @@ export class Hud {
     this.usingEl = el('div', { class: 'using-item', 'aria-hidden': 'true', hidden: true }, this.usingImg);
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
     this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.bossBars = el('div', { class: 'boss-bars' });
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -401,6 +403,32 @@ export class Hud {
   }
 
   /** Shows a message. Identical messages arriving in quick succession are collapsed. */
+  /** A boss's health bar: shown, updated, or (not visible) removed. */
+  updateBossBar(bar: { id: number; name: string; health: number; phase: number; phases: number; shielded: boolean; visible: boolean }): void {
+    const key = String(bar.id);
+    let row = this.bossBars.querySelector<HTMLElement>(`[data-boss="${key}"]`);
+    if (!bar.visible) {
+      row?.remove();
+      return;
+    }
+    if (!row) {
+      row = el('div', { class: 'boss-bar', 'data-boss': key, role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100' }, el('div', { class: 'boss-name' }), el('div', { class: 'boss-track' }, el('span', { class: 'boss-fill' })));
+      this.bossBars.append(row);
+    }
+    const pct = Math.round(Math.max(0, Math.min(1, bar.health)) * 100);
+    const label = `${t(bar.name)} · ${t('boss.bar.phase', { phase: bar.phase, phases: bar.phases })}${bar.shielded ? ` · ${t('boss.bar.shielded')}` : ''}`;
+    row.querySelector('.boss-name')!.textContent = label;
+    (row.querySelector('.boss-fill') as HTMLElement).style.width = `${pct}%`;
+    row.classList.toggle('shielded', bar.shielded);
+    row.setAttribute('aria-valuenow', String(pct));
+    row.setAttribute('aria-label', label);
+  }
+
+  /** Every boss bar goes (leaving a dimension). */
+  clearBossBars(): void {
+    this.bossBars.replaceChildren();
+  }
+
   notice(level: 'info' | 'warn' | 'error', text: string): void {
     const now = performance.now();
     if (text === this.lastNoticeText && now - this.lastNoticeAt < 1500) return;

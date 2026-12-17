@@ -15,7 +15,7 @@ import { AABB } from '../core/math.ts';
 import { parseSeed } from '../core/rng.ts';
 import { FACING_STEP, canSurvive, resolvePlacement } from '../blocks/placement.ts';
 import { connectedState, isConnectingType } from '../blocks/shapes.ts';
-import { addToPlayer } from '../items/inventory.ts';
+import { PLAYER_OFFHAND, addToPlayer } from '../items/inventory.ts';
 import { applyWear, breakTicks, canHarvest, wearFor } from '../items/mining.ts';
 import { Random, streamSeed } from '../core/rng.ts';
 import { BlockEntities } from './blockEntities.ts';
@@ -57,6 +57,8 @@ import { Machines } from './machines.ts';
 import { rotateXZ, rotatedSize, type Placement, type StructureLayer } from '../gen/structures.ts';
 import { Hoppers } from './hoppers.ts';
 import { Trading } from './trading.ts';
+import { BossSystem, type BossArena, type BossPlayer } from './bossSystem.ts';
+import { GATE_RING, connectedRift, findFrame, findGate, frameCells, riftAt, type PortalFrame } from './portals.ts';
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
@@ -91,6 +93,13 @@ const FILL_LIMIT = 32768;
 /** Ticks everyone must have been in bed before the night passes. */
 /** Ticks after arriving in a dimension before a portal will take you again. */
 const PORTAL_COOLDOWN_TICKS = 100;
+/** Ticks standing in a rift before it carries you (survival; builders go at once). */
+const PORTAL_WAIT_TICKS = 60;
+/** The end realm, reached by gate; and the frame block of portals. */
+const STILLVOID = 'lw:stillvoid';
+const PORTAL_FRAME = 'lw:scorchstone';
+/** How far (in the destination's blocks) a traveller looks for a portal already there. */
+const PORTAL_LINK_RANGE = 128;
 const SLEEP_TICKS = 100;
 
 export interface ServerConfig {
@@ -158,6 +167,11 @@ export class ServerPlayer implements ItemPlayer {
   spawnPoint: { x: number; y: number; z: number; dim?: string } | null = null;
   /** Just arrived in a dimension: if nowhere safe is found, a platform is built to stand on. */
   arriving = false;
+  /** How they are arriving: through a portal (with its facing, and whether a lit one is waiting there). */
+  arrival: { kind: 'portal'; axis: 'x' | 'z'; linked: boolean } | null = null;
+  /** Ticks spent standing in a rift; locked after arriving in one until they step out. */
+  portalTicks = 0;
+  portalLocked = false;
   sleeping: { x: number; y: number; z: number; since: number } | null = null;
   dead = false;
   /** Creature being ridden (0 when on foot). */
@@ -219,6 +233,7 @@ export interface DimRuntime {
   readonly blockEntities: BlockEntities;
   readonly itemSystem: ItemSystem;
   readonly survival: SurvivalSystem;
+  readonly bosses: BossSystem;
   /** Block changes waiting to be sent (x, y, z, state) and neighbour updates waiting to run. */
   readonly blockUpdates: number[];
   readonly neighbourQueue: number[];
@@ -301,6 +316,9 @@ export class GameServer {
   }
   get survival(): SurvivalSystem {
     return this.rt.survival;
+  }
+  get bosses(): BossSystem {
+    return this.rt.bosses;
   }
   private get blockUpdates(): number[] {
     return this.rt.blockUpdates;
@@ -606,6 +624,22 @@ export class GameServer {
       },
     };
     this.world.onBlockChange((x, y, z, oldState, newState) => this.handleBlockChange(x, y, z, oldState, newState));
+    this.meta.arenas ??= [];
+    // A boss's effects always land in its own dimension, whoever set them off.
+    rt.bosses = new BossSystem(this.creatures, world, content.blocks, def.id, this.meta.arenas as BossArena[], {
+      setBlock: (x, y, z, state) => void this.inDim(rt, () => this.setBlock(x, y, z, state)),
+      hitPlayer: (id, damage, by, fromX, fromZ, throwUp) => {
+        this.creatures.onHitPlayer?.(id, damage, by, 'creature', fromX, fromZ);
+        const p = this.players.find((q) => q.id === id);
+        if (p && !p.dead) p.endpoint.send({ t: 'knockback', vx: 0, vy: throwUp, vz: 0 });
+      },
+      sound: (name, x, y, z) => this.inDim(rt, () => this.playSound(name, x, y, z)),
+      notice: (players, key, params) => {
+        for (const p of players) p.send({ t: 'notice', level: 'warn', key, ...(params ? { params } : {}) });
+      },
+      defeated: (arena) => this.inDim(rt, () => this.bossDefeated(arena)),
+    });
+    this.creatures.bossBrain = (c, players) => this.bosses.think(c, players as unknown as readonly BossPlayer[]);
     // Physics and life that differ by realm.
     this.creatures.gravityScale = def.gravityScale;
     this.creatures.spawnCategories = new Set(def.spawnCategories);
@@ -1022,13 +1056,20 @@ export class GameServer {
           const bx = Math.floor(x) + dx;
           const bz = Math.floor(z) + dz;
           if (!world.isLoaded(bx, bz)) continue;
-          const top = world.getHeight(bx, bz);
-          const startY = Math.max(world.dim.minY + 1, Math.min(Math.floor(preferY), top + 1));
-          for (let y = startY; y <= Math.min(world.maxY - 2, top + 2); y++) {
-            const below = world.getState(bx, y - 1, bz);
-            if (blocks.solid[below] !== 1) continue;
-            if (blocks.fluid[world.getState(bx, y, bz)] === 1) continue;
-            if (isSpaceFree(world, blocks, this.playerBox(bx + 0.5, y, bz + 0.5))) return { x: bx + 0.5, y, z: bz + 0.5 };
+          // Inside the dimension's playable band (never on top of a realm's roof).
+          const def = this.dimension;
+          const lo = Math.max(world.dim.minY + 1, def.buildMinY + 1);
+          const hi = Math.min(world.maxY - 2, Math.min(world.getHeight(bx, bz), def.buildMaxY - 2) + 2, def.buildMaxY - 1);
+          const startY = Math.max(lo, Math.min(Math.floor(preferY), hi));
+          // Out from the asked height, up then down by turns (a cave floor below is as good as above).
+          for (let k = 0; k <= hi - lo; k++) {
+            for (const y of k === 0 ? [startY] : [startY + k, startY - k]) {
+              if (y < lo || y > hi) continue;
+              const below = world.getState(bx, y - 1, bz);
+              if (blocks.solid[below] !== 1 || blocks.hasTag(below, 'hot')) continue;
+              if (blocks.fluid[world.getState(bx, y, bz)] === 1) continue;
+              if (isSpaceFree(world, blocks, this.playerBox(bx + 0.5, y, bz + 0.5))) return { x: bx + 0.5, y, z: bz + 0.5 };
+            }
           }
         }
       }
@@ -1043,6 +1084,9 @@ export class GameServer {
     let pos: { x: number; y: number; z: number } | null = null;
     if (!player.isNew && !player.respawning && (player.mode === 'spectate' || isSpaceFree(this.world, blocks, this.playerBox(player.x, player.y, player.z, 0.01)))) {
       pos = { x: player.x, y: player.y, z: player.z };
+    } else if (player.arrival?.kind === 'portal') {
+      pos = this.arriveByPortal(player, player.arrival.axis, player.arrival.linked);
+      player.portalLocked = true;
     } else {
       pos = this.findSafePosition(player.x, player.y, player.z);
       // Arriving in a realm with nothing to stand on (open sky): a platform to stand on, never terrain.
@@ -1054,6 +1098,7 @@ export class GameServer {
       }
     }
     player.arriving = false;
+    player.arrival = null;
     player.x = pos.x;
     player.y = pos.y;
     player.z = pos.z;
@@ -1305,9 +1350,16 @@ export class GameServer {
           .map(([dx, dy, dz]) => ({ x: x + dx, y: y + dy, z: z + dz, d: Math.hypot(x + dx + 0.5 - eye.x, y + dy + 0.5 - eye.y, z + dz + 0.5 - eye.z) }))
           .filter((c) => this.world.getState(c.x, c.y, c.z) === blocks.airState)
           .sort((a, b) => a.d - b.d)[0];
-        if (!best || !this.fire.ignite(best.x, best.y, best.z)) return;
+        if (!best) return;
+        // Inside a complete portal frame, the spark opens a rift instead of starting a fire.
+        if (!this.tryLightPortal(best.x, best.y, best.z) && !this.fire.ignite(best.x, best.y, best.z)) return;
       }
       if (player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
+      return;
+    }
+    if (this.content.blocks.hasTag(state, 'gate_frame')) {
+      if (held?.item === 'lw:void_key') this.tryOpenGate(player, x, y, z);
+      else player.endpoint.send({ t: 'notice', level: 'info', key: 'gate.no_key' });
       return;
     }
     if (held && heldDef?.tags.has('fertilizer')) {
@@ -1405,7 +1457,10 @@ export class GameServer {
     const base = tool?.damage ?? 1;
     const amount = base * (0.2 + 0.8 * charge * charge) * (player.mode === 'build' ? 1 : 1);
     const dealt = this.creatures.damage(c, amount, { playerId: player.id, fromX: player.x, fromZ: player.z, knockback: 0.4 * (0.5 + 0.5 * charge) });
-    if (dealt <= 0) return;
+    if (dealt <= 0) {
+      this.bosses.explainShield(c, player);
+      return;
+    }
     player.stats.add('damage_dealt', Math.round(dealt * 10));
     addExhaustionFor(this.survival, player, 0.1);
     if (player.mode === 'survive' && held && tool) {
@@ -2120,8 +2175,12 @@ export class GameServer {
     }
     const chunk = this.world.getChunk(blockToChunk(x), blockToChunk(z));
     if (chunk && this.currentEditor) chunk.playerModified = true;
-    // Breaking either half of a bed removes the other (without a second drop).
     const blocks = this.content.blocks;
+    // A rift lasts only while its frame does.
+    if ((blocks.hasTag(oldState, 'portal') || blocks.defs.indexOf(PORTAL_FRAME) === blocks.blockIndex[oldState] || blocks.hasTag(oldState, 'gate_frame')) && blocks.blockIndex[newState] !== blocks.blockIndex[oldState]) {
+      this.collapseRiftsNear(x, y, z);
+    }
+    // Breaking either half of a bed removes the other (without a second drop).
     if (blocks.defOf(oldState).modelType === 'bed' && blocks.defOf(newState).modelType !== 'bed') {
       const o = this.bedPartner(x, y, z, oldState);
       const other = this.world.getState(o.x, o.y, o.z);
@@ -2246,8 +2305,13 @@ export class GameServer {
     this.creatures.tick(playing, this.isDaylight());
     this.tickRiders();
     this.creatures.replicate(playing);
+    this.bosses.tick(playing);
+    this.ensureRealmArena();
+    // A Drift Charm in the off hand keeps its holder falling softly.
+    if (this.tickCount % 20 === 0) for (const p of playing) if (p.items.inventory.slots[PLAYER_OFFHAND]?.item === 'lw:drift_charm') p.effects.apply('slow_falling', 1, 60);
     this.survival.tick(playing);
     this.tickBorder(playing);
+    this.tickPortals(playing);
     this.itemSystem.flush(playing);
     this.itemSystem.replicate(playing);
     this.flushBlockUpdates();
@@ -2489,6 +2553,54 @@ export class GameServer {
           run: (ctx, a) => this.dimensionCommand(ctx, String(a.id), a.x as number, a.y as number, a.z as number),
         },
         { args: [{ name: 'id', type: 'word' }], run: (ctx, a) => this.dimensionCommand(ctx, String(a.id)) },
+      ],
+    });
+    this.commands.register({
+      name: 'boss',
+      permission: PermissionLevel.Operator,
+      help: 'command.boss.help',
+      forms: [
+        {
+          args: [{ name: 'action', type: 'enum', values: ['arena'] }],
+          run: (ctx) => {
+            const p = ctx.caller;
+            const x = Math.floor(p.x), y = Math.floor(p.y), z = Math.floor(p.z);
+            const blocks = this.content.blocks;
+            this.bosses.buildArena(`${this.dimension.id}#test`, 'lw:shardwarden', x, y, z, { floor: blocks.stateOf('lw:void_bricks'), pillar: blocks.stateOf('lw:void_bricks'), test: true });
+            ctx.reply({ level: 'info', key: 'command.boss.arena', params: { x, y, z } });
+          },
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['spawn'] }, { name: 'boss', type: 'word' }, { name: 'phase', type: 'int', min: 1, max: 9, optional: true }],
+          run: (ctx, a) => {
+            const id = String(a.boss).includes(':') ? String(a.boss) : `lw:${String(a.boss)}`;
+            const def = this.content.creatures.get(id);
+            if (!def?.boss) return ctx.reply({ level: 'error', key: 'command.boss.unknown', params: { id: String(a.boss) } });
+            const phase = (a.phase as number | undefined) ?? 1;
+            if (phase > def.boss.phases.length) return ctx.reply({ level: 'error', key: 'command.boss.bad_phase', params: { max: def.boss.phases.length } });
+            // In the test arena when there is one here, otherwise round the caller.
+            const p = ctx.caller;
+            let arena = this.bosses.arenaById(`${this.dimension.id}#test`);
+            if (!arena || Math.hypot(arena.x - p.x, arena.z - p.z) > 64) {
+              const blocks = this.content.blocks;
+              arena = this.bosses.buildArena(`${this.dimension.id}#test`, id, Math.floor(p.x), Math.floor(p.y), Math.floor(p.z), { floor: blocks.stateOf('lw:void_bricks'), pillar: blocks.stateOf('lw:void_bricks'), test: true });
+            }
+            arena.boss = id;
+            this.bosses.spawnBoss(arena, phase - 1);
+            ctx.reply({ level: 'info', key: 'command.boss.spawned', params: { boss: `@creature.${id.replace(':', '.')}`, phase } });
+          },
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['clear'] }],
+          run: (ctx) => ctx.reply({ level: 'info', key: 'command.boss.cleared', params: { count: this.bosses.clear() } }),
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['state'] }],
+          run: (ctx) => {
+            const list = this.bosses.mine.map((a) => `${a.id} ${a.status} (${a.pillars.filter((p) => p.alive).length} crystals)`).join('; ') || 'no arenas';
+            ctx.reply({ level: 'info', key: 'command.boss.state', params: { dimension: this.dimension.id, status: list } });
+          },
+        },
       ],
     });
     this.commands.register({
@@ -2809,6 +2921,264 @@ export class GameServer {
   }
 
   /* ---------------------------------------------------------------------------------------- */
+  /* Portals, gates and the realm's boss                                                       */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /** Lit portals of a dimension (shared metadata). */
+  private portalsOf(dim: string): { x: number; y: number; z: number; axis: 'x' | 'z' }[] {
+    this.meta.portals ??= {};
+    return (this.meta.portals[dim] ??= []);
+  }
+
+  /** Lighting the space inside a complete frame fills it with rift. Returns whether it did. */
+  private tryLightPortal(x: number, y: number, z: number): boolean {
+    if (!this.dimension.portalTo) return false;
+    const f = findFrame(this.world, this.content.blocks, x, y, z, PORTAL_FRAME);
+    if (!f) return false;
+    this.fillPortal(f);
+    this.playSound('portal', x + 0.5, y + 0.5, z + 0.5);
+    for (const p of this.players) if (Math.hypot(p.x - x, p.z - z) < 8) p.endpoint.send({ t: 'notice', level: 'info', key: 'portal.lit' });
+    return true;
+  }
+
+  private fillPortal(f: PortalFrame): void {
+    const rift = this.content.blocks.withProperty(this.content.blocks.stateOf('lw:rift'), 'axis', f.axis);
+    for (const [cx, cy, cz] of frameCells(f)) this.setBlock(cx, cy, cz, rift);
+    const list = this.portalsOf(this.dimension.id);
+    if (!list.some((q) => q.x === f.x && q.y === f.y && q.z === f.z)) list.push({ x: f.x, y: f.y, z: f.z, axis: f.axis });
+  }
+
+  /** A Void Key on a complete gate ring opens a flat rift to the Stillvoid. */
+  private tryOpenGate(player: ServerPlayer, x: number, y: number, z: number): void {
+    const g = findGate(this.world, this.content.blocks, x, y, z);
+    if (!g) return player.endpoint.send({ t: 'notice', level: 'warn', key: 'gate.incomplete' });
+    this.fillGate(g.x, g.y, g.z);
+    const held = player.items.held();
+    if (player.mode === 'survive' && held) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    this.playSound('portal', g.x + 0.5, g.y + 0.5, g.z + 0.5);
+    player.endpoint.send({ t: 'notice', level: 'info', key: 'gate.opened' });
+  }
+
+  private fillGate(cx: number, y: number, cz: number): void {
+    const rift = this.content.blocks.withProperty(this.content.blocks.stateOf('lw:rift'), 'axis', 'y');
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.setBlock(cx + dx, y, cz + dz, rift);
+  }
+
+  /** A frame or rift block went: every rift joined to the spot goes too (and leaves the list). */
+  private collapseRiftsNear(x: number, y: number, z: number): void {
+    const blocks = this.content.blocks;
+    const gone = new Set<string>();
+    for (const [dx, dy, dz] of [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+      if (!blocks.hasTag(this.world.getState(x + dx, y + dy, z + dz), 'portal')) continue;
+      for (const [cx, cy, cz] of connectedRift(this.world, blocks, x + dx, y + dy, z + dz)) {
+        gone.add(`${cx},${cy},${cz}`);
+        this.setBlock(cx, cy, cz, blocks.airState);
+      }
+    }
+    if (gone.size === 0) return;
+    const list = this.portalsOf(this.dimension.id);
+    for (let i = list.length - 1; i >= 0; i--) if (gone.has(`${list[i]!.x},${list[i]!.y},${list[i]!.z}`)) list.splice(i, 1);
+  }
+
+  /**
+   * Players standing in a rift: after a moment (at once for builders) it carries them through.
+   * Arriving in a rift does not carry you back: you must step out first, and a cooldown applies.
+   */
+  private tickPortals(playing: readonly ServerPlayer[]): void {
+    const w = this.content.physics.player.width / 2;
+    for (const p of playing) {
+      if (p.dead || p.mode === 'spectate' || p.riding) continue;
+      const cell = riftAt(this.world, this.content.blocks, p.x - w, p.y, p.z - w, p.x + w, p.y + 1.7, p.z + w);
+      if (!cell) {
+        p.portalTicks = 0;
+        p.portalLocked = false;
+        continue;
+      }
+      if (p.portalLocked || this.tickCount < p.portalCooldownUntil) continue;
+      if (++p.portalTicks === 1) this.playSound('portal', p.x, p.y + 1, p.z);
+      if (p.portalTicks < (p.mode === 'build' ? 1 : PORTAL_WAIT_TICKS)) continue;
+      p.portalTicks = 0;
+      this.travelThrough(p, cell);
+    }
+  }
+
+  /** Where a rift at `cell` leads, and off they go. */
+  private travelThrough(p: ServerPlayer, cell: [number, number, number]): void {
+    const state = this.world.getState(cell[0], cell[1], cell[2]);
+    const axis = this.content.blocks.getProperty(state, 'axis');
+    if (axis === 'y') {
+      // A gate: to the Stillvoid, or from it home.
+      if (this.dimension.id === STILLVOID) {
+        const home = this.homeOf(p);
+        this.moveToDimension(p, home.dim, home.x, home.y, home.z);
+      } else {
+        const def = this.dimensionDef(STILLVOID);
+        this.moveToDimension(p, STILLVOID, def.arrival?.x ?? 0, def.buildMaxY - 8, def.arrival?.z ?? 0);
+      }
+      return;
+    }
+    const to = this.dimension.portalTo;
+    if (!to) return;
+    const dest = this.dimensionDef(to);
+    // Coordinates map by the two dimensions' scales; height is kept inside the destination's limits.
+    const ratio = dest.coordinateScale / this.dimension.coordinateScale;
+    let tx = Math.floor(p.x * ratio), tz = Math.floor(p.z * ratio);
+    let ty = Math.max(dest.buildMinY + 2, Math.min(dest.buildMaxY - 6, Math.floor(p.y)));
+    // A portal already lit near there is used instead of making another.
+    const range = Math.max(16, PORTAL_LINK_RANGE * dest.coordinateScale);
+    let best: { x: number; y: number; z: number; axis: 'x' | 'z' } | null = null;
+    let bestD = Infinity;
+    for (const q of this.portalsOf(to)) {
+      const d = Math.max(Math.abs(q.x - tx), Math.abs(q.z - tz));
+      if (d <= range && d + Math.abs(q.y - ty) * 0.01 < bestD) {
+        bestD = d + Math.abs(q.y - ty) * 0.01;
+        best = q;
+      }
+    }
+    if (best) [tx, ty, tz] = [best.x, best.y, best.z];
+    this.moveToDimension(p, to, tx + 0.5, ty, tz + 0.5);
+    p.arrival = { kind: 'portal', axis: (axis === 'z' ? 'z' : 'x') as 'x' | 'z', linked: best !== null };
+  }
+
+  /** Where a player's home is: the bed they last slept in, else the world spawn (in the overworld). */
+  private homeOf(p: ServerPlayer): { dim: string; x: number; y: number; z: number } {
+    const bed = p.spawnPoint;
+    const bedDef = bed ? this.content.dimensions.get(bed.dim ?? OVERWORLD) : undefined;
+    if (bed && bedDef && dimensionEnabled(bedDef)) return { dim: bedDef.id, x: bed.x + 0.5, y: bed.y + 1, z: bed.z + 0.5 };
+    const s = this.meta.spawn ?? { x: 8.5, y: 41, z: 8.5 };
+    return { dim: OVERWORLD, x: s.x, y: s.y, z: s.z };
+  }
+
+  /**
+   * Arriving through a portal, once the chunk there is ready: into the linked portal if it is
+   * still lit; otherwise a new portal is made at the nearest safe site (searched outward in a
+   * fixed order, checking footing, headroom, fluids, heat and the border), or on a platform when
+   * there is none.
+   */
+  private arriveByPortal(player: ServerPlayer, axis: 'x' | 'z', linked: boolean): { x: number; y: number; z: number } {
+    const blocks = this.content.blocks;
+    const bx = Math.floor(player.x), by = Math.floor(player.y), bz = Math.floor(player.z);
+    if (linked) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (blocks.hasTag(this.world.getState(bx, by + dy, bz), 'portal')) return { x: bx + 0.5, y: by + dy, z: bz + 0.5 };
+      }
+      // It was there, and is not any more.
+      const list = this.portalsOf(this.dimension.id);
+      const i = list.findIndex((q) => q.x === bx && q.y === by && q.z === bz);
+      if (i >= 0) list.splice(i, 1);
+    }
+    let site = this.findPortalSite(bx, by, bz, axis);
+    if (!site) {
+      const def = this.dimension;
+      // Above any sea, inside the limits; the platform makes the footing.
+      const y = Math.max(def.buildMinY + 2, Math.min(def.buildMaxY - 6, Math.max(by, def.seaLevel + 6)));
+      const at = this.buildPlatform(bx, y, bz);
+      site = { x: Math.floor(at.x), y: at.y, z: Math.floor(at.z) };
+    }
+    this.buildPortal(site.x, site.y, site.z, axis);
+    player.endpoint.send({ t: 'notice', level: 'info', key: 'portal.built' });
+    return { x: site.x + 0.5, y: site.y, z: site.z + 0.5 };
+  }
+
+  /**
+   * A place for a portal near (x, y, z): two cells along `axis` with three cells of headroom,
+   * solid ground under them, nothing hot or flowing around, and well inside the border. The
+   * search runs in rings outward, and within a column from the asked height outward, so the
+   * same world always gives the same answer.
+   */
+  findPortalSite(x: number, y: number, z: number, axis: 'x' | 'z'): { x: number; y: number; z: number } | null {
+    const blocks = this.content.blocks;
+    const def = this.dimension;
+    const ax = axis === 'x' ? 1 : 0, az = axis === 'z' ? 1 : 0;
+    const bad = (s: number): boolean => blocks.fluid[s] === 1 || blocks.hasTag(s, 'hot') || blocks.hasTag(s, 'fire') || blocks.hasTag(s, 'portal');
+    const fits = (sx: number, sy: number, sz: number): boolean => {
+      if (sy - 1 < def.buildMinY || sy + 4 > def.buildMaxY) return false;
+      if (!this.insideBorder(sx + 0.5, sz + 0.5, 4)) return false;
+      for (let i = 0; i < 2; i++) {
+        const cx = sx + ax * i, cz = sz + az * i;
+        if (!this.world.isLoaded(cx, cz)) return false;
+        const below = this.world.getState(cx, sy - 1, cz);
+        if (blocks.solid[below] !== 1 || bad(below) || blocks.hasTag(below, 'unbreakable')) return false;
+        for (let h = 0; h < 3; h++) {
+          const st = this.world.getState(cx, sy + h, cz);
+          if (st !== blocks.airState && !blocks.replaceable[st]) return false;
+          if (bad(st)) return false;
+        }
+      }
+      // Nothing dangerous right beside the opening.
+      for (let dx = -1; dx <= 1 + ax; dx++) for (let dz = -1; dz <= 1 + az; dz++) for (let h = -1; h <= 3; h++) if (bad(this.world.getState(sx + dx, sy + h, sz + dz))) return false;
+      return true;
+    };
+    for (let ring = 0; ring <= 16; ring++) {
+      for (let dz = -ring; dz <= ring; dz++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+          for (let k = 0; k <= 48; k++) {
+            for (const sy of k === 0 ? [y] : [y + k, y - k]) if (fits(x + dx, sy, z + dz)) return { x: x + dx, y: sy, z: z + dz };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /** A lit portal with its opening's lower corner at (x, y, z): a 4 by 5 frame, 2 by 3 of rift. */
+  private buildPortal(x: number, y: number, z: number, axis: 'x' | 'z'): void {
+    const blocks = this.content.blocks;
+    const frame = blocks.stateOf(PORTAL_FRAME);
+    const ax = axis === 'x' ? 1 : 0, az = axis === 'z' ? 1 : 0;
+    const floor = blocks.stateOf(this.dimension.platformBlock ?? 'lw:stone');
+    for (let i = -1; i <= 2; i++) {
+      for (let h = -1; h <= 3; h++) {
+        const cx = x + ax * i, cz = z + az * i;
+        const rim = i === -1 || i === 2 || h === -1 || h === 3;
+        this.setBlock(cx, y + h, cz, rim ? frame : blocks.airState);
+      }
+      // Room to step out on either side, with something to stand on.
+      for (const side of [-1, 1]) {
+        const sx = x + ax * i + az * side, sz = z + az * i + ax * side;
+        if (i < 0 || i > 1) continue;
+        if (blocks.solid[this.world.getState(sx, y - 1, sz)] !== 1) this.setBlock(sx, y - 1, sz, floor);
+        for (let h = 0; h < 3; h++) if (this.world.getState(sx, y + h, sz) !== blocks.airState) this.setBlock(sx, y + h, sz, blocks.airState);
+      }
+    }
+    this.fillPortal({ axis, x, y, z, width: 2, height: 3 });
+  }
+
+  /**
+   * A realm with a boss builds its arena the first time someone is there and the arena's chunk
+   * is ready: pillars round the centre and the boss above it. Afterwards the arena is in the
+   * world's records, and the boss in its chunk, until it is defeated.
+   */
+  private ensureRealmArena(): void {
+    const spec = this.dimension.bossArena;
+    if (!spec || this.tickCount % 20 !== 0) return;
+    const id = `${this.dimension.id}#main`;
+    if (this.bosses.arenaById(id)) return;
+    const chunk = this.world.getChunk(blockToChunk(spec.x), blockToChunk(spec.z));
+    if (!chunk || chunk.status !== ChunkStatus.Ready) return;
+    const y = this.world.getHeight(spec.x, spec.z) + 1;
+    const arena = this.bosses.buildArena(id, spec.boss, spec.x, y, spec.z, { pillar: this.content.blocks.stateOf('lw:void_bricks') });
+    this.bosses.spawnBoss(arena, 0);
+    log.info('Boss arena raised', { dimension: this.dimension.id, boss: spec.boss, x: spec.x, y, z: spec.z });
+  }
+
+  /** The realm's boss fell: everyone hears, and a gate home opens at the heart of its arena. */
+  private bossDefeated(arena: BossArena): void {
+    const def = this.content.creatures.get(arena.boss);
+    for (const p of this.allPlayers) {
+      if (p.phase === 'playing') p.endpoint.send({ t: 'notice', level: 'info', key: 'boss.defeated', params: { name: `@${def?.boss?.name ?? 'boss.shardwarden'}` } });
+    }
+    const frame = this.content.blocks.stateOf('lw:gate_frame');
+    for (const [ox, oz] of GATE_RING) this.setBlock(arena.x + ox, arena.y, arena.z + oz, frame);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (this.world.getState(arena.x + dx, arena.y, arena.z + dz) !== this.content.blocks.airState) this.setBlock(arena.x + dx, arena.y, arena.z + dz, this.content.blocks.airState);
+    this.fillGate(arena.x, arena.y, arena.z);
+    for (const p of this.players) p.endpoint.send({ t: 'notice', level: 'info', key: 'gate.return' });
+    log.info('Boss defeated', { dimension: arena.dim, boss: arena.boss });
+    void this.save(false);
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
   /* Dimensions and the world border                                                           */
   /* ---------------------------------------------------------------------------------------- */
 
@@ -2962,6 +3332,8 @@ export class GameServer {
     player.y = Math.max(def.buildMinY + 1, Math.min(def.buildMaxY, Number.isFinite(y) ? y : def.buildMinY + 64));
     player.z = c.z;
     player.arriving = true;
+    player.arrival = null;
+    player.portalTicks = 0;
     player.respawning = true;
     player.phase = 'spawning';
     player.lastMoveTick = this.tickCount;

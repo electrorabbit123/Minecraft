@@ -342,9 +342,9 @@ Known limitations
   scale, sky (a sun and moon, or one fixed light with stars), weather, day length, build limits,
   default border, which creature categories spawn, whether beds work there, and the arrival
   platform block. Content is checked at load; generators register by name (overworld, islands).
-- Experimental realm, development builds only: the Driftlands, floating grassy islands in a
-  lavender sky with low gravity (0.45: higher jumps, slower falls, softer landings, for creatures
-  and dropped items too). Beds do not work there; dying sends you home.
+- Three dimensions only (by request): the overworld, the Cinderdeep and the Stillvoid. The
+  experimental Driftlands realm was removed (deviation from spec section 70, which asks for an
+  experimental realm in development builds); the islands generator it proved is used by the Stillvoid.
 - /dimension (list) and /dimension <id> [x y z] (operators). Without coordinates the position is
   mapped by the two dimensions' coordinate scales. Arrival: where asked if free, else the nearest
   safe spot, else a small platform (never inside terrain); a cooldown is set for portals.
@@ -354,8 +354,25 @@ Known limitations
   when you are within 24 blocks of it. Coordinates are capped at 8,000,000 blocks.
 - Deviation: every dimension has the same stored height as the overworld (-64..191); a realm's
   playable height comes from its build limits. This keeps one column layout for clients.
-- Not yet: portals and the underground realm (slice B); the endgame void realm, boss and boss
-  arena (slice C).
+- Slices B and C (work in progress, saved mid-way; all unit tests pass):
+  - The Cinderdeep (nether-like): caverns between an unbreakable deepbed floor and ceiling, a
+    magma sea, three regions (ember wastes, ash grove, scorched spires), ember ore, emberstalks,
+    hanging emberlights, Ember Keeps with loot (Cinder Sigil), Cinder Crawlers and Ash Wisps.
+    One block there is eight in the overworld.
+  - Portals: a scorchstone frame lit with a firestriker fills with rift; standing in it carries
+    you across, reusing a nearby lit portal or building one at a safe site (or on a platform);
+    a cooldown and step-out lock stop bouncing; breaking the frame puts the rift out.
+  - The Stillvoid (end-like): floating islands under a starry sky, a central island with the
+    boss arena, Starshard ore, Void Spires with loot, Void Skulkers. Reached through a ring of
+    12 Gate Frames woken by a Void Key (Cinder Sigil + ember shards + glimmer shard).
+  - The Shardwarden: three phases (shard volleys; a crystal shield on four pillars plus ground
+    slams; enraged with summoned sentinels), every attack telegraphed with outlines and sound,
+    a boss bar, state saved mid-fight, loot (Warden Core, star shards) and a gate home when it
+    falls. /boss arena|spawn <boss> [phase]|clear|state is the test arena.
+  - Rewards: Starglass (glowing glass) and the Drift Charm (slow falling in the off hand).
+  - Still to do: the Cinderdeep is far too dark (needs ambient light for realms without sky);
+    the Shardwarden is not visible on screen though the client knows it is there; browser
+    checks and screenshots; refresh the phone build.
 
 ## M9-M12: not started
 See docs/PLAN.md.

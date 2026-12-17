@@ -85,12 +85,42 @@
     "colors": { "grass": "#58c9a2", "foliage": "#45b6c0", "water": "#3fb8c0", "sky": "#000000", "fog": "#0e1a1c" }, "precipitation": "none",
     "features": [ { "type": "plant", "block": "lw:glowcap", "chance": 0.08 }, { "type": "patch", "block": "lw:glowmoss", "chance": 0.35 } ] },
   {
-    "id": "lw:drift_meadow",
+    "id": "lw:ember_wastes",
     "layer": "realm",
-    "category": "temperate",
+    "category": "scorched",
     "climate": {},
-    "surface": { "top": "lw:grass_block", "filler": "lw:dirt", "fillerDepth": 3, "underwater": "lw:dirt" },
-    "colors": { "grass": "#8fd6a0", "foliage": "#6cc48a", "water": "#5aa7e8", "sky": "#c9b8ff", "fog": "#e6dcff" },
+    "surface": { "top": "lw:cinderstone", "filler": "lw:cinderstone", "fillerDepth": 3, "underwater": "lw:cinderstone" },
+    "colors": {"grass": "#8a4a2a", "foliage": "#8a4a2a", "water": "#c2360c", "sky": "#2a0806", "fog": "#4a140c"},
+    "precipitation": "none",
+    "features": []
+  },
+  {
+    "id": "lw:ash_grove",
+    "layer": "realm",
+    "category": "scorched",
+    "climate": {},
+    "surface": { "top": "lw:ashsoil", "filler": "lw:ashsoil", "fillerDepth": 3, "underwater": "lw:ashsoil" },
+    "colors": {"grass": "#6a6058", "foliage": "#6a6058", "water": "#c2360c", "sky": "#201a1a", "fog": "#3a302c"},
+    "precipitation": "none",
+    "features": []
+  },
+  {
+    "id": "lw:scorched_spires",
+    "layer": "realm",
+    "category": "scorched",
+    "climate": {},
+    "surface": { "top": "lw:scorchrock", "filler": "lw:scorchrock", "fillerDepth": 3, "underwater": "lw:scorchrock" },
+    "colors": {"grass": "#5a4a5a", "foliage": "#5a4a5a", "water": "#c2360c", "sky": "#1a0e1a", "fog": "#2e1a2a"},
+    "precipitation": "none",
+    "features": []
+  },
+  {
+    "id": "lw:still_isles",
+    "layer": "realm",
+    "category": "void",
+    "climate": {},
+    "surface": { "top": "lw:pale_moss", "filler": "lw:voidstone", "fillerDepth": 3, "underwater": "lw:voidstone" },
+    "colors": {"grass": "#9aa0b8", "foliage": "#9aa0b8", "water": "#3a3a6a", "sky": "#05040c", "fog": "#100e1e"},
     "precipitation": "none",
     "features": []
   }

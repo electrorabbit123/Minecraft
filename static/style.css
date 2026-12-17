@@ -186,6 +186,13 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .item-name.fade { animation: namefade 2.2s ease-out; }
 @keyframes namefade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .coords { position: absolute; left: 0.6rem; top: 0.5rem; padding: 0.15rem 0.5rem; background: rgba(0, 0, 0, 0.5); border-radius: var(--radius); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.boss-bars { position: absolute; left: 50%; top: 0.6rem; transform: translateX(-50%); display: grid; gap: 0.4rem; width: min(32rem, calc(100% - 2rem)); pointer-events: none; }
+.boss-bar { display: grid; gap: 0.2rem; text-align: center; }
+.boss-name { font-weight: 700; font-size: 0.95rem; color: #f0ecff; text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.8); }
+.boss-track { height: 0.7rem; background: rgba(10, 8, 20, 0.75); border: 2px solid #2a2450; }
+.boss-fill { display: block; height: 100%; width: 100%; background: linear-gradient(#c0a8ff, #7a5ae0); transition: width 0.25s; }
+.boss-bar.shielded .boss-fill { background: repeating-linear-gradient(45deg, #9ad8ff 0 6px, #5a9ae0 6px 12px); }
+.touch .hud .boss-bars { top: 4.2rem; width: min(22rem, calc(100% - 9rem)); }
 .notices { position: absolute; right: 0.6rem; top: 0.5rem; display: grid; gap: 0.35rem; width: min(26rem, calc(100% - 1.2rem)); }
 .notice { padding: 0.5rem 0.7rem; background: rgba(12, 15, 19, 0.88); border: 1px solid var(--line); border-left-width: 0.3rem; border-radius: var(--radius); font-size: 0.9rem; line-height: 1.35; }
 .notice.warn { border-left-color: var(--accent); }

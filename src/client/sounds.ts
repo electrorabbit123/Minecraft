@@ -108,6 +108,28 @@ const RECIPES: Record<string, Recipe> = {
     noise(ctx, out, t, 0.2, 600 + rnd() * 200, 0.8, 0.5);
     tone(ctx, out, t + 0.02, 0.15, 120, 50, 0.35);
   },
+  /** A rift opening or carrying someone through: a rising, wavering hum. */
+  portal: (ctx, out, t) => {
+    for (const [f, g] of [[110, 0.22], [165, 0.12], [222, 0.06]] as const) tone(ctx, out, t, 1.6, f, f * 2.2, g, 'sine');
+  },
+  /** The Shardwarden's roar: a low grinding sweep with a cracking edge. */
+  boss_roar: (ctx, out, t, rnd) => {
+    tone(ctx, out, t, 1.2, 140, 45, 0.5, 'sawtooth');
+    noise(ctx, out, t, 0.9, 300 + rnd() * 100, 0.6, 0.45);
+  },
+  /** An attack winding up: a rising whine. */
+  boss_charge: (ctx, out, t) => {
+    tone(ctx, out, t, 0.9, 300, 1400, 0.25, 'square');
+  },
+  /** Something huge hitting the ground. */
+  slam: (ctx, out, t, rnd) => {
+    tone(ctx, out, t, 0.6, 90, 30, 0.8);
+    noise(ctx, out, t, 0.5, 180 + rnd() * 60, 0.7, 0.7);
+  },
+  /** Crystal or glass shattering. */
+  shatter: (ctx, out, t, rnd) => {
+    for (let i = 0; i < 4; i++) noise(ctx, out, t + i * 0.03, 0.15, 3000 + rnd() * 3000, 2, 0.25);
+  },
 };
 
 export const SOUND_NAMES = Object.keys(RECIPES);

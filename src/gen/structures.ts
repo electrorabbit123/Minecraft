@@ -57,6 +57,10 @@ export interface StructureSet {
   maxSlope?: number;
   /** Buried structures ignore water and slope. */
   buried?: boolean;
+  /** Built at a height in this range whatever the ground does, carving its own space (cave realms). */
+  fixedY?: [number, number];
+  /** Stand on the ground at the centre only (small islands); the foundation fills any gap below. */
+  footing?: 'centre';
 }
 
 export interface StructuresConfig {
@@ -306,7 +310,12 @@ export class StructureLayer {
     const ys = [[x0, z0], [x0 + w - 1, z0], [x0, z0 + d - 1], [x0 + w - 1, z0 + d - 1], [x, z]].map(([px, pz]) => this.terrain.surfaceYAt(px!, pz!));
     const minY = Math.min(...ys), maxY = Math.max(...ys);
     let baseY: number;
-    if (set.buried) baseY = minY - t.h - 2 - rng.int(6);
+    if (set.fixedY) baseY = set.fixedY[0] + rng.int(Math.max(1, set.fixedY[1] - set.fixedY[0] + 1));
+    else if (set.footing === 'centre') {
+      const y = this.terrain.surfaceYAt(x, z);
+      if (y <= this.terrain.seaLevel) return null;
+      baseY = y + 1 - t.sink;
+    } else if (set.buried) baseY = minY - t.h - 2 - rng.int(6);
     else {
       if (maxY - minY > (set.maxSlope ?? 3)) return null;
       if (minY <= this.terrain.seaLevel) return null;

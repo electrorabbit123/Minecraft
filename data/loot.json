@@ -2045,5 +2045,18 @@
  },
  "creatures/villager": {
   "pools": []
- }
+ },
+  "blocks/ember_ore": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:ember_shard", "functions": [{"function": "set_count", "min": 1, "max": 3}]}]}]},
+  "blocks/starshard_ore": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 1, "max": 2}]}]}]},
+  "blocks/emberstalk": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:emberstalk"}]}]},
+  "blocks/ashgrass": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:ashgrass", "conditions": [{"condition": "silk_touch"}]}]}]},
+  "blocks/pale_moss": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:pale_moss", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:voidstone"}]}]}]},
+  "chests/ember_keep": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:cinder_sigil"}]}, {"rolls": {"min": 2, "max": 5}, "entries": [{"type": "item", "item": "lw:ember_shard", "functions": [{"function": "set_count", "min": 2, "max": 8}], "weight": 5}, {"type": "item", "item": "lw:gold_ingot", "functions": [{"function": "set_count", "min": 1, "max": 4}], "weight": 3}, {"type": "item", "item": "lw:iron_ingot", "functions": [{"function": "set_count", "min": 1, "max": 4}], "weight": 3}, {"type": "item", "item": "lw:glimmer_shard", "functions": [{"function": "set_count", "min": 1, "max": 2}], "weight": 2}, {"type": "item", "item": "lw:scorchstone", "functions": [{"function": "set_count", "min": 1, "max": 4}], "weight": 2}, {"type": "item", "item": "lw:azurite", "functions": [{"function": "set_count", "min": 1, "max": 3}], "weight": 1}]}]},
+  "chests/void_spire": {"pools": [{"rolls": {"min": 2, "max": 4}, "entries": [{"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 2, "max": 6}], "weight": 5}, {"type": "item", "item": "lw:glimmer_shard", "functions": [{"function": "set_count", "min": 1, "max": 3}], "weight": 3}, {"type": "item", "item": "lw:gold_ingot", "functions": [{"function": "set_count", "min": 2, "max": 5}], "weight": 3}, {"type": "item", "item": "lw:azurite", "functions": [{"function": "set_count", "min": 2, "max": 6}], "weight": 2}, {"type": "item", "item": "lw:void_key", "weight": 1}]}]},
+  "bosses/shardwarden": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:warden_core"}]}, {"rolls": 1, "entries": [{"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 8, "max": 16}]}]}]},
+  "creatures/cinder_crawler": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:ember_shard", "functions": [{"function": "set_count", "min": 0, "max": 2}]}]}]},
+  "creatures/ash_wisp": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:ember_shard", "functions": [{"function": "set_count", "min": 0, "max": 1}]}]}]},
+  "creatures/void_skulker": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 0, "max": 2}]}]}]},
+  "creatures/focus_crystal": {"pools": []},
+  "creatures/shard_sentinel": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 0, "max": 1}]}]}]}
 }

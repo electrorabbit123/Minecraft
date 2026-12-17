@@ -58,6 +58,8 @@ export const SHAPE_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   /** Standing (facing the way its front shows) or fixed to a wall (wall_<facing>). */
   sign: [MOUNT],
   banner: [MOUNT],
+  /** A portal's surface: a thin plane across x or z (standing gateways) or flat (y, floor gates). */
+  portal: [{ name: 'axis', values: B(['x', 'z', 'y']) }],
 };
 
 /** Texture keys each shape model needs in data/blocks.json. */
@@ -69,6 +71,7 @@ export const SHAPE_TEXTURES: Record<string, readonly string[]> = {
   door: ['lower', 'upper'],
   trapdoor: ['texture'],
   ladder: ['texture'],
+  portal: ['texture'],
   rail: ['straight', 'curve'],
   rail_powered: ['off', 'on'],
   /** Wire textures come in four brightnesses: `<name>_0` (dead) .. `<name>_3` (full). */
@@ -285,6 +288,12 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
       const open = props.open === 'true';
       const local = open ? box(0, 0, 13 * P, 1, 1, 1) : props.half === 'top' ? box(0, 13 * P, 0, 1, 1, 1) : box(0, 0, 0, 1, 3 * P, 1);
       return fromBoxes([rotate(local, facing)], all('texture'));
+    }
+    case 'portal': {
+      // Nothing to bump into: bodies pass through and the server notices them inside.
+      const axis = props.axis ?? 'x';
+      const b = axis === 'x' ? box(0, 0, 6 * P, 1, 1, 10 * P) : axis === 'z' ? box(6 * P, 0, 0, 10 * P, 1, 1) : box(0, 11 * P, 0, 1, 13 * P, 1);
+      return fromBoxes([b], all('texture'), []);
     }
     case 'ladder': {
       // Against the block behind it (the side opposite its facing).

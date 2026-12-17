@@ -350,8 +350,10 @@ class App {
     let game: ClientGame;
     try {
       game = new ClientGame(this.canvas, this.content, this.tiles, this.layerOf, this.settings, this.input, urls, {
+        onBossBar: (bar) => this.hud.updateBossBar(bar),
         // Off to another dimension: its terrain loads behind the loading screen.
         onTravel: () => {
+          this.hud.clearBossBars();
           this.screens.clear();
           this.hud.setVisible(false);
           this.screens.show('loading');

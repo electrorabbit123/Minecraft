@@ -1227,5 +1227,37 @@
   "tags": [
    "book"
   ]
+ },
+ {
+  "id": "lw:ember_shard",
+  "texture": "item_ember_shard",
+  "fuel": 2400
+ },
+ {
+  "id": "lw:cinder_sigil",
+  "texture": "item_cinder_sigil",
+  "maxStack": 16
+ },
+ {
+  "id": "lw:void_key",
+  "texture": "item_void_key",
+  "maxStack": 16
+ },
+ {
+  "id": "lw:star_shard",
+  "texture": "item_star_shard"
+ },
+ {
+  "id": "lw:warden_core",
+  "texture": "item_warden_core",
+  "maxStack": 1
+ },
+ {
+  "id": "lw:drift_charm",
+  "texture": "item_drift_charm",
+  "maxStack": 1,
+  "tags": [
+   "charm"
+  ]
  }
 ]

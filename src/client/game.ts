@@ -131,6 +131,8 @@ export interface GameCallbacks {
   onFatal(key: string, detail: string): void;
   /** The player is travelling to another dimension (its terrain loads behind the loading screen). */
   onTravel?(dimension: string): void;
+  /** A boss's health bar changed (or should go). */
+  onBossBar?(bar: Extract<ServerMessage, { t: 'bossBar' }>): void;
 }
 
 export interface DebugInfo {
@@ -602,6 +604,9 @@ export class ClientGame {
         break;
       case 'border':
         this.border = { x: msg.x, z: msg.z, radius: msg.radius };
+        break;
+      case 'bossBar':
+        this.callbacks.onBossBar?.(msg);
         break;
       case 'piston': {
         const now = performance.now();
@@ -1082,7 +1087,7 @@ export class ClientGame {
   private physicsWithEffects(): PhysicsConfig {
     const speed = this.attributes.movement_speed ?? 1;
     const jump = this.attributes.jump_boost ?? 0;
-    const gravity = this.dim.gravityScale;
+    const gravity = this.dim.gravityScale * (this.attributes.gravity ?? 1);
     if (speed === 1 && jump === 0 && gravity === 1) return this.content.physics;
     const key = `${speed}|${jump}|${gravity}`;
     if (this.effectPhysicsKey !== key) {
@@ -1302,7 +1307,9 @@ export class ClientGame {
 
     let submerged: { color: [number, number, number]; density: number } | null = null;
     const eyeState = this.world.getState(bx, Math.floor(camY), bz);
-    if (this.content.blocks.fluid[eyeState] === 1 && chunk) {
+    // Inside a rift the world swims in violet.
+    if (this.content.blocks.hasTag(eyeState, 'portal') || this.content.blocks.hasTag(this.world.getState(bx, Math.floor(camY - 1), bz), 'portal')) submerged = { color: [0.42, 0.16, 0.72], density: 9 };
+    else if (this.content.blocks.fluid[eyeState] === 1 && chunk) {
       if (this.content.blocks.hasTag(eyeState, 'magma')) submerged = { color: [0.85, 0.3, 0.05], density: 3 };
       else {
         const w = this.content.biomes.get(chunk.biomes[((bz & 15) << 4) | (bx & 15)]!).waterColor;

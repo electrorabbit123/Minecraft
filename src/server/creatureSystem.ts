@@ -165,6 +165,11 @@ export interface Creature {
   rider: string;
   /** Carried storage (chest carts), or null. */
   container: Container | null;
+  /**
+   * Saved state owned by another system (boss fights: the boss's phase and timers, which arena a
+   * crystal or minion belongs to). Plain JSON, kept with the creature when its chunk is saved.
+   */
+  extra: Record<string, unknown> | null;
   /** Villagers only: see VillagerState. */
   villager: VillagerState | null;
   steer: { forward: number; strafe: number; jump: boolean; yaw: number };
@@ -257,6 +262,12 @@ export class CreatureSystem {
   hostileSpawning = true;
   /** Experience earned by killing creatures, handed to the server to credit. */
   onKill: ((playerId: string, creature: Creature, xp: number) => void) | null = null;
+  /** Thinks for bosses (the boss system); they skip the ordinary goals. */
+  bossBrain: ((c: Creature, players: readonly CreaturePlayer[]) => void) | null = null;
+  /** May reduce or block damage before it lands (a boss's shield). Returns what gets through. */
+  damageFilter: ((c: Creature, amount: number, by: DamageBy) => number) | null = null;
+  /** A creature died (after its loot dropped). */
+  onDied: ((c: Creature, killer: string | undefined) => void) | null = null;
   spawningEnabled = true;
   /** The dimension's gravity relative to the overworld. */
   gravityScale = 1;
@@ -327,6 +338,7 @@ export class CreatureSystem {
       rider: '',
       container: def.storage ? new Container(def.storage) : null,
       villager: def.villager ? newVillager(x, y, z) : null,
+      extra: null,
       steer: { forward: 0, strafe: 0, jump: false, yaw: 0 },
       targetCreature: 0,
       burning: 0,
@@ -367,6 +379,8 @@ export class CreatureSystem {
   /** Hurts a creature; returns the damage dealt (0 while it is immune). */
   damage(c: Creature, amount: number, by: DamageBy = {}): number {
     if (c.hurt > 0 || amount <= 0 || !this.all.has(c.id)) return 0;
+    if (this.damageFilter) amount = this.damageFilter(c, amount, by);
+    if (amount <= 0) return 0;
     c.hurt = HURT_TICKS;
     c.health -= amount;
     this.events.push({ id: c.id, event: 'hurt' });
@@ -416,6 +430,7 @@ export class CreatureSystem {
       const [lo, hi] = c.def.xp;
       this.onKill?.(killer, c, lo + Math.floor(this.random.float() * (hi - lo + 1)));
     }
+    this.onDied?.(c, killer);
     this.remove(c.id, true);
   }
 
@@ -1257,8 +1272,8 @@ export class CreatureSystem {
       {
         const b = this.content.blocks;
         const feet = this.world.getState(Math.floor(c.x), Math.floor(c.y + 0.1), Math.floor(c.z));
-        if (b.hasTag(feet, 'fire') || b.hasTag(feet, 'hot')) c.burning = Math.max(c.burning, 160);
-        if (c.inWater && !b.hasTag(feet, 'hot')) c.burning = 0;
+        if ((b.hasTag(feet, 'fire') || b.hasTag(feet, 'hot')) && !c.def.fireproof) c.burning = Math.max(c.burning, 160);
+        if ((c.inWater && !b.hasTag(feet, 'hot')) || c.def.fireproof) c.burning = 0;
       }
       if (c.burning > 0) {
         c.burning--;
@@ -1282,6 +1297,10 @@ export class CreatureSystem {
       } else if (c.def.category === 'vehicle') {
         c.vx *= c.inWater ? 0.9 : 0.5;
         c.vz *= c.inWater ? 0.9 : 0.5;
+      } else if (c.def.boss && this.bossBrain) {
+        this.bossBrain(c, players);
+      } else if (c.def.stationary) {
+        c.vx = c.vz = 0;
       } else {
         this.think(c, players);
         this.steer(c);
@@ -1295,7 +1314,8 @@ export class CreatureSystem {
         if (nearest > DESPAWN_DISTANCE || (nearest > 32 && this.random.float() < 1 / 600)) this.remove(c.id);
       }
     }
-    if (!this.hostileSpawning) for (const c of [...this.all.values()]) if (c.def.category === 'hostile') this.remove(c.id);
+    // Peaceful clears hostiles, but not a boss fight in progress (bosses, their crystals and minions).
+    if (!this.hostileSpawning) for (const c of [...this.all.values()]) if (c.def.category === 'hostile' && !c.def.boss && !c.extra) this.remove(c.id);
     if (this.spawningEnabled && this.tickCount % 20 === 0) {
       this.spawnNear(players, daylight);
       if (this.hostileSpawning) this.spawnHostiles(players, daylight);
@@ -1398,7 +1418,7 @@ export class CreatureSystem {
     const effective = Math.max(light & 15, daylight ? light >> 4 : 0);
     const ground = this.content.blocks.defOf(this.world.getState(x, y - 1, z)).id;
     const biome = this.content.biomes.get(chunk.biomes[((z & 15) << 4) | (x & 15)]!);
-    const fits = candidates.filter((d) => effective <= (d.spawn!.maxLight ?? 7) && d.spawn!.on.includes(ground) && (d.spawn!.biomes.includes(biome.category) || d.spawn!.biomes.includes(biome.id)));
+    const fits = candidates.filter((d) => d.spawn && effective <= (d.spawn!.maxLight ?? 7) && d.spawn!.on.includes(ground) && (d.spawn!.biomes.includes(biome.category) || d.spawn!.biomes.includes(biome.id)));
     if (fits.length === 0) return 0;
     let roll = this.random.float() * fits.reduce((n, d) => n + d.spawn!.weight, 0);
     let def = fits[0]!;
@@ -1439,6 +1459,18 @@ export class CreatureSystem {
     const vy = (ty - sy) / t + 0.5 * PROJECTILE_GRAVITY * t;
     this.events.push({ id: c.id, event: 'attack' });
     this.addProjectile('thorn', sx, sy, sz, vx, vy, vz, damage * this.damageScale, c.def.id, '');
+  }
+
+  /** A bolt fired by a creature from (x, y, z) at a point (boss volleys). */
+  fireBolt(c: Creature, x: number, y: number, z: number, tx: number, ty: number, tz: number, damage: number, spread = 0): Projectile {
+    const dist = Math.hypot(tx - x, tz - z);
+    const speed = 1.2;
+    const t = Math.max(1, dist / speed);
+    const vx = (tx - x) / t + this.random.spread() * spread;
+    const vz = (tz - z) / t + this.random.spread() * spread;
+    const vy = (ty - y) / t + 0.5 * PROJECTILE_GRAVITY * this.gravityScale * t;
+    this.events.push({ id: c.id, event: 'attack' });
+    return this.addProjectile('thorn', x, y, z, vx, vy, vz, damage * this.damageScale, c.def.id, '');
   }
 
   /** A player's arrow, from the eye along the look direction. */
@@ -1649,7 +1681,7 @@ export class CreatureSystem {
     const out: EntityRecord[] = [];
     for (const c of this.all.values()) {
       if (!this.inChunk(c, cx, cz) || !c.persistent) continue;
-      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown, ...(c.container ? { slots: c.container.slots.map((x) => x ?? null) } : {}), ...(c.villager ? { villager: { ...c.villager, sleeping: false } } : {}) } });
+      out.push({ type: 'lw:creature', version: CREATURE_RECORD_VERSION, x: c.x, y: c.y, z: c.z, data: { kind: c.def.id, health: c.health, yaw: c.yaw, age: c.age, growth: c.growth, owner: c.owner, breedCooldown: c.breedCooldown, ...(c.container ? { slots: c.container.slots.map((x) => x ?? null) } : {}), ...(c.villager ? { villager: { ...c.villager, sleeping: false } } : {}), ...(c.extra ? { extra: c.extra } : {}) } });
     }
     return out;
   }
@@ -1686,6 +1718,8 @@ export class CreatureSystem {
       if (typeof r.data.owner === 'string' && /^[a-z0-9_-]{1,24}$/.test(r.data.owner)) c.owner = r.data.owner;
       if (typeof r.data.breedCooldown === 'number' && r.data.breedCooldown > 0) c.breedCooldown = Math.min(BREED_COOLDOWN, Math.floor(r.data.breedCooldown));
       if (c.villager) restoreVillager(c.villager, r.data);
+      // Another system's state: a plain object, checked by its owner when it next looks.
+      if (typeof r.data.extra === 'object' && r.data.extra !== null && !Array.isArray(r.data.extra)) c.extra = r.data.extra as Record<string, unknown>;
       if (c.container && Array.isArray(r.data.slots)) {
         const slots = r.data.slots as unknown[];
         for (let i = 0; i < c.container.size; i++) c.container.slots[i] = slots[i] == null ? null : this.content.items.sanitize(slots[i]);

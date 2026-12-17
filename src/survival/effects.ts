@@ -19,6 +19,8 @@ export const ATTRIBUTES = {
   jump_boost: { base: 0, min: 0, max: 1 },
   /** Multiplies incoming damage (after armor). */
   damage_taken: { base: 1, min: 0, max: 4 },
+  /** Multiplies how hard gravity pulls (falling speed and fall damage). */
+  gravity: { base: 1, min: 0.05, max: 2 },
 } as const;
 export type AttributeId = keyof typeof ATTRIBUTES;
 
@@ -87,6 +89,7 @@ export const EFFECTS = {
   hunger: { kind: 'bad', interval: () => 1 },
   water_breathing: { kind: 'good' },
   fire_resistance: { kind: 'good' },
+  slow_falling: { kind: 'good', modifier: () => ({ attribute: 'gravity', op: 'multiply', amount: -0.85 }) },
 } as const satisfies Record<string, EffectDef>;
 export type EffectId = keyof typeof EFFECTS;
 export const EFFECT_IDS = Object.keys(EFFECTS) as EffectId[];

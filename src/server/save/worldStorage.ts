@@ -60,6 +60,22 @@ export interface WorldMeta {
   sessionOpen: boolean;
   /** World borders set by command, by dimension id (others use the dimension's default). */
   borders?: Record<string, { x: number; z: number; radius: number }>;
+  /** Lit portals by dimension: the lowest corner of each one's opening and its facing. */
+  portals?: Record<string, { x: number; y: number; z: number; axis: 'x' | 'z' }[]>;
+  /** Boss arenas (see bossSystem.ts). */
+  arenas?: BossArenaRecord[];
+}
+
+export interface BossArenaRecord {
+  id: string;
+  dim: string;
+  boss: string;
+  status: 'alive' | 'defeated';
+  x: number;
+  y: number;
+  z: number;
+  pillars: { x: number; y: number; z: number; alive: boolean }[];
+  test?: boolean;
 }
 
 export interface PlayerRecord {
@@ -207,6 +223,40 @@ const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
     difficulty: (DIFFICULTIES as readonly unknown[]).includes(m.difficulty) ? (m.difficulty as Difficulty) : 'normal',
     spawn: spawn && typeof spawn.x === 'number' && typeof spawn.y === 'number' && typeof spawn.z === 'number' ? { x: spawn.x, y: spawn.y, z: spawn.z } : null,
     sessionOpen: m.sessionOpen === true,
+    portals: (() => {
+      const out: Record<string, { x: number; y: number; z: number; axis: 'x' | 'z' }[]> = {};
+      const raw = m.portals;
+      if (typeof raw !== 'object' || raw === null) return out;
+      const int = (n: unknown, lim: number): n is number => Number.isInteger(n) && Math.abs(n as number) <= lim;
+      for (const [id, list] of Object.entries(raw as Record<string, unknown>)) {
+        if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(id) || !Array.isArray(list)) continue;
+        out[id] = list
+          .filter((p): p is { x: number; y: number; z: number; axis: 'x' | 'z' } => {
+            const v = p as Record<string, unknown> | null;
+            return !!v && int(v.x, WORLD_LIMIT) && int(v.y, 4096) && int(v.z, WORLD_LIMIT) && (v.axis === 'x' || v.axis === 'z');
+          })
+          .slice(0, 4096)
+          .map((p) => ({ x: p.x, y: p.y, z: p.z, axis: p.axis }));
+      }
+      return out;
+    })(),
+    arenas: (() => {
+      const raw = m.arenas;
+      if (!Array.isArray(raw)) return [];
+      const fin = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= WORLD_LIMIT;
+      const out: BossArenaRecord[] = [];
+      for (const a of raw.slice(0, 256)) {
+        const v = a as Record<string, unknown> | null;
+        if (!v || typeof v.id !== 'string' || typeof v.dim !== 'string' || typeof v.boss !== 'string' || !fin(v.x) || !fin(v.y) || !fin(v.z) || !Array.isArray(v.pillars)) continue;
+        const pillars = (v.pillars as unknown[])
+          .map((p) => p as Record<string, unknown> | null)
+          .filter((p): p is Record<string, unknown> => !!p && fin(p.x) && fin(p.y) && fin(p.z))
+          .slice(0, 16)
+          .map((p) => ({ x: p.x as number, y: p.y as number, z: p.z as number, alive: p.alive === true }));
+        out.push({ id: v.id.slice(0, 64), dim: v.dim.slice(0, 64), boss: v.boss.slice(0, 64), status: v.status === 'defeated' ? 'defeated' : 'alive', x: v.x, y: v.y, z: v.z, pillars, ...(v.test === true ? { test: true } : {}) });
+      }
+      return out;
+    })(),
     borders: (() => {
       // Only well-formed borders inside the coordinate limit survive; the rest fall back to defaults.
       const out: Record<string, { x: number; z: number; radius: number }> = {};

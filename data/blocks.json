@@ -114,5 +114,22 @@
   { "id": "lw:furnace", "litLuminance": 13, "model": { "type": "machine", "textures": { "front": "furnace_front", "front_lit": "furnace_front_lit", "side": "furnace_side", "top": "furnace_top", "bottom": "furnace_top" } }, "hardness": 3.5, "tool": "pickaxe", "blockEntity": "furnace", "tags": ["mineable", "container", "station"] },
   { "id": "lw:alder_sapling", "model": { "type": "cross", "texture": "alder_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] },
   { "id": "lw:fir_sapling", "model": { "type": "cross", "texture": "fir_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] },
-  { "id": "lw:palebark_sapling", "model": { "type": "cross", "texture": "palebark_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] }
+  { "id": "lw:palebark_sapling", "model": { "type": "cross", "texture": "palebark_sapling" }, "hardness": 0, "sound": "grass", "render": "cutout", "supportBelow": ["soil"], "tags": ["compostable", "plant", "sapling", "flammable"] },
+  {"id": "lw:deepbed", "model": {"type": "cube", "textures": {"all": "deepbed"}}, "hardness": -1, "resistance": 3600000, "sound": "stone", "tags": ["unbreakable"]},
+  {"id": "lw:cinderstone", "model": {"type": "cube", "textures": {"all": "cinderstone"}}, "hardness": 0.5, "resistance": 2, "tool": "pickaxe", "tags": ["mineable", "cinder_host"]},
+  {"id": "lw:ashsoil", "model": {"type": "cube", "textures": {"all": "ashsoil"}}, "hardness": 0.5, "tool": "shovel", "sound": "sand", "tags": ["mineable", "soil"]},
+  {"id": "lw:scorchrock", "model": {"type": "pillar", "textures": {"end": "scorchrock_top", "side": "scorchrock_side"}}, "hardness": 1.4, "resistance": 5, "tool": "pickaxe", "tags": ["mineable", "cinder_host"]},
+  {"id": "lw:ember_ore", "model": {"type": "cube", "textures": {"all": "ember_ore"}}, "hardness": 2, "tool": "pickaxe", "tier": 1, "luminance": 5, "tags": ["mineable", "ore", "light_source"]},
+  {"id": "lw:emberlight", "model": {"type": "cube", "textures": {"all": "emberlight"}}, "hardness": 0.3, "sound": "glass", "luminance": 15, "tags": ["mineable", "light_source", "fragile"]},
+  {"id": "lw:emberstalk", "model": {"type": "cross", "texture": "emberstalk"}, "hardness": 0, "sound": "grass", "render": "cutout", "luminance": 7, "supportBelow": ["soil", "cinder_host"], "tags": ["plant", "light_source"]},
+  {"id": "lw:ashgrass", "model": {"type": "cross", "texture": "ashgrass"}, "hardness": 0, "sound": "grass", "render": "cutout", "replaceable": true, "supportBelow": ["soil", "cinder_host"], "tags": ["plant"]},
+  {"id": "lw:cinder_bricks", "model": {"type": "cube", "textures": {"all": "cinder_bricks"}}, "hardness": 2, "resistance": 6, "tool": "pickaxe", "tags": ["mineable"]},
+  {"id": "lw:rift", "model": {"type": "portal", "textures": {"texture": "rift"}}, "hardness": -1, "sound": "glass", "render": "translucent", "collision": false, "luminance": 11, "opacity": 0, "tags": ["portal", "noitem"]},
+  {"id": "lw:voidstone", "model": {"type": "cube", "textures": {"all": "voidstone"}}, "hardness": 3, "resistance": 9, "tool": "pickaxe", "tags": ["mineable", "void_host"]},
+  {"id": "lw:pale_moss", "model": {"type": "cube", "textures": {"top": "pale_moss_top", "bottom": "voidstone", "side": "pale_moss_side"}}, "hardness": 1, "tool": "hoe", "sound": "grass", "tags": ["mineable", "soil"]},
+  {"id": "lw:starshard_ore", "model": {"type": "cube", "textures": {"all": "starshard_ore"}}, "hardness": 4, "tool": "pickaxe", "tier": 2, "luminance": 7, "tags": ["mineable", "ore", "light_source"]},
+  {"id": "lw:hushbloom", "model": {"type": "cross", "texture": "hushbloom"}, "hardness": 0, "sound": "grass", "render": "cutout", "luminance": 4, "supportBelow": ["soil"], "tags": ["plant", "light_source"]},
+  {"id": "lw:gate_frame", "model": {"type": "cube", "textures": {"top": "gate_frame_top", "bottom": "gate_frame_bottom", "side": "gate_frame_side"}}, "hardness": 30, "resistance": 600, "tool": "pickaxe", "tier": 3, "sound": "stone", "luminance": 3, "tags": ["mineable", "gate_frame"]},
+  {"id": "lw:starglass", "model": {"type": "cube", "textures": {"all": "starglass"}}, "hardness": 0.4, "sound": "glass", "render": "cutout", "opacity": 0, "cullSame": true, "luminance": 12, "tags": ["mineable", "light_source", "fragile"]},
+  {"id": "lw:void_bricks", "model": {"type": "cube", "textures": {"all": "void_bricks"}}, "hardness": 3, "resistance": 9, "tool": "pickaxe", "tags": ["mineable"]}
 ]

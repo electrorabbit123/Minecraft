@@ -70,7 +70,31 @@ export interface RawCreatureDef {
   villager?: boolean;
   /** Slots of storage carried (chest carts); using the creature opens it. */
   storage?: number;
+  /** Fire and magma do not hurt it (creatures of the Cinderdeep). */
+  fireproof?: boolean;
+  /** Does not move on its own (focus crystals). */
+  stationary?: boolean;
+  /** A boss: its fight is run by the boss system (see BossDef). */
+  boss?: BossDef;
   model: ModelPart[];
+}
+
+/** A boss encounter's tuning: phases by remaining health, and its attacks. */
+export interface BossDef {
+  /** Localization key of the name on its health bar. */
+  name: string;
+  /** Phases in order; each starts when health falls to `from` (a fraction of full health). */
+  phases: { id: string; from: number; attacks: string[]; interval: number; shield?: boolean }[];
+  /** Shard volley: bolts at each target after a warning. */
+  volley: { bolts: number; damage: number; warn: number };
+  /** Ground slam: a warning ring, then damage and a throw to everyone on the ground inside it. */
+  slam: { radius: number; damage: number; warn: number };
+  /** Minions called in (up to `max` at a time). */
+  summon: { creature: string; count: number; max: number };
+  /** The creature that holds up its shield, one on each pillar of its arena. */
+  crystal: string;
+  /** How far the fight reaches (health bar, targets). */
+  arenaRadius: number;
 }
 
 export interface CreatureDef extends Readonly<Omit<RawCreatureDef, 'category' | 'tempt' | 'xp'>> {
@@ -99,7 +123,14 @@ export class CreatureRegistry {
       if (!CREATURE_CATEGORIES.includes(r.category as CreatureCategory)) report.error(`${where}: unknown category "${r.category}"`);
       if (!(r.health > 0 && r.health <= 1000)) report.error(`${where}: health must be 1..1000`);
       if (!(r.width > 0.1 && r.width <= 4) || !(r.height > 0.1 && r.height <= 6)) report.error(`${where}: size out of range`);
-      if (!(r.speed > 0 && r.speed < 1)) report.error(`${where}: speed must be between 0 and 1 block per tick`);
+      if (!(r.speed >= 0 && r.speed < 1) || (r.speed === 0 && !r.stationary)) report.error(`${where}: speed must be between 0 and 1 block per tick`);
+      if (r.boss) {
+        const b = r.boss;
+        if (!Array.isArray(b.phases) || b.phases.length === 0 || b.phases[0]!.from !== 1) report.error(`${where}: a boss needs phases, the first starting at full health`);
+        for (let i = 1; i < (b.phases ?? []).length; i++) if (!(b.phases[i]!.from < b.phases[i - 1]!.from && b.phases[i]!.from > 0)) report.error(`${where}: boss phases must start at falling health`);
+        for (const ph of b.phases ?? []) for (const a of ph.attacks) if (!['volley', 'slam', 'summon'].includes(a)) report.error(`${where}: unknown boss attack "${a}"`);
+        if (!(b.arenaRadius >= 8 && b.arenaRadius <= 128)) report.error(`${where}: arenaRadius must be 8..128`);
+      }
       for (const t of r.tempt ?? []) if (!items.get(t)) report.error(`${where}: unknown tempt item "${t}"`);
       for (const t of r.tame?.items ?? []) if (!items.get(t)) report.error(`${where}: unknown taming item "${t}"`);
       if (r.tame && !(r.tame.chance > 0 && r.tame.chance <= 1)) report.error(`${where}: taming chance must be in (0, 1]`);
