@@ -2,12 +2,13 @@
  * The window layouts players can open. Slot order here is the protocol: the client lays out the
  * same indices. Each builder returns a Window plus the ranges the UI needs.
  */
+import { isBrewBase, isBrewIngredient } from '../machines/brewing.ts';
 import type { RecipeBook } from '../crafting/recipes.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_MAIN, PLAYER_OFFHAND, Window, type OutputProvider, type SlotRef } from './inventory.ts';
 import type { ItemRegistry, ItemStack } from './items.ts';
 import { RUNE_IDS, RUNES } from './runes.ts';
 
-export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes';
+export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes' | 'kettle';
 
 export interface WindowLayout {
   kind: WindowKind;
@@ -75,6 +76,14 @@ export const runeWindow = (id: number, items: ItemRegistry, inv: Container): { w
   const window = new Window(id, items, refs);
   window.accepts = (slot, stack) => slot !== 0 || RUNE_IDS.some((r) => RUNES[r].fits(items.require(stack.item)));
   return { window, layout: { kind: 'runes', ranges: { input: [0, 1], storage: [1, 28], hotbar: [28, 37] } } };
+};
+
+/** Kettle: flasks 0, fuel 1, output 2 (take-only), ingredient 3, storage [4,31), hotbar [31,40). */
+export const kettleWindow = (id: number, items: ItemRegistry, inv: Container, kettle: Container): { window: Window; layout: WindowLayout } => {
+  const roles = ['input', 'fuel', 'normal', 'input'] as const;
+  const window = new Window(id, items, [...roles.map((role, index): SlotRef => ({ container: kettle, index, role, group: 'container' })), ...playerSlots(inv, false)]);
+  window.accepts = (slot, stack) => (slot === 2 ? false : slot === 0 ? isBrewBase(stack.item) : slot === 3 ? isBrewIngredient(stack.item) : true);
+  return { window, layout: { kind: 'kettle', ranges: { input: [0, 1], fuel: [1, 2], output: [2, 3], ingredient: [3, 4], storage: [4, 31], hotbar: [31, 40] } } };
 };
 
 /** Furnace: input 0, fuel 1, output 2 (take-only), storage [3,30), hotbar [30,39). */

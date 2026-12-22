@@ -1,4 +1,19 @@
 {
+ "item_flask": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#c4dce4", "#d4e8ee"], "seed": 1240},
+ "item_water_flask": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#3a6ad8", "#88a5e7"], "seed": 1240},
+ "item_kindled_brew": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#a83a1a", "#ca8875"], "seed": 1240},
+ "item_brew_speed": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#5ab8e8", "#9cd4f1"], "seed": 1240},
+ "item_brew_haste": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#e8c83a", "#f1de88"], "seed": 1240},
+ "item_brew_jump_boost": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#5ad05a", "#9ce29c"], "seed": 1240},
+ "item_brew_resistance": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#8a7a9a", "#b8afc2"], "seed": 1240},
+ "item_brew_regeneration": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#e85a8a", "#f19cb8"], "seed": 1240},
+ "item_brew_water_breathing": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#2a5ac8", "#7f9cde"], "seed": 1240},
+ "item_brew_fire_resistance": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#e8801a", "#f1b275"], "seed": 1240},
+ "item_brew_slow_falling": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#e8e0c8", "#f1ecde"], "seed": 1240},
+ "kettle_top": {"gen": "framed", "base": "cobble", "colors": ["#8a4a28", "#3a6ad8"], "seed": 1250, "feature": "eye"},
+ "kettle_side": {"gen": "framed", "base": "cobble", "colors": ["#8a4a28", "#c87a48", "#e8a070"], "seed": 1251, "feature": "latch"},
+ "kettle_front": {"gen": "framed", "base": "cobble", "colors": ["#8a4a28", "#141416", "#2a2a2e"], "seed": 1252, "feature": "mouth"},
+ "kettle_front_lit": {"gen": "framed", "base": "cobble", "colors": ["#8a4a28", "#2a1206", "#ffb23a", "#ff7a14", "#fff1a8"], "seed": 1252, "feature": "mouth_lit"},
  "dev_missing": {
   "gen": "checker",
   "colors": [

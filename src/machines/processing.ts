@@ -1,13 +1,14 @@
 /**
  * Processing-machine core shared by furnace-like, smoker-like and blast-like machines.
  *
- * Slots: 0 input, 1 fuel, 2 output. A machine type differs only in which recipe family it runs
+ * Slots: 0 input, 1 fuel, 2 output; kettles also have 3, the ingredient. A machine type differs only in which recipe family it runs
  * and how fast. The machine "sleeps" (needs no tick) when it is not burning and cannot start;
  * `step` reports that so the scheduler only ticks machines with work to do.
  */
 import type { RecipeBook } from '../crafting/recipes.ts';
 import { Container } from '../items/inventory.ts';
 import { canMerge, type ItemRegistry } from '../items/items.ts';
+import { BREW_TICKS, FLASKS_PER_BREW, findBrew } from './brewing.ts';
 
 export interface MachineType {
   readonly id: string;
@@ -20,6 +21,7 @@ export interface MachineType {
 export const MACHINES: Readonly<Record<string, MachineType>> = {
   furnace: { id: 'furnace', recipes: 'smelting', speed: 1 },
   smoker: { id: 'smoker', recipes: 'smoking', speed: 2 },
+  kettle: { id: 'kettle', recipes: 'brewing', speed: 1 },
   blast_furnace: { id: 'blast_furnace', recipes: 'blasting', speed: 2 },
 };
 
@@ -38,7 +40,7 @@ export interface MachineState {
 
 export const newMachineState = (): MachineState => ({ burnLeft: 0, burnTotal: 0, progress: 0, progressTotal: 0, storedXp: 0 });
 
-export const createMachineContainer = (): Container => new Container(3);
+export const createMachineContainer = (type = 'furnace'): Container => new Container(type === 'kettle' ? 4 : 3);
 
 export interface StepResult {
   /** Container or state changed (needs saving / sending). */
@@ -50,13 +52,21 @@ export interface StepResult {
 }
 
 /** Whether the current input can produce output that fits. */
-const canProcess = (items: ItemRegistry, book: RecipeBook, type: MachineType, c: Container): { time: number; xp: number; result: { item: string; count: number } } | null => {
+const canProcess = (items: ItemRegistry, book: RecipeBook, type: MachineType, c: Container): { time: number; xp: number; takes: number; result: { item: string; count: number } } | null => {
+  if (type.id === 'kettle') {
+    const brew = findBrew(c.slots[0], c.slots[3]);
+    if (!brew) return null;
+    const out = c.slots[2];
+    if (out && out.item !== brew.result) return null;
+    const takes = Math.min(FLASKS_PER_BREW, c.slots[0]!.count, items.maxStack(brew.result) - (out?.count ?? 0));
+    return takes > 0 ? { time: BREW_TICKS, xp: takes, takes, result: { item: brew.result, count: takes } } : null;
+  }
   const recipe = book.processing(type.recipes, c.slots[0] ?? null);
   if (!recipe) return null;
   const result = { item: recipe.result.item, count: recipe.resultCount };
   const out = c.slots[2];
   if (out && (!canMerge(out, result) || out.count + result.count > items.maxStack(out.item))) return null;
-  return { time: recipe.time, xp: recipe.xp ?? 0, result };
+  return { time: recipe.time, xp: recipe.xp ?? 0, takes: 1, result };
 };
 
 /** Advances a machine by one tick. Deterministic; callers only invoke it for active machines. */
@@ -90,7 +100,9 @@ export const stepMachine = (items: ItemRegistry, book: RecipeBook, type: Machine
     if (s.progress >= s.progressTotal) {
       s.progress = 0;
       const input = c.slots[0]!;
-      c.slots[0] = input.count > 1 ? { ...input, count: input.count - 1 } : null;
+      c.slots[0] = input.count > job.takes ? { ...input, count: input.count - job.takes } : null;
+      const ingredient = c.slots[3];
+      if (ingredient) c.slots[3] = ingredient.count > 1 ? { ...ingredient, count: ingredient.count - 1 } : null;
       const out = c.slots[2];
       c.slots[2] = out ? { ...out, count: out.count + job.result.count } : { ...job.result };
       s.storedXp += job.xp;

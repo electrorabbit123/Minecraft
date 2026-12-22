@@ -271,9 +271,11 @@ export class SurvivalSystem {
     eat(p.vitals, food);
     for (const e of food.effects ?? []) if (isEffectId(e.id)) p.effects.apply(e.id, e.level, e.seconds * 20);
     this.hooks.sound?.('burp', p.x, p.y + 1.5, p.z);
-    p.stats.add('food_eaten');
+    const brew = this.content.items.get(held.item)!.tags.has('brew');
+    p.stats.add(brew ? 'brews_drunk' : 'food_eaten');
     p.stats.addFor('eaten', held.item);
     this.items.setHeld(p, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (brew) this.items.give(p, { item: 'lw:flask', count: 1 });
     // Still holding use with more in hand: keep eating, as long as there is room for it.
     if (p.keepEating && !this.startEating(p)) p.keepEating = false;
   }

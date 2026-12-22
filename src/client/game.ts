@@ -927,16 +927,16 @@ export class ClientGame {
       this.callbacks.onOpenBook({ pages: book?.pages ?? [''], title: book?.title, author: book?.author, editable: held.item === 'lw:notebook' });
       return;
     }
-    if (usePressed && heldTags && (heldTags.has('fishing_pole') || heldTags.has('vehicle') || heldTags.has('bucket') || heldTags.has('bucket_full'))) {
+    const pointingAtWindow = hit !== null && (() => {
+      const d = blocks.defOf(hit.state);
+      return (d.interaction !== '' || d.blockEntity !== '') && !input.isDown('crouch');
+    })();
+    if (usePressed && heldTags && !pointingAtWindow && ['fishing_pole', 'vehicle', 'bucket', 'bucket_full', 'flask'].some((x) => heldTags.has(x))) {
       this.endpoint?.send({ t: 'useItem', state: 'start' });
       return;
     }
     // Eating: hold the use button with food in hand (unless pointing at a block with a window).
     const heldFood = items.get(this.heldStack()?.item ?? '')?.food;
-    const pointingAtWindow = hit !== null && (() => {
-      const d = blocks.defOf(hit.state);
-      return (d.interaction !== '' || d.blockEntity !== '') && !input.isDown('crouch');
-    })();
     const heldBow = !!items.get(this.heldStack()?.item ?? '')?.tags.has('bow');
     const hasArrows = this.mode === 'build' || this.inventory.some((st) => st && items.get(st.item)?.tags.has('arrow'));
     const wantEat = ((!!heldFood && this.mode === 'survive') || (heldBow && hasArrows)) && input.isDown('use') && !pointingAtWindow;

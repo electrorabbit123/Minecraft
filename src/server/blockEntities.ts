@@ -32,7 +32,7 @@ export interface ChestEntity {
 }
 
 export interface MachineEntity {
-  type: 'furnace';
+  type: 'furnace' | 'kettle';
   x: number;
   y: number;
   z: number;
@@ -68,6 +68,8 @@ export interface DecorEntity {
 }
 
 export type BlockEntity = ChestEntity | MachineEntity | StoreEntity | DecorEntity;
+
+export const isMachine = (be: BlockEntity | null | undefined): be is MachineEntity => be?.type === 'furnace' || be?.type === 'kettle';
 
 const posKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -109,7 +111,7 @@ export class BlockEntities {
   private create(type: string, x: number, y: number, z: number): BlockEntity | null {
     let be: BlockEntity;
     if (type === 'chest') be = { type: 'chest', x, y, z, container: new Container(CHEST_SIZE) };
-    else if (type === 'furnace') be = { type: 'furnace', x, y, z, container: createMachineContainer(), state: newMachineState(), lit: false };
+    else if (type === 'furnace' || type === 'kettle') be = { type, x, y, z, container: createMachineContainer(type), state: newMachineState(), lit: false };
     else if (type === 'sign' || type === 'banner') be = { type, x, y, z, container: new Container(0), lines: sanitizeSignLines([]), color: 'black', design: { base: 'white', layers: [] } };
     else if (type === 'dispenser' || type === 'dropper' || type === 'hopper' || type === 'filter' || type === 'chute') be = { type, x, y, z, container: new Container(STORE_SIZES[type]), cooldown: 0 };
     else {
@@ -119,7 +121,7 @@ export class BlockEntities {
     const key = posKey(x, y, z);
     be.container.onChange = () => {
       this.markDirty(be);
-      if (be.type === 'furnace') this.active.add(key);
+      if (isMachine(be)) this.active.add(key);
       this.onChanged?.(be);
     };
     this.live.set(key, be);
@@ -160,12 +162,12 @@ export class BlockEntities {
   tick(): void {
     for (const key of [...this.active]) {
       const be = this.live.get(key);
-      if (!be || be.type !== 'furnace') {
+      if (!isMachine(be)) {
         this.active.delete(key);
         continue;
       }
       if (!this.world.isLoaded(be.x, be.z)) continue;
-      const r = stepMachine(this.items, this.recipes, MACHINES.furnace!, be.container, be.state);
+      const r = stepMachine(this.items, this.recipes, MACHINES[be.type]!, be.container, be.state);
       if (r.changed) {
         this.markDirty(be);
         this.onChanged?.(be);
@@ -184,7 +186,7 @@ export class BlockEntities {
     const slots = be.container.slots.map((s) => s ?? null);
     if (be.type === 'chest') return { type: 'chest', version: BLOCK_ENTITY_VERSION, data: { slots } };
     if (be.type === 'sign' || be.type === 'banner') return be.type === 'sign' ? { type: 'sign', version: BLOCK_ENTITY_VERSION, data: { lines: [...be.lines], color: be.color } } : { type: 'banner', version: BLOCK_ENTITY_VERSION, data: { design: be.design } };
-    if (be.type === 'furnace') return { type: 'furnace', version: BLOCK_ENTITY_VERSION, data: { slots, state: { ...be.state } } };
+    if (isMachine(be)) return { type: be.type, version: BLOCK_ENTITY_VERSION, data: { slots, state: { ...be.state } } };
     return { type: be.type, version: BLOCK_ENTITY_VERSION, data: { slots, cooldown: 'cooldown' in be ? be.cooldown : 0 } };
   }
 
@@ -249,7 +251,7 @@ export class BlockEntities {
       }
       if (be.type === 'banner') be.design = sanitizeBanner(rec.data.design);
       if ('cooldown' in be) be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
-      if (be.type === 'furnace') {
+      if (isMachine(be)) {
         const st = rec.data.state as Partial<MachineState> | undefined;
         const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
         be.lit = this.blocks.getProperty(chunk.getState(x & 15, y, z & 15), 'lit') === 'true';
@@ -276,7 +278,7 @@ export class BlockEntities {
 
   /** Experience stored in a furnace, paid out (and reset) when its output is taken. */
   takeXp(be: BlockEntity): number {
-    if (be.type !== 'furnace') return 0;
+    if (!isMachine(be)) return 0;
     const whole = Math.floor(be.state.storedXp);
     be.state.storedXp -= whole;
     return whole;

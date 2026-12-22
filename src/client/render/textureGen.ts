@@ -766,6 +766,19 @@ const GENERATORS: Record<string, Generator> = {
     for (const [x, y] of [[4, 4], [3, 3], [5, 2], [4, 1], [6, 3], [2, 5]] as const) t.set(x, y, p[3]!);
   },
 
+  /** A stoppered flask. colors: [glass edge, glass shine, cork, contents, contents light]. */
+  flask: (t, p) => {
+    for (let x = 6; x <= 9; x++) { t.set(x, 1, p[2]!); t.set(x, 2, p[2]!); }
+    for (let y = 3; y <= 14; y++) {
+      const half = y < 6 ? 2 : y === 6 ? 3 : y === 7 || y === 14 ? 4 : 5;
+      for (let x = 8 - half; x < 8 + half; x++) {
+        const edge = x === 8 - half || x === 7 + half || y === 14;
+        t.set(x, y, edge ? p[0]! : y >= 8 ? (y === 8 || (x + y * 3) % 7 === 0 ? p[4]! : p[3]!) : p[1]!);
+      }
+    }
+    t.set(5, 9, p[1]!); t.set(5, 10, p[1]!);
+  },
+
   /** A pail, optionally full. colors: [dark metal, metal, light metal, contents]. */
   bucket: (t, p) => {
     for (let y = 5; y <= 13; y++) {

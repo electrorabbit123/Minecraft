@@ -14,11 +14,11 @@ import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
 import type { GameContent } from '../content/content.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
 import { ARMOR_SLOTS, armorTotals, cloneStack, type ItemStack } from '../items/items.ts';
-import { chestWindow, furnaceWindow, playerWindow, runeWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
+import { chestWindow, furnaceWindow, kettleWindow, playerWindow, runeWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
 import type { Window } from '../items/inventory.ts';
 import { recipePlan } from '../crafting/recipeFill.ts';
 import type { EntitySpawnMsg, ServerMessage, WindowOpMsg, WireStack } from '../net/protocol.ts';
-import type { BlockEntities, BlockEntity } from './blockEntities.ts';
+import { isMachine, type BlockEntities, type BlockEntity } from './blockEntities.ts';
 import type { ItemEntities } from './itemEntities.ts';
 
 export const WINDOW_REACH = 8;
@@ -204,6 +204,7 @@ export class ItemSystem {
     const be = this.blockEntities.ensureFor(x, y, z);
     if (!be || be.type === 'sign' || be.type === 'banner') return false;
     if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
+    else if (be.type === 'kettle') this.open(p, (id) => kettleWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
     else if (be.type === 'furnace') this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
     else {
       const kind = be.type === 'filter' || be.type === 'chute' ? 'hopper' : be.type;
@@ -341,7 +342,7 @@ export class ItemSystem {
               : msg.op === 'spread'
                 ? { op: 'spread', slots: msg.slots ?? [], button: msg.button as 0 | 1 }
                 : { op: msg.op, slot: msg.slot };
-    const outputBefore = open.be?.type === 'furnace' ? (open.be.container.slots[2]?.count ?? 0) : 0;
+    const outputBefore = isMachine(open.be) ? (open.be.container.slots[2]?.count ?? 0) : 0;
     const result = open.window.apply(op);
     open.dirty = true;
     if (!result.ok) return false;
@@ -353,7 +354,7 @@ export class ItemSystem {
     }
     if (result.crafted.length > 0) this.onCrafted?.(p, result.crafted);
     // Taking furnace output pays out the experience it banked.
-    if (open.be?.type === 'furnace' && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);
+    if (isMachine(open.be) && (open.be.container.slots[2]?.count ?? 0) < outputBefore) p.items.xp += this.blockEntities.takeXp(open.be);
     return true;
   }
 
@@ -414,7 +415,7 @@ export class ItemSystem {
         if (!w.dirty) continue;
         w.dirty = false;
         const snap = w.window.snapshot();
-        const st = w.be?.type === 'furnace' ? w.be.state : null;
+        const st = isMachine(w.be) ? w.be.state : null;
         p.send({
           t: 'window',
           window: id,

@@ -9,6 +9,7 @@
  * Keyboard: arrow keys move between slots, Enter = left click, Space = right click,
  * Shift+Enter = quick move, 1-9 swap with hotbar, Q drop one (Ctrl+Q whole stack).
  */
+import { BREWS, EFFECT_INGREDIENTS, LONGER, STRONGER } from '../../machines/brewing.ts';
 import type { RecipeBook } from '../../crafting/recipes.ts';
 import type { ItemRegistry } from '../../items/items.ts';
 import { spreadPlan } from '../../items/inventory.ts';
@@ -37,6 +38,7 @@ const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
   hopper: [['container', 5, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   trade: [['payment', 2, 'trade.payment'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   runes: [['input', 1, 'runes.item'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  kettle: [['input', 1, 'kettle.flasks'], ['ingredient', 1, 'kettle.ingredient'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   furnace: [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
 };
 
@@ -137,6 +139,24 @@ export class InventoryView {
     this.offers.replaceChildren(el('h2', { text: t('runes.choices') }), list.length > 0 ? el('div', { class: 'trade-list' }, ...list) : el('p', { class: 'hint', text: t(msg.slots[0] ? 'runes.none' : 'runes.empty') }));
   }
 
+  /** What each ingredient does in a kettle. */
+  private renderBrews(): void {
+    const row = (ingredient: string, text: string): HTMLElement => {
+      const icon = el('span', { class: 'trade-stack' });
+      renderStack(icon, { item: ingredient, count: 1 }, this.icons, this.items);
+      return el('li', { class: 'brew-row' }, icon, el('span', {}, el('strong', { text: t(itemNameKey(this.items, ingredient)) }), el('span', { text })));
+    };
+    this.offers.replaceChildren(
+      el('h2', { text: t('kettle.brews') }),
+      el('ul', { class: 'trade-list' },
+        row(BREWS[0]!.ingredient, t('kettle.step.base')),
+        ...Object.entries(EFFECT_INGREDIENTS).map(([effect, ingredient]) => row(ingredient, t(`effect.${effect}`))),
+        row(STRONGER, t('kettle.step.stronger')),
+        row(LONGER, t('kettle.step.longer')),
+      ),
+    );
+  }
+
   private build(msg: WindowMsg): void {
     this.kind = msg.kind;
     this.slotEls.clear();
@@ -155,14 +175,15 @@ export class InventoryView {
       for (let i = r[0]; i < r[1]; i++) grid.append(this.makeSlot(i, range));
       const section = el('section', { class: `inv-section section-${range}` }, el('h2', { text: t(heading) }), grid);
       (range === 'storage' || range === 'hotbar' ? bottom : top).append(section);
-      if (range === 'grid' || (msg.kind === 'furnace' && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
+      if (range === 'grid' || ((msg.kind === 'furnace' || msg.kind === 'kettle') && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
     }
-    if (msg.kind === 'furnace') top.append(this.gauges);
-    panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : msg.kind === 'runes' ? 'runes.hint' : 'inventory.hint') }));
+    if (msg.kind === 'furnace' || msg.kind === 'kettle') top.append(this.gauges);
+    panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : msg.kind === 'runes' ? 'runes.hint' : msg.kind === 'kettle' ? 'kettle.hint' : 'inventory.hint') }));
     // Trade windows and rune tables show their choices where the recipe book would be.
-    const choices = msg.kind === 'trade' || msg.kind === 'runes';
+    const choices = msg.kind === 'trade' || msg.kind === 'runes' || msg.kind === 'kettle';
+    if (msg.kind === 'kettle') this.renderBrews();
     const side = choices ? this.offers : this.book.root;
-    this.offers.setAttribute('aria-label', t(msg.kind === 'runes' ? 'runes.choices' : 'trade.offers'));
+    this.offers.setAttribute('aria-label', t(msg.kind === 'runes' ? 'runes.choices' : msg.kind === 'kettle' ? 'kettle.brews' : 'trade.offers'));
     this.book.toggle.hidden = choices;
     this.root.replaceChildren(el('div', { class: 'inv-layout' }, side, panel), this.cursorEl, this.tooltip);
   }
@@ -347,7 +368,7 @@ export class InventoryView {
       if (def.armor.toughness > 0) lines.push(el('span', { text: t('tooltip.toughness', { toughness: def.armor.toughness }) }));
     }
     if (def?.food) {
-      lines.push(el('span', { text: t('tooltip.food', { nutrition: def.food.nutrition }) }));
+      if (def.food.nutrition > 0) lines.push(el('span', { text: t('tooltip.food', { nutrition: def.food.nutrition }) }));
       for (const e of def.food.effects ?? []) lines.push(el('span', { text: t('tooltip.effect', { effect: t('effect.level', { name: t(`effect.${e.id}`), level: e.level }), seconds: e.seconds }) }));
     }
     if (def && def.durability > 0) lines.push(el('span', { text: t('tooltip.durability', { left: def.durability - (stack.data?.damage ?? 0), max: def.durability }) }));
@@ -375,7 +396,7 @@ export class InventoryView {
     this.renderDrag();
     if (msg.kind === 'trade' && msg.trade) this.renderOffers(msg.trade);
     if (msg.kind === 'runes') this.renderRunes(msg);
-    if (msg.kind === 'furnace') {
+    if (msg.kind === 'furnace' || msg.kind === 'kettle') {
       this.gauges.hidden = false;
       const pct = (v: number | undefined): string => `${Math.round((v ?? 0) * 100)}%`;
       // Each gauge pairs a bar with a number, so progress is readable without colour.

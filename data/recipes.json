@@ -1,4 +1,6 @@
 [
+ {"id": "lw:flask", "type": "shaped", "pattern": ["G G", " G "], "key": {"G": "lw:glass"}, "result": {"item": "lw:flask", "count": 3}, "category": "misc"},
+ {"id": "lw:kettle", "type": "shaped", "pattern": ["C C", "CCC", "SSS"], "key": {"C": "lw:copper_ingot", "S": "lw:cobble"}, "result": {"item": "lw:kettle", "count": 1}, "category": "station"},
  {"id": "lw:rune_table", "type": "shaped", "pattern": [" N ", "ASA", "SSS"], "key": {"N": "lw:notebook", "A": "lw:azurite", "S": "lw:scorchstone"}, "result": {"item": "lw:rune_table", "count": 1}, "category": "station"},
  {
   "id": "lw:alder_planks",

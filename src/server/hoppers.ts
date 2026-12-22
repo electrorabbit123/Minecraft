@@ -13,6 +13,7 @@
  * chest carts in the cell, and furnaces (items from above go to the input, from the side to the
  * fuel; a hopper under a furnace takes only from its output).
  */
+import { isBrewBase, isBrewIngredient } from '../machines/brewing.ts';
 import type { GameContent } from '../content/content.ts';
 import { insertInto } from '../items/inventory.ts';
 import type { ItemStack } from '../items/items.ts';
@@ -39,6 +40,8 @@ export interface HopperHooks {
 interface Store {
   container: Container;
   insertSlots: number[];
+  /** Narrows insertSlots for one item (kettles). */
+  slotsFor?: (s: ItemStack) => readonly number[];
   extractSlots: number[];
   accepts: (stack: ItemStack) => boolean;
 }
@@ -81,6 +84,11 @@ export class Hoppers {
       if (side === 'side') return { container: c, insertSlots: [1], extractSlots: [2], accepts: (s) => (items.get(s.item)?.fuel ?? 0) > 0 };
       return { container: c, insertSlots: [], extractSlots: [2], accepts: () => false };
     }
+    if (be.type === 'kettle') {
+      // Like a furnace, with flasks and ingredients both coming from above.
+      if (side === 'up') return { container: c, insertSlots: [0, 3], slotsFor: (s) => (isBrewBase(s.item) ? [0] : [3]), extractSlots: [2], accepts: (s) => isBrewBase(s.item) || isBrewIngredient(s.item) };
+      return { container: c, insertSlots: side === 'side' ? [1] : [], extractSlots: [2], accepts: (s) => (this.content.items.get(s.item)?.fuel ?? 0) > 0 };
+    }
     if (be.type === 'filter') {
       const pattern = c.slots[0];
       return {
@@ -105,7 +113,7 @@ export class Hoppers {
       const one: ItemStack = { ...s, count: 1 };
       if (!to.accepts(one)) continue;
       const draft = to.container.slots.slice();
-      if (insertInto(items, draft, to.insertSlots, one) !== 0) continue;
+      if (insertInto(items, draft, to.slotsFor?.(one) ?? to.insertSlots, one) !== 0) continue;
       from.container.slots[i] = s.count > 1 ? { ...s, count: s.count - 1 } : null;
       to.container.slots.splice(0, draft.length, ...draft);
       from.container.markChanged();

@@ -382,7 +382,11 @@ Known limitations
   runes (src/items/runes.ts): Swift, Enduring, Keen, Searing, Bounty, Gentle, Warding, Featherstep,
   Force; at most three different ones per item. Kept through upgrades and saves. There are no rune
   books and no way to take a rune off.
-- Still to do: brewing, map, compass and waypoints.
+- Slice C (done): brewing. Flasks (glass) fill at water; a Kettle (src/machines/brewing.ts, sharing the
+  furnace stepper) turns up to three flasks per ingredient: water, then a kindled base (ember shard,
+  so the Cinderdeep comes first), then one of eight effects, then stronger or longer. The window
+  lists every ingredient. Hoppers feed it like a furnace. There are no thrown brews.
+- Still to do: map, compass and waypoints.
 
 ## M10-M12: not started
 See docs/PLAN.md.

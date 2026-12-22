@@ -1259,5 +1259,29 @@
   "tags": [
    "charm"
   ]
- }
+ },
+ {"id": "lw:flask", "texture": "item_flask", "maxStack": 16, "tags": ["flask"]},
+ {"id": "lw:water_flask", "texture": "item_water_flask", "maxStack": 16},
+ {"id": "lw:kindled_brew", "texture": "item_kindled_brew", "maxStack": 16},
+ {"id": "lw:brew_speed", "texture": "item_brew_speed", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "speed", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_speed_long", "texture": "item_brew_speed", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "speed", "seconds": 480, "level": 1}]}},
+ {"id": "lw:brew_speed_strong", "texture": "item_brew_speed", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "speed", "seconds": 90, "level": 2}]}},
+ {"id": "lw:brew_haste", "texture": "item_brew_haste", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "haste", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_haste_long", "texture": "item_brew_haste", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "haste", "seconds": 480, "level": 1}]}},
+ {"id": "lw:brew_haste_strong", "texture": "item_brew_haste", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "haste", "seconds": 90, "level": 2}]}},
+ {"id": "lw:brew_jump_boost", "texture": "item_brew_jump_boost", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "jump_boost", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_jump_boost_long", "texture": "item_brew_jump_boost", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "jump_boost", "seconds": 480, "level": 1}]}},
+ {"id": "lw:brew_jump_boost_strong", "texture": "item_brew_jump_boost", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "jump_boost", "seconds": 90, "level": 2}]}},
+ {"id": "lw:brew_resistance", "texture": "item_brew_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "resistance", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_resistance_long", "texture": "item_brew_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "resistance", "seconds": 480, "level": 1}]}},
+ {"id": "lw:brew_resistance_strong", "texture": "item_brew_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "resistance", "seconds": 90, "level": 2}]}},
+ {"id": "lw:brew_regeneration", "texture": "item_brew_regeneration", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "regeneration", "seconds": 45, "level": 1}]}},
+ {"id": "lw:brew_regeneration_long", "texture": "item_brew_regeneration", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "regeneration", "seconds": 120, "level": 1}]}},
+ {"id": "lw:brew_regeneration_strong", "texture": "item_brew_regeneration", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "regeneration", "seconds": 22, "level": 2}]}},
+ {"id": "lw:brew_water_breathing", "texture": "item_brew_water_breathing", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "water_breathing", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_water_breathing_long", "texture": "item_brew_water_breathing", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "water_breathing", "seconds": 480, "level": 1}]}},
+ {"id": "lw:brew_fire_resistance", "texture": "item_brew_fire_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "fire_resistance", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_fire_resistance_long", "texture": "item_brew_fire_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "fire_resistance", "seconds": 480, "level": 1}]}},
+ {"id": "lw:brew_slow_falling", "texture": "item_brew_slow_falling", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "slow_falling", "seconds": 180, "level": 1}]}},
+ {"id": "lw:brew_slow_falling_long", "texture": "item_brew_slow_falling", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "slow_falling", "seconds": 480, "level": 1}]}}
 ]

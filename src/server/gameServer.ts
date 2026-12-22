@@ -1581,7 +1581,7 @@ export class GameServer {
   private useBucket(player: ServerPlayer): boolean {
     const held = player.items.held();
     const def = held ? this.content.items.get(held.item) : undefined;
-    if (!held || !def || !(def.tags.has('bucket') || def.places)) return false;
+    if (!held || !def || !(def.tags.has('bucket') || def.tags.has('flask') || def.places)) return false;
     const look = lookVector(player.yaw, player.pitch);
     const blocks = this.content.blocks;
     const eye = { x: player.x, y: player.y + this.content.physics.player.eyeHeight, z: player.z };
@@ -1592,7 +1592,15 @@ export class GameServer {
       if (prev && c.x === prev.x && c.y === prev.y && c.z === prev.z) continue;
       if (!this.world.isLoaded(c.x, c.z) || !this.world.inYRange(c.y)) return true;
       const s = this.world.getState(c.x, c.y, c.z);
-      if (def.tags.has('bucket')) {
+      if (def.tags.has('flask')) {
+        // A flask takes so little that the water stays.
+        if (blocks.defOf(s).id === 'lw:water') {
+          this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+          this.itemSystem.give(player, { item: 'lw:water_flask', count: 1 });
+          return true;
+        }
+        if (blocks.solid[s] === 1) return true;
+      } else if (def.tags.has('bucket')) {
         // Empty: the first fluid source along the look.
         if (blocks.fluid[s] === 1 && Number(blocks.getProperty(s, 'level') ?? 0) === 0) {
           const fluidId = blocks.defOf(s).id;

@@ -18,7 +18,7 @@ import type { GameContent } from '../content/content.ts';
 import { insertInto } from '../items/inventory.ts';
 import type { ItemStack } from '../items/items.ts';
 import type { World } from '../world/world.ts';
-import type { BlockEntities, BlockEntity } from './blockEntities.ts';
+import { isMachine, type BlockEntities, type BlockEntity } from './blockEntities.ts';
 
 export const PUSH_LIMIT = 12;
 
@@ -236,7 +236,7 @@ export class Machines {
     // Droppers: into a container in front, or out onto the ground.
     if (be.type === 'dropper') {
       const target = this.entities.get(fx, fy, fz);
-      if (target && target.type !== 'furnace') {
+      if (target && !isMachine(target)) {
         const draft = target.container.slots.slice();
         if (insertInto(this.content.items, draft, draft.map((_, i) => i), one) === 0) {
           take();
