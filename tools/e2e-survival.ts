@@ -298,6 +298,8 @@ try {
   await page.evaluate(`${g}.chests.setOpen(${chestPos.x}, ${chestPos.y}, ${chestPos.z}, true)`);
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${shots}/09-chest-open.png` });
+  // Back onto the workbench: the camera spot can hang over a slope, and the fall would cost a heart.
+  await page.evaluate(`${g}.sendCommand('/tp ${wb.x + 0.5} ${wb.y + 1} ${wb.z + 0.5}')`);
   await page.evaluate(`${g}.sendCommand('/gamemode survival')`);
   await page.waitForFunction(`${g}.mode === 'survive'`, undefined, { timeout: 15_000 });
   /* ---- survival HUD, death and respawn ---- */

@@ -206,6 +206,8 @@ test('the Stillvoid gate: a Void Key wakes a ring of gate frames; through it the
   const c = await h.join();
   await h.run(10);
   const p = me(h);
+  // Or a passing skulker now and then kills the idle test player.
+  c.send({ t: 'command', text: '/gamerule creatureSpawning false' });
   const gx = Math.floor(p.x) + 4, gy = Math.floor(p.y), gz = Math.floor(p.z);
   buildGate(h, gx, gy, gz);
   // Without the key, nothing.

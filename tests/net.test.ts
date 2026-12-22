@@ -99,12 +99,20 @@ test('a dedicated server: join over a socket, come back, and who may not', { tim
     await second.until('welcome');
     assert.equal((await first.until('reject')).code, 'replaced');
     await first.closed;
+    // The console names the first operator, who can then use the game's commands.
+    assert.deepEqual(ded.command('role ann operator'), ['ann is now: operator.']);
+    assert.deepEqual(ded.command('list'), ['1 of 1 players: Ann']);
+    second.ep.send({ t: 'command', text: '/time set noon' });
+    assert.equal((await second.until('notice')).key, 'command.time.set');
     // Malformed and oversized frames do not hurt the server.
     second.ep.send({ t: 'nonsense' } as unknown as ClientMessage);
     second.ep.send({ t: 'command', text: 'x'.repeat(200_000) });
     await second.closed;
     assert.deepEqual(await ded.stop(), { ok: true, saved: (await ded.stop()).saved, failed: 0 });
     assert.ok(!(await readFile(join(dataDir, 'access.json'), 'utf8')).includes(ann), 'the token itself is not stored');
+    const audit = (await readFile(join(dataDir, 'audit.log'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { player: string; event: string; detail: string });
+    assert.ok(audit.some((e) => e.player === '(console)' && e.detail === 'role ann operator'));
+    assert.ok(audit.some((e) => e.player === 'ann' && e.event === 'joined'));
     // The same world and names after a restart.
     ded = await startDedicated(config);
     assert.equal((await (await join1('Ann', 'c'.repeat(32))).until('reject')).code, 'name_taken');

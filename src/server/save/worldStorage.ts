@@ -15,7 +15,7 @@ import { ByteReader, ByteWriter, crc32, deflate, inflate } from '../../core/bina
 import { REGION_SIZE, WORLD_LIMIT, chunkToRegion, chunkToRegionLocal } from '../../core/coords.ts';
 import { GameError } from '../../core/errors.ts';
 import { getLogger } from '../../core/log.ts';
-import type { GameMode } from '../../physics/player.ts';
+import { GAME_MODES, type GameMode } from '../../physics/player.ts';
 import { DIFFICULTIES, type Difficulty } from '../../survival/vitals.ts';
 import type { KeyValueStore } from './store.ts';
 
@@ -190,7 +190,7 @@ const migrate = (data: Record<string, unknown>, migrations: Record<number, Migra
 };
 
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
-const validMode = (v: unknown): GameMode => (v === 'spectate' || v === 'build' || v === 'survive' ? v : 'survive');
+const validMode = (v: unknown): GameMode => (GAME_MODES.includes(v as GameMode) ? (v as GameMode) : 'survive');
 
 const parseMeta = (raw: Record<string, unknown>): WorldMeta => {
   const m = migrate(raw, META_MIGRATIONS, 'world metadata');

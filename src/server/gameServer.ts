@@ -38,11 +38,10 @@ import {
 } from '../net/protocol.ts';
 import type { Endpoint } from '../net/transport.ts';
 import { isSpaceFree } from '../physics/collision.ts';
-import type { GameMode } from '../physics/player.ts';
+import { isMortal, type GameMode } from '../physics/player.ts';
 
 /** Argument names accepted by /gamemode, mapped to the internal mode ids. */
-const GAMEMODE_ARGS: Record<string, GameMode> = { survival: 'survive', creative: 'build', spectator: 'spectate' };
-const MODE_COMMAND_NAMES: Record<GameMode, string> = { survive: 'survival', build: 'creative', spectate: 'spectator' };
+const GAMEMODE_ARGS: Record<string, GameMode> = { survival: 'survive', creative: 'build', adventure: 'adventure', spectator: 'spectate' };
 import { ChunkStatus, type Chunk } from '../world/chunk.ts';
 import { encodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
@@ -64,7 +63,7 @@ import { GATE_RING, connectedRift, findFrame, findGate, frameCells, riftAt, type
 import { addExhaustion } from '../survival/vitals.ts';
 
 const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): void => {
-  if (p.mode === 'survive') addExhaustion(p.vitals, amount, s.difficulty);
+  if (isMortal(p.mode)) addExhaustion(p.vitals, amount, s.difficulty);
 };
 import { EFFECT_IDS, EffectSet, type EffectId } from '../survival/effects.ts';
 import type { ItemStack } from '../items/items.ts';
@@ -77,6 +76,7 @@ import type { ChunkSource } from './chunkSource.ts';
 import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets } from './chunkStreamer.ts';
 import { CommandRegistry, PermissionLevel, type CommandContext } from './commands.ts';
 import type { AccessList } from './access.ts';
+import { playerIdOf, registerAdminCommands, type AdminHost } from './adminCommands.ts';
 import type { KeyValueStore } from './save/store.ts';
 import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type WorldMeta } from './save/worldStorage.ts';
 
@@ -88,6 +88,8 @@ const MAX_VIOLATIONS = 200;
 /** The creature definition other players are drawn with, and how far away they are shown. */
 const PLAYER_KIND = 'lw:player';
 const PLAYER_VIEW_RANGE = 100;
+/** Chat lines and commands a player may send in one go. */
+const TALK_BURST = 6;
 /** How many ticks' worth of movement can arrive at once after a network stall. */
 const MOVE_BURST_TICKS = 40;
 /** Fastest sustained speed on foot (blocks per tick): twice a sprint, for slopes, pushes and knockback. */
@@ -129,6 +131,15 @@ export interface ServerConfig {
   access: AccessList | null;
   /** Whether players can hurt each other. */
   pvp: boolean;
+  /** Receives every audit entry, to keep them (dedicated servers). */
+  onAudit: ((entry: AuditEntry) => void) | null;
+}
+
+export interface AuditEntry {
+  tick: number;
+  player: string;
+  event: string;
+  detail: string;
 }
 
 export const DEFAULT_SERVER_CONFIG: ServerConfig = {
@@ -140,6 +151,7 @@ export const DEFAULT_SERVER_CONFIG: ServerConfig = {
   maxPlayers: 8,
   access: null,
   pvp: true,
+  onAudit: null,
 };
 
 type PlayerPhase = 'handshake' | 'loading' | 'spawning' | 'playing' | 'closed';
@@ -184,6 +196,7 @@ export class ServerPlayer implements ItemPlayer {
   needed: { key: number; cx: number; cz: number }[] = [];
   neededFor = '';
   editTokens = 0;
+  talkTokens = TALK_BURST;
   messagesThisTick = 0;
   /** Count of rejected or malformed messages; recorded for administrators. */
   violations = 0;
@@ -307,7 +320,7 @@ export class GameServer {
   private tickMsAvg = 0;
   private tickMsMax = 0;
   /** Suspicious-event log for administrators (bounded). */
-  readonly auditLog: { tick: number; player: string; event: string; detail: string }[] = [];
+  readonly auditLog: AuditEntry[] = [];
 
   // The current dimension's world and systems (see DimRuntime).
   get dimension(): DimensionDef {
@@ -821,13 +834,24 @@ export class GameServer {
     this.itemSystem.closeAll(player);
     if (wasPlaying && !player.isNew) void this.savePlayer(player).catch((e) => log.error('Saving player on disconnect failed', { player: player.id, error: describeError(e) }));
     if (player.id) log.info('Player left', { player: player.id });
+    if (wasPlaying) {
+      this.record(player.id, 'left', '');
+      this.announce(player, 'server.left');
+    }
+  }
+
+  /** Adds to the audit log: refused actions, commands, joins, and who removed whom. */
+  record(who: string, event: string, detail: string): void {
+    const entry = { tick: this.tickCount, player: who, event, detail };
+    this.auditLog.push(entry);
+    if (this.auditLog.length > 500) this.auditLog.splice(0, this.auditLog.length - 500);
+    this.config.onAudit?.(entry);
   }
 
   private audit(player: ServerPlayer, event: string, detail: string): void {
     player.violations++;
-    this.auditLog.push({ tick: this.tickCount, player: player.id || '(handshake)', event, detail });
+    this.record(player.id || `(${player.address || 'handshake'})`, event, detail);
     log.debug('Rejected client action', { player: player.id, event, detail });
-    if (this.auditLog.length > 500) this.auditLog.splice(0, this.auditLog.length - 500);
     if (player.violations > MAX_VIOLATIONS) {
       log.warn('Disconnecting client after repeated invalid messages', { player: player.id, violations: player.violations });
       player.endpoint.close();
@@ -924,6 +948,9 @@ export class GameServer {
         player.viewDistance = Math.max(MIN_VIEW_DISTANCE, Math.min(this.config.maxViewDistance, msg.value));
         player.neededFor = '';
         break;
+      case 'say':
+        if (this.mayTalk(player)) this.chat(player.name, msg.text.trim());
+        break;
       case 'command':
         this.handleCommand(player, msg.text);
         break;
@@ -933,7 +960,7 @@ export class GameServer {
       case 'dig':
         if (player.phase !== 'playing') break;
         if (msg.action === 'abort') player.dig = null;
-        else if (player.mode === 'survive') player.dig = { x: msg.x, y: msg.y, z: msg.z, tick: this.tickCount };
+        else if (isMortal(player.mode)) player.dig = { x: msg.x, y: msg.y, z: msg.z, tick: this.tickCount };
         break;
       case 'select':
         player.items.selected = msg.slot;
@@ -983,6 +1010,7 @@ export class GameServer {
 
   /** Tells a client why it has to go, then closes the connection. */
   endSession(player: ServerPlayer, code: RejectCode, detail: string): void {
+    this.record(player.id || `(${player.address})`, code, detail);
     player.endpoint.send({ t: 'reject', code, detail });
     player.endpoint.close();
   }
@@ -991,7 +1019,7 @@ export class GameServer {
     const reject = (code: RejectCode, detail: string): void => this.endSession(player, code, detail);
     if (msg.protocol !== PROTOCOL_VERSION) return reject('protocol_mismatch', `server ${PROTOCOL_VERSION}, client ${msg.protocol}`);
     if (msg.content !== this.content.fingerprint) return reject('content_mismatch', 'content packs differ');
-    const id = msg.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 24);
+    const id = playerIdOf(msg.name);
     if (id.length === 0) return reject('bad_hello', 'name has no usable characters');
     const access = this.config.access;
     const refused = access?.admit(id, msg.name, msg.token, player.address);
@@ -1035,7 +1063,7 @@ export class GameServer {
           player.yaw = record.yaw;
           player.pitch = record.pitch;
           player.mode = record.mode;
-          player.flying = record.flying && record.mode !== 'survive';
+          player.flying = record.flying && !isMortal(record.mode);
           player.vitals = sanitizeVitals(record.vitals);
           player.effects.restore(record.effects);
           player.stats.restore(record.stats);
@@ -1085,6 +1113,8 @@ export class GameServer {
         player.endpoint.send({ t: 'weather', kind: def.hasWeather ? this.meta.weather.kind : 'clear' });
         this.sendBorder(player);
         log.info('Player joined', { player: player.id, returning: !player.isNew });
+        this.record(player.id, 'joined', player.address);
+        this.announce(player, 'server.joined');
       });
   }
 
@@ -1246,7 +1276,7 @@ export class GameServer {
     const dy = msg.y - player.y;
     const dz = msg.z - player.z;
     // Fastest legitimate motion: sprint-flying horizontally, terminal velocity vertically.
-    const perTick = (player.mode === 'survive' ? MAX_FOOT_SPEED : m.flySpeed * m.flySprintMultiplier + 0.3) * Math.max(1, player.effects.attributes.value('movement_speed'));
+    const perTick = (isMortal(player.mode) ? MAX_FOOT_SPEED : m.flySpeed * m.flySprintMultiplier + 0.3) * Math.max(1, player.effects.attributes.value('movement_speed'));
     player.moveCredit = Math.min(perTick * MOVE_BURST_TICKS + 1.5, player.moveCredit + perTick * Math.max(0, this.tickCount - player.lastMoveTick));
     player.lastMoveTick = this.tickCount;
     const maxH = player.moveCredit;
@@ -1271,7 +1301,7 @@ export class GameServer {
         return this.correct(player);
       }
     }
-    if (player.mode === 'survive' && this.hovering(player, msg)) {
+    if (isMortal(player.mode) && this.hovering(player, msg)) {
       this.audit(player, 'hovering', `at ${msg.x.toFixed(1)},${msg.y.toFixed(1)},${msg.z.toFixed(1)}`);
       // Put on the ground: sending them back to where they hang would change nothing.
       Object.assign(player, this.findSafePosition(player.x, player.y, player.z) ?? {});
@@ -1287,7 +1317,7 @@ export class GameServer {
     player.pitch = msg.pitch;
     // Flight is a build/spectate ability; a survival client claiming it is corrected.
     const flying = (msg.flags & MoveFlag.Flying) !== 0;
-    if (flying && player.mode === 'survive') {
+    if (flying && isMortal(player.mode)) {
       this.audit(player, 'illegal_flight', 'flying in survival');
       player.flying = false;
       return this.correct(player);
@@ -1317,7 +1347,8 @@ export class GameServer {
 
   /** Common checks for any block edit: mode, rate, position validity, chunk state and reach. */
   private canEdit(player: ServerPlayer, x: number, y: number, z: number): boolean {
-    if (player.mode === 'spectate') return false;
+    // Adventurers use the world as it is: no digging or building.
+    if (player.mode === 'spectate' || player.mode === 'adventure') return false;
     if (player.editTokens < 1) {
       this.audit(player, 'edit_rate', 'block edits faster than allowed');
       return false;
@@ -1347,7 +1378,7 @@ export class GameServer {
     const state = this.world.getState(x, y, z);
     if (state === blocks.airState || blocks.fluid[state] === 1) return;
     const held = player.items.held();
-    if (player.mode === 'survive') {
+    if (isMortal(player.mode)) {
       // The dig must have started on this block and lasted as long as the mining rules say,
       // with a margin for network latency. The client's own timing is never trusted.
       const needed = breakTicks(blocks, items, state, held, { submerged: this.isSubmerged(player), onGround: player.onGround, speedMultiplier: player.effects.attributes.value('mining_speed') });
@@ -1398,6 +1429,7 @@ export class GameServer {
       return;
     }
     if (this.content.blocks.defOf(state).interaction === 'sign') {
+      if (player.mode === 'adventure') return;
       const be = this.blockEntities.ensureFor(x, y, z);
       if (be?.type !== 'sign') return;
       // A dye recolours the writing; anything else opens the editor.
@@ -1408,7 +1440,7 @@ export class GameServer {
         be.color = dye;
         be.container.markChanged();
         this.sendDecor(x, y, z, be);
-        if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+        if (isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
         return;
       }
       player.endpoint.send({ t: 'editSign', x, y, z, lines: be.lines });
@@ -1417,8 +1449,9 @@ export class GameServer {
     // Tools used on blocks: a hoe tills soil, compost feeds plants.
     const held = player.items.held();
     const heldDef = held ? this.content.items.get(held.item) : undefined;
+    if (player.mode === 'adventure' && (heldDef?.tool?.type === 'hoe' || heldDef?.tags.has('igniter') || heldDef?.tags.has('fertilizer'))) return;
     if (held && heldDef?.tool?.type === 'hoe') {
-      if (this.growth.till(x, y, z) && player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
+      if (this.growth.till(x, y, z) && isMortal(player.mode)) this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
       return;
     }
     if (held && heldDef?.tags.has('igniter')) {
@@ -1439,7 +1472,7 @@ export class GameServer {
         // Striking any block of a complete portal frame opens a rift instead of starting a fire.
         if (!open.some((c) => this.tryLightPortal(c.x, c.y, c.z)) && !this.fire.ignite(best.x, best.y, best.z)) return;
       }
-      if (player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
+      if (isMortal(player.mode)) this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
       return;
     }
     if (this.content.blocks.hasTag(state, 'gate_frame')) {
@@ -1448,7 +1481,7 @@ export class GameServer {
       return;
     }
     if (held && heldDef?.tags.has('fertilizer')) {
-      if (this.growth.fertilize(x, y, z) && player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+      if (this.growth.fertilize(x, y, z) && isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
       return;
     }
     this.itemSystem.openBlock(player, x, y, z, state);
@@ -1567,7 +1600,7 @@ export class GameServer {
     if (searing > 0 && c && !c.def.fireproof) c.burning = Math.max(c.burning, searing * 80);
     player.stats.add('damage_dealt', Math.round(dealt * 10));
     addExhaustionFor(this.survival, player, 0.1);
-    if (player.mode === 'survive' && held && tool) {
+    if (isMortal(player.mode) && held && tool) {
       const wear = wearFor(this.content.items, held, 'attack');
       if (wear > 0) this.itemSystem.setHeld(player, applyWear(this.content.items, held, wear));
     }
@@ -1733,6 +1766,7 @@ export class GameServer {
         if (blocks.solid[s] === 1) return true;
       } else if (def.tags.has('bucket')) {
         // Empty: the first fluid source along the look.
+        if (player.mode === 'adventure') return true;
         if (blocks.fluid[s] === 1 && Number(blocks.getProperty(s, 'level') ?? 0) === 0) {
           const fluidId = blocks.defOf(s).id;
           const full = [...this.content.items.defs.values()].find((i) => i.places === fluidId);
@@ -2002,7 +2036,7 @@ export class GameServer {
     }
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', def.id);
-    if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
   /** A door takes two cells: the lower half where it was placed and the upper half above. */
@@ -2027,7 +2061,7 @@ export class GameServer {
     this.setBlock(x, y + 1, z, upper, player);
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', blocks.defOf(lower).id);
-    if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
   /** Carries every body overlapping these cells one block along d (pistons pushing). */
@@ -2291,7 +2325,7 @@ export class GameServer {
     this.setBlock(h.x, h.y, h.z, head, player);
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', 'lw:bed');
-    if (player.mode === 'survive') this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
   }
 
   /**
@@ -2388,6 +2422,9 @@ export class GameServer {
     if (!this.meta.timeFrozen) this.meta.dayTime++;
     for (const player of this.allPlayers) {
       player.messagesThisTick = 0;
+      player.talkTokens = Math.min(TALK_BURST, player.talkTokens + 1 / this.content.physics.ticksPerSecond);
+      // Honest clients trip over latency now and then; only a steady stream adds up.
+      if (this.tickCount % 40 === 0 && player.violations > 0) player.violations--;
       player.editTokens = Math.min(this.config.editsPerSecond * 2, player.editTokens + this.config.editsPerSecond / this.content.physics.ticksPerSecond);
     }
     // Every dimension that has been visited runs in turn, as the current one.
@@ -2502,6 +2539,21 @@ export class GameServer {
     player.endpoint.send({ t: 'time', worldTime: this.meta.worldTime, dayTime: this.meta.dayTime, frozen: this.meta.timeFrozen });
   }
 
+  /** Tells everyone else something about a player. */
+  private announce(about: ServerPlayer, key: string): void {
+    for (const p of this.allPlayers) if (p !== about && p.phase === 'playing') p.endpoint.send({ t: 'notice', level: 'info', key, params: { name: about.name } });
+  }
+
+  /** Everyone past the handshake. */
+  online(): ServerPlayer[] {
+    return this.allPlayers.filter((p) => p.id !== '' && p.phase !== 'handshake');
+  }
+
+  chat(from: string, text: string): void {
+    log.info('Chat', { from, text });
+    this.broadcast({ t: 'chat', from, text });
+  }
+
   /** To everyone, in every dimension. */
   private broadcast(msg: ServerMessage): void {
     for (const player of this.allPlayers) if (player.phase === 'playing' || player.phase === 'spawning') player.endpoint.send(msg);
@@ -2606,17 +2658,71 @@ export class GameServer {
     return this.config.allOperators ? PermissionLevel.Developer : PermissionLevel.Player;
   }
 
+  /** Chat and commands share a budget: a few at once, then one a second. Operators and local worlds have none. */
+  private mayTalk(player: ServerPlayer): boolean {
+    if (this.permissionOf(player) >= PermissionLevel.Operator) return true;
+    if (player.talkTokens < 1) {
+      this.audit(player, 'chat_rate', '');
+      player.endpoint.send({ t: 'notice', level: 'warn', key: 'chat.too_fast' });
+      return false;
+    }
+    player.talkTokens--;
+    return true;
+  }
+
   private handleCommand(player: ServerPlayer, text: string): void {
+    if (!this.mayTalk(player)) return;
     const ctx: CommandContext<ServerPlayer> = {
       caller: player,
       origin: { x: player.x, y: player.y, z: player.z },
       reply: (r) => player.endpoint.send({ t: 'notice', ...r } as NoticeMsg),
     };
     const ok = this.commands.execute(text, this.permissionOf(player), ctx);
-    if (ok) this.auditLog.push({ tick: this.tickCount, player: player.id, event: 'command', detail: text.slice(0, 80) });
+    // Private messages stay private: only that one was sent is kept.
+    if (ok) this.record(player.id, 'command', /^\s*\/?msg\s/i.test(text) ? '/msg' : text.slice(0, 80));
+  }
+
+  /** An online player by name, or a reply that there is none. */
+  private namedPlayer(ctx: CommandContext<ServerPlayer>, name: unknown): ServerPlayer | null {
+    const p = this.allPlayers.find((q) => q.id === playerIdOf(String(name)) && q.phase === 'playing');
+    if (!p) ctx.reply({ level: 'error', key: 'command.admin.offline', params: { name: String(name) } });
+    return p ?? null;
+  }
+
+  private setMode(p: ServerPlayer, mode: GameMode): void {
+    p.mode = mode;
+    this.survival.resetFall(p);
+    p.dirty = true;
+    p.dig = null;
+    p.endpoint.send({ t: 'mode', mode });
+    // On foot nobody flies; spectators always do. The position message carries the flag.
+    const flying = mode === 'spectate' ? true : isMortal(mode) ? false : p.flying;
+    if (flying !== p.flying) {
+      p.flying = flying;
+      this.correct(p, 'teleport');
+    }
+  }
+
+  /** What commands about people act on; the dedicated server's console uses it too. */
+  adminHost(): AdminHost {
+    return {
+      access: this.config.access,
+      maxPlayers: this.config.maxPlayers,
+      online: () => this.online(),
+      permission: (id) => this.config.access?.permission(id) ?? PermissionLevel.Player,
+      end: (p, code, detail) => this.endSession(p as ServerPlayer, code, detail),
+      chat: (from, text) => this.chat(from, text),
+    };
   }
 
   private registerCommands(): void {
+    registerAdminCommands(this.commands, this.adminHost());
+    this.commands.register({
+      name: 'help',
+      permission: PermissionLevel.Player,
+      help: 'command.help.help',
+      forms: [{ args: [], run: (ctx) => ctx.reply({ level: 'info', key: 'command.help.list', params: { names: this.commands.suggest('', this.permissionOf(ctx.caller)).map((n) => `/${n}`).join(' ') } }) }],
+    });
     const dayLength = this.dimension.dayLength;
     const named: Record<string, number> = { dawn: 0, day: 1000, noon: 6000, dusk: 12000, night: 14000, midnight: 18000 };
     const setDayTime = (value: number): void => {
@@ -2695,6 +2801,13 @@ export class GameServer {
             if (!this.world.isLoaded(Math.floor(p.x), Math.floor(p.z))) p.flying = true;
             this.correct(p, 'teleport');
             ctx.reply({ level: 'info', key: 'command.tp.done', params: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } });
+          },
+        },
+        {
+          args: [{ name: 'player', type: 'word' }],
+          run: (ctx, a) => {
+            const to = this.namedPlayer(ctx, a.player);
+            if (to && to !== ctx.caller) this.moveToDimension(ctx.caller, to.dim, to.x, to.y, to.z);
           },
         },
       ],
@@ -3001,20 +3114,13 @@ export class GameServer {
       help: 'command.gamemode.help',
       forms: [
         {
-          args: [{ name: 'mode', type: 'enum', values: Object.keys(GAMEMODE_ARGS) }],
+          args: [{ name: 'mode', type: 'enum', values: Object.keys(GAMEMODE_ARGS) }, { name: 'player', type: 'word', optional: true }],
           run: (ctx, a) => {
-            ctx.caller.mode = GAMEMODE_ARGS[a.mode as string]!;
-            this.survival.resetFall(ctx.caller);
-            ctx.caller.dirty = true;
-            ctx.caller.dig = null;
-            ctx.caller.endpoint.send({ t: 'mode', mode: ctx.caller.mode });
-            // Survival cannot fly; spectators always do. The position message carries the flag.
-            const flying = ctx.caller.mode === 'spectate' ? true : ctx.caller.mode === 'survive' ? false : ctx.caller.flying;
-            if (flying !== ctx.caller.flying) {
-              ctx.caller.flying = flying;
-              this.correct(ctx.caller, 'teleport');
-            }
-            ctx.reply({ level: 'info', key: 'command.gamemode.set', params: { mode: MODE_COMMAND_NAMES[ctx.caller.mode] } });
+            const p = a.player === undefined ? ctx.caller : this.namedPlayer(ctx, a.player);
+            if (!p) return;
+            this.setMode(p, GAMEMODE_ARGS[a.mode as string]!);
+            if (p === ctx.caller) ctx.reply({ level: 'info', key: 'command.gamemode.set', params: { mode: String(a.mode) } });
+            else ctx.reply({ level: 'info', key: 'command.gamemode.set_other', params: { mode: String(a.mode), name: p.name } });
           },
         },
       ],
@@ -3117,7 +3223,7 @@ export class GameServer {
     if (!g) return player.endpoint.send({ t: 'notice', level: 'warn', key: 'gate.incomplete' });
     this.fillGate(g.x, g.y, g.z);
     const held = player.items.held();
-    if (player.mode === 'survive' && held) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
+    if (isMortal(player.mode) && held) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
     this.playSound('portal', g.x + 0.5, g.y + 0.5, g.z + 0.5);
     player.endpoint.send({ t: 'notice', level: 'info', key: 'gate.opened' });
   }

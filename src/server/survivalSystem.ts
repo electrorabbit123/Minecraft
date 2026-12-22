@@ -13,7 +13,7 @@ import type { GameContent } from '../content/content.ts';
 import { PLAYER_ARMOR_START, PLAYER_INVENTORY_SIZE } from '../items/inventory.ts';
 import { cloneStack } from '../items/items.ts';
 import { applyWear } from '../items/mining.ts';
-import type { GameMode } from '../physics/player.ts';
+import { isMortal, type GameMode } from '../physics/player.ts';
 import {
   DAMAGE_SOURCES,
   SURVIVAL,
@@ -111,7 +111,7 @@ export class SurvivalSystem {
   }
 
   private vulnerable(p: SurvivalPlayer): boolean {
-    return p.mode === 'survive' && !p.dead;
+    return isMortal(p.mode) && !p.dead;
   }
 
   /* ------------------------------------------- movement ------------------------------------------- */
@@ -126,7 +126,7 @@ export class SurvivalSystem {
       v.fallFrom = null;
       return;
     }
-    if (p.mode !== 'survive') {
+    if (!isMortal(p.mode)) {
       if (moved > 0) p.stats.add('distance_walked', moved);
       v.fallFrom = null;
       return;
@@ -167,12 +167,12 @@ export class SurvivalSystem {
 
   /** Tiredness from breaking a block. */
   onDig(p: SurvivalPlayer): void {
-    if (p.mode === 'survive') addExhaustion(p.vitals, SURVIVAL.digExhaustion, this.difficulty);
+    if (isMortal(p.mode)) addExhaustion(p.vitals, SURVIVAL.digExhaustion, this.difficulty);
   }
 
   /** Whether the player may sprint (also enforced by the client, which knows its food level). */
   canSprint(p: SurvivalPlayer): boolean {
-    return p.mode !== 'survive' || p.vitals.food > SURVIVAL.sprintMinFood;
+    return !isMortal(p.mode) || p.vitals.food > SURVIVAL.sprintMinFood;
   }
 
   /* -------------------------------------------- damage -------------------------------------------- */
@@ -248,7 +248,7 @@ export class SurvivalSystem {
     const food = held ? this.content.items.get(held.item)?.food : null;
     if (!held || !food) return false;
     // In creative there is no hunger, so nothing to eat for.
-    if (p.mode !== 'survive' || !canEat(p.vitals, food)) return false;
+    if (!isMortal(p.mode) || !canEat(p.vitals, food)) return false;
     const total = food.eatTicks ?? 32;
     p.eating = { slot: p.items.selected, item: held.item, done: this.tickCount + total, total };
     p.keepEating = true;
@@ -295,7 +295,7 @@ export class SurvivalSystem {
           const elapsed = p.eating.total - (p.eating.done - this.tickCount);
           if (elapsed > 7 && elapsed % 4 === 0) this.hooks.sound?.('eat', p.x, p.y + 1.5, p.z);
         }
-        if (p.mode === 'survive') {
+        if (isMortal(p.mode)) {
           const eye = this.eyeY(p);
           const blocks = this.content.blocks;
           const eyeState = this.world.getState(Math.floor(p.x), Math.floor(eye), Math.floor(p.z));
@@ -328,7 +328,7 @@ export class SurvivalSystem {
   /** Healing, poison and hunger effects, each time their interval comes round. */
   private periodicEffect(p: SurvivalPlayer, id: string, level: number): void {
     const v = p.vitals;
-    if (p.mode !== 'survive') return;
+    if (!isMortal(p.mode)) return;
     if (id === 'regeneration' && v.health < SURVIVAL.maxHealth) v.health = Math.min(SURVIVAL.maxHealth, v.health + 1);
     else if (id === 'poison' && v.health > 1) this.damage(p, Math.min(1, v.health - 1), 'poison');
     else if (id === 'hunger') addExhaustion(v, 0.005 * level, this.difficulty);

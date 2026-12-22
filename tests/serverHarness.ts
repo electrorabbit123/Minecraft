@@ -129,7 +129,7 @@ export class TestClient {
   }
 
   hello(name = 'Tester', viewDistance = 2): void {
-    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: content().fingerprint, name, viewDistance });
+    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: content().fingerprint, name, viewDistance, token: name.padEnd(16, '_') });
   }
 
   /** Holds `block` in hotbar slot 0 (build mode) and places it, as the real client does. */

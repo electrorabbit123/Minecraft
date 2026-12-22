@@ -76,6 +76,11 @@ export interface CommandMsg {
   t: 'command';
   text: string;
 }
+/** Something said to everyone. */
+export interface SayMsg {
+  t: 'say';
+  text: string;
+}
 export interface PingMsg {
   t: 'ping';
   time: number;
@@ -194,6 +199,7 @@ export type ClientMessage =
   | PlaceBlockMsg
   | ViewDistanceMsg
   | CommandMsg
+  | SayMsg
   | PingMsg
   | DigMsg
   | SelectMsg
@@ -317,6 +323,14 @@ export interface NoticeMsg {
   level: 'info' | 'warn' | 'error';
   key: string;
   params?: Record<string, string | number>;
+}
+/** Someone's words, exactly as written (shown as text, never translated). */
+export interface ChatMsg {
+  t: 'chat';
+  from: string;
+  text: string;
+  /** Only for this player. */
+  whisper?: boolean;
 }
 export interface ServerStatsMsg {
   t: 'stats';
@@ -651,6 +665,7 @@ export type ServerMessage =
   | TimeMsg
   | ModeMsg
   | NoticeMsg
+  | ChatMsg
   | ServerStatsMsg
   | PongMsg;
 
@@ -711,8 +726,9 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (!isInt(raw.value, 1, 64)) return null;
       return { t: 'viewDistance', value: raw.value };
     case 'command':
-      if (!isCleanText(raw.text, MAX_COMMAND_LENGTH) || raw.text.length === 0) return null;
-      return { t: 'command', text: raw.text };
+    case 'say':
+      if (!isCleanText(raw.text, MAX_COMMAND_LENGTH) || raw.text.trim().length === 0) return null;
+      return { t: raw.t, text: raw.text };
     case 'ping':
       if (!isNum(raw.time, 0, Number.MAX_SAFE_INTEGER)) return null;
       return { t: 'ping', time: raw.time };

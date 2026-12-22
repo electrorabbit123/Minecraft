@@ -129,6 +129,8 @@ export class Input {
   enabled = false;
   /** Fires once per action press, including while disabled (so "pause" can close menus). */
   onPress: ((action: Action) => void) | null = null;
+  /** The key behind the latest press. */
+  lastCode = '';
 
   constructor(bindings: Bindings) {
     this.bindings = bindings;
@@ -265,12 +267,15 @@ export class Input {
         if (e.code === 'Escape') this.onPress?.('pause');
         return;
       }
+      this.lastCode = e.code;
       if (e.repeat) {
         if (this.byCode.has(e.code)) e.preventDefault();
         return;
       }
       // Event timestamps (not handler time) keep double-tap and buffering correct when frames are slow.
-      if (this.codeDown(e.code, e.timeStamp) && (this.enabled || e.code.startsWith('F'))) e.preventDefault();
+      // Asked first: a key that opens a text field turns gameplay input off, and must not be typed into it.
+      const enabled = this.enabled;
+      if (this.codeDown(e.code, e.timeStamp) && (enabled || e.code.startsWith('F'))) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent): void => this.codeUp(e.code);
     const onMouseDown = (e: MouseEvent): void => {

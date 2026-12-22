@@ -6,12 +6,13 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { availableParallelism, networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -23,9 +24,12 @@ import { DEFAULT_PORT, socketEndpoint, type SocketLike } from '../net/socket.ts'
 import type { PortLike } from '../net/transport.ts';
 import { GAME_MODES, type GameMode } from '../physics/player.ts';
 import { DIFFICULTIES, type Difficulty } from '../survival/vitals.ts';
+import { t } from '../client/i18n.ts';
 import { AccessList } from './access.ts';
+import { CONSOLE, registerAdminCommands, type AdminCaller } from './adminCommands.ts';
 import { WorkerGenPool } from './chunkSource.ts';
-import { GameServer } from './gameServer.ts';
+import { CommandRegistry, PermissionLevel } from './commands.ts';
+import { GameServer, type AuditEntry } from './gameServer.ts';
 import { FsStore } from './save/fsStore.ts';
 import { listWorlds } from './save/worldStorage.ts';
 import { DIST, staticFiles } from './staticFiles.ts';
@@ -99,10 +103,15 @@ const SPARE_CONNECTIONS = 16;
 /** A client this far behind is not reading; it is dropped rather than buffered for. */
 const MAX_QUEUED_BYTES = 32 * 1024 * 1024;
 
+/** The audit log starts a new file at this size and keeps one old file. */
+const MAX_AUDIT_BYTES = 5 * 1024 * 1024;
+
 export interface Dedicated {
   server: GameServer;
   access: AccessList;
   port: number;
+  /** Runs a line typed at the server's console and returns the replies. */
+  command(line: string): string[];
   stop(): Promise<{ ok: boolean; saved: number; failed: number }>;
 }
 
@@ -128,6 +137,24 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
     },
   );
 
+  // Audit log: one JSON object per line.
+  const auditPath = join(dataDir, 'audit.log');
+  let auditBytes = existsSync(auditPath) ? (await stat(auditPath)).size : 0;
+  let auditing: Promise<void> = Promise.resolve();
+  const onAudit = (entry: AuditEntry): void => {
+    const line = `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`;
+    auditing = auditing
+      .then(async () => {
+        if (auditBytes > MAX_AUDIT_BYTES) {
+          await rename(auditPath, join(dataDir, 'audit.old.log'));
+          auditBytes = 0;
+        }
+        await appendFile(auditPath, line, { mode: 0o600 });
+        auditBytes += Buffer.byteLength(line);
+      })
+      .catch((e: unknown) => log.error('The audit log could not be written', { error: describeError(e) }));
+  };
+
   const store = new FsStore(dataDir);
   const known = (await listWorlds(store)).find((w) => w.meta?.name === config.world);
   const worldId = known?.id ?? (await GameServer.createWorld(store, content, { name: config.world, seed: config.seed, mode: config.mode, difficulty: config.difficulty })).id;
@@ -149,6 +176,7 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
     maxViewDistance: config.viewDistance,
     access,
     pvp: config.pvp,
+    onAudit,
   });
 
   const files = staticFiles();
@@ -201,9 +229,19 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
       for (const ws of sockets.clients) ws.close();
       http.closeAllConnections();
       await writing;
+      await auditing;
       await Promise.all(workers.map((w) => w.terminate()));
       return result;
     })());
+
+  const commands = new CommandRegistry<AdminCaller>();
+  registerAdminCommands(commands, server.adminHost());
+  const command = (line: string): string[] => {
+    const replies: string[] = [];
+    const ok = commands.execute(line, PermissionLevel.Developer, { caller: CONSOLE, origin: { x: 0, y: 0, z: 0 }, reply: (r) => replies.push(t(r.key, r.params)) });
+    if (ok) server.record(CONSOLE.id, 'command', line.trim().slice(0, 80));
+    return replies;
+  };
 
   try {
     await new Promise<void>((ok, fail) => {
@@ -214,7 +252,7 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
     await stop();
     throw e;
   }
-  return { server, access, port: (http.address() as AddressInfo).port, stop };
+  return { server, access, port: (http.address() as AddressInfo).port, command, stop };
 };
 
 const main = async (): Promise<void> => {
@@ -245,6 +283,12 @@ const main = async (): Promise<void> => {
   });
   process.on('SIGINT', () => void quit());
   process.on('SIGTERM', () => void quit());
+
+  console.log('Commands: stop, list, say, msg, kick, ban, banip, pardon, role, allowlist. Make yourself an operator once you have joined: role <name> operator');
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    if (/^\s*\/?stop\s*$/i.test(line)) void quit();
+    else if (line.trim()) for (const reply of running.command(line)) console.log(reply);
+  });
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

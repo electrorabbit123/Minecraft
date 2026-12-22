@@ -14,6 +14,8 @@ export type ArgSpec =
   | { name: string; type: 'int'; min?: number; max?: number; optional?: boolean }
   | { name: string; type: 'number'; min?: number; max?: number; optional?: boolean }
   | { name: string; type: 'word'; optional?: boolean }
+  /** The rest of the line, spaces included. Only as the last argument. */
+  | { name: string; type: 'text'; optional?: boolean }
   /** A block id with optional properties, e.g. grain_crop[age=7]. */
   | { name: string; type: 'blockstate'; optional?: boolean }
   | { name: string; type: 'enum'; values: readonly string[]; optional?: boolean }
@@ -59,6 +61,8 @@ const parseArg = (spec: ArgSpec, token: string, origin: { x: number; y: number; 
     }
     case 'word':
       return /^[a-z0-9_:./-]{1,96}$/i.test(token) ? token : null;
+    case 'text':
+      return token;
     case 'blockstate':
       return /^[a-z0-9_:./-]{1,64}(\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*\])?$/i.test(token) ? token.toLowerCase() : null;
     case 'enum':
@@ -125,11 +129,14 @@ export class CommandRegistry<Caller> {
     }
     for (const form of def.forms) {
       const required = form.args.filter((a) => !a.optional).length;
-      if (tokens.length < required || tokens.length > form.args.length) continue;
+      const last = form.args.length - 1;
+      const rest = form.args[last]?.type === 'text';
+      if (tokens.length < required || (tokens.length > form.args.length && !rest)) continue;
+      const words = rest && tokens.length > last ? [...tokens.slice(0, last), tokens.slice(last).join(' ')] : tokens;
       const parsed: Record<string, string | number> = {};
       let ok = true;
-      for (let i = 0; i < tokens.length && ok; i++) {
-        const v = parseArg(form.args[i]!, tokens[i]!, ctx.origin);
+      for (let i = 0; i < words.length && ok; i++) {
+        const v = parseArg(form.args[i]!, words[i]!, ctx.origin);
         if (v === null) ok = false;
         else parsed[form.args[i]!.name] = v;
       }

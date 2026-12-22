@@ -11,7 +11,7 @@ import { consoleSink, getLogger, logHub } from '../core/log.ts';
 import { loadContent, type GameContent } from '../content/content.ts';
 import { PLAYER_ARMOR_START } from '../items/inventory.ts';
 import { armorTotals } from '../items/items.ts';
-import type { GameMode } from '../physics/player.ts';
+import { isMortal, type GameMode } from '../physics/player.ts';
 import { IdbStore } from '../server/save/idbStore.ts';
 import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
 import { serverUrl } from '../net/socket.ts';
@@ -74,6 +74,8 @@ class App {
   private store: Promise<IdbStore> | null = null;
   private capture: ((code: string | null) => void) | null = null;
   private hudHidden = false;
+  /** What was said this session, oldest first. */
+  private chatLines: string[] = [];
   private quitting = false;
 
   constructor() {
@@ -338,6 +340,8 @@ class App {
         this.game.setHotbarSlot(this.game.selectedSlot, id);
       },
       sendCommand: (text) => this.game?.sendCommand(text),
+      say: (text) => this.game?.say(text),
+      chatLines: () => this.chatLines,
       lastWorld: () => this.settings.lastWorld,
       inventoryRoot: () => this.inventoryView.root,
       closeWindow: () => {
@@ -424,6 +428,11 @@ class App {
           if (key === 'advancements.notice') this.game?.requestStats();
           this.hud.notice(level, t(key, params && Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('@') ? t(v.slice(1)) : v]))));
         },
+        onChat: (from, text, whisper) => {
+          const line = t(whisper ? 'chat.whisper' : 'chat.line', { from, text });
+          this.chatLines = [...this.chatLines, line].slice(-50);
+          this.hud.notice('info', line);
+        },
         onInventoryChange: () => this.refreshHud(),
         onWindow: (msg) => {
           if (msg) {
@@ -477,6 +486,7 @@ class App {
       return;
     }
     this.game = game;
+    this.chatLines = [];
     if (__DEV__) (window as unknown as { __lw: unknown }).__lw = { app: this, game };
     try {
       const id = await resolveWorld(game);
@@ -539,7 +549,7 @@ class App {
 
   /** Shows the next tutorial goal while playing in survival, unless the player turned that off. */
   private refreshGoal(): void {
-    const show = this.goal && this.settings.tutorialHints && this.game?.mode === 'survive';
+    const show = this.goal && this.settings.tutorialHints && isMortal(this.game?.mode ?? '');
     this.hud.setGoal(show ? t('tutorial.goal', { text: t(`advancement.${this.goal!.id}.hint`) }) : null);
   }
 
@@ -565,10 +575,10 @@ class App {
     else if (action === 'inventory') {
       // Builders pick from every block; survivors open their real inventory.
       if (game.mode === 'build') this.screens.show('palette');
-      else if (game.mode === 'survive') game.openInventory();
+      else if (isMortal(game.mode)) game.openInventory();
     }
     else if (action === 'map' && game.map) this.screens.show('map');
-    else if (action === 'command') this.screens.show('command');
+    else if (action === 'command') this.screens.show('command', this.input.lastCode === 'Slash' ? '/' : '');
   }
 
   /** Turns the compass strip while one is carried. */
@@ -585,11 +595,11 @@ class App {
     if (!game?.isReady) return;
     const info = game.debugInfo();
     this.hud.updateHotbar(game.inventory, game.selectedSlot);
-    this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, game.mode === 'survive');
+    this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, isMortal(game.mode));
     // The eating bar doubles as the bow's draw meter.
     const drawing = game.drawingSince !== null ? Math.min(1, (performance.now() - game.drawingSince) / 1000) : null;
     // The small meter is now only the bow's draw; eating shows the food itself.
-    this.hud.updateVitals(game.vitals ? { ...game.vitals, eating: drawing !== null ? Math.round((1 - drawing) * 100) : 0, eatTotal: 100 } : null, game.mode === 'survive' && !game.dead);
+    this.hud.updateVitals(game.vitals ? { ...game.vitals, eating: drawing !== null ? Math.round((1 - drawing) * 100) : 0, eatTotal: 100 } : null, isMortal(game.mode) && !game.dead);
     const meal = game.eatingItem();
     this.hud.updateEating(meal ? this.hud.icons.url(meal) : null, game.lastBiteAt);
     this.hud.updateEffects(game.effects, 1000 / 20);

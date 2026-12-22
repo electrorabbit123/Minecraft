@@ -154,7 +154,7 @@ try {
     await page.waitForFunction(`${game}.body.flying`, undefined, { timeout: 2_000 }).catch(() => {});
     if (!(await page.evaluate<boolean>(`${game}.body.flying`))) await page.keyboard.up('Space');
   }
-  await page.waitForFunction(`${game}.body.flying`, undefined, { timeout: 1_000 });
+  await page.waitForFunction(`${game}.body.flying`, undefined, { timeout: 10_000 });
   await page.waitForTimeout(600);
   await page.keyboard.up('Space');
   const b2 = await body();

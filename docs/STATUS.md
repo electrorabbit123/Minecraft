@@ -392,5 +392,20 @@ Known limitations
   world start and waypoints. Map and waypoints are stored by the browser beside the world, not by
   the server.
 
-## M10-M12: not started
+## M10 Multiplayer: done
+- Slice A: dedicated Node server (`npm run server`) over WebSocket, which also serves the game; join by
+  address; names owned by a per-server secret; player cap, frame, hello and per-address limits; saves on exit.
+- Slice B: players see each other (sent as creatures with ids below zero, within 100 blocks) with names,
+  held items, crouching, sleeping, hits and deaths; player-versus-player damage behind `pvp`. Each move
+  acknowledges the server's last position message, so a correction is not corrected again. Movement
+  has a budget that refills with time, and hovering on foot is caught.
+- Slice C: chat, whispers, join and leave notices, `/list /msg /say /kick /ban /banip /pardon /role
+  /allowlist /help`, the same commands on the server's console, chat rate limit, audit log file (5 MB,
+  one older file kept; whispers are not logged).
+- Slice D: adventure mode (survival without digging, building, buckets or tools used on blocks);
+  `/gamemode <mode> [player]`, `/tp <player>`.
+- Limits: browsers cannot search a network, so servers are joined by address. Players all look alike,
+  and their armor is not drawn. Speed is judged horizontally only; climbing and falling are not.
+
+## M11-M12: not started
 See docs/PLAN.md.

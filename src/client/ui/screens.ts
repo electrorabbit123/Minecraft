@@ -42,6 +42,9 @@ export interface AppActions {
   iconUrl(id: string): string;
   assignHotbar(id: string): void;
   sendCommand(text: string): void;
+  /** Says something to everyone. */
+  say(text: string): void;
+  chatLines(): readonly string[];
   lastWorld(): string;
   version(): string;
   /** The inventory window view (owned by the app; the screen only hosts it). */
@@ -208,7 +211,7 @@ export class Screens {
       case 'palette':
         return this.palette();
       case 'command':
-        return this.command();
+        return this.command((arg as string | undefined) ?? '');
       case 'loading':
         return this.loading(String(arg ?? ''));
       case 'error':
@@ -403,7 +406,7 @@ export class Screens {
   private create(): HTMLElement {
     const name = el('input', { type: 'text', maxLength: 64, value: t('create.default_name'), autofocus: true, id: 'world-name' });
     const seed = el('input', { type: 'text', maxLength: 64, placeholder: t('create.seed_placeholder'), id: 'world-seed', autocomplete: 'off', spellcheck: false });
-    const mode = el('select', { id: 'world-mode' }, el('option', { value: 'survive', text: t('mode.survive') }), el('option', { value: 'build', text: t('mode.build') }), el('option', { value: 'spectate', text: t('mode.spectate') }));
+    const mode = el('select', { id: 'world-mode' }, el('option', { value: 'survive', text: t('mode.survive') }), el('option', { value: 'build', text: t('mode.build') }), el('option', { value: 'adventure', text: t('mode.adventure') }), el('option', { value: 'spectate', text: t('mode.spectate') }));
     const difficulty = el('select', { id: 'world-difficulty' }, ...DIFFICULTIES.map((d) => el('option', { value: d, text: t(`difficulty.${d}`), selected: d === 'normal' })));
     const submit = (): void => this.actions.createWorld(name.value, seed.value, mode.value as GameMode, difficulty.value as Difficulty);
     const form = el(
@@ -537,6 +540,7 @@ export class Screens {
     return this.panel(
       'pause.title',
       button('pause.resume', () => this.actions.resume(), { variant: 'primary', id: 'btn-resume' }),
+      button('pause.chat', () => this.show('command'), { id: 'btn-pause-chat' }),
       button('pause.advancements', () => this.actions.openAdvancements(), { id: 'btn-pause-advancements' }),
       button('map.title', () => this.open('map'), { id: 'btn-pause-map' }),
       button('pause.stats', () => this.actions.openStats(), { id: 'btn-pause-stats' }),
@@ -570,8 +574,8 @@ export class Screens {
     );
   }
 
-  private command(): HTMLElement {
-    const input = el('input', { type: 'text', maxLength: 255, autofocus: true, autocomplete: 'off', spellcheck: false, 'aria-label': t('command.label'), value: '/' });
+  private command(start: string): HTMLElement {
+    const input = el('input', { type: 'text', maxLength: 255, autofocus: true, autocomplete: 'off', spellcheck: false, 'aria-label': t('command.label'), placeholder: t('chat.hint'), value: start });
     const form = el(
       'form',
       {
@@ -579,14 +583,18 @@ export class Screens {
         onsubmit: (e: Event) => {
           e.preventDefault();
           const text = input.value.trim();
-          if (text.length > 1) this.actions.sendCommand(text);
+          if (text.startsWith('/')) {
+            if (text.length > 1) this.actions.sendCommand(text);
+          } else if (text) this.actions.say(text);
           this.clear();
           this.actions.resume();
         },
       },
       input,
     );
-    return el('div', { 'aria-label': t('command.label') }, form);
+    const log = el('div', { class: 'chat-log' }, ...this.actions.chatLines().map((line) => el('p', { text: line })));
+    requestAnimationFrame(() => (log.scrollTop = log.scrollHeight));
+    return el('div', { 'aria-label': t('command.label') }, log, form);
   }
 
   private palette(): HTMLElement {

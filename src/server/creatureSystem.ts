@@ -9,6 +9,7 @@
  * Creatures are simulated only in loaded chunks. A creature whose chunk unloads is written into
  * that chunk's saved data and comes back when it loads again (exactly as dropped items do).
  */
+import { isMortal } from '../physics/player.ts';
 import { blockToChunk, chunkKey } from '../core/coords.ts';
 import { AABB } from '../core/math.ts';
 import type { Random } from '../core/rng.ts';
@@ -636,10 +637,10 @@ export class CreatureSystem {
   private findTarget(c: Creature, players: readonly CreaturePlayer[]): CreaturePlayer | null {
     if (c.def.category !== 'hostile' || (!c.def.attack && !c.def.ranged)) return null;
     // Remember the current target while it stays in range; otherwise look for the nearest one seen.
-    const keep = c.targetPlayer ? players.find((p) => p.id === c.targetPlayer && !p.dead && p.mode === 'survive' && Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) < 24) : undefined;
+    const keep = c.targetPlayer ? players.find((p) => p.id === c.targetPlayer && !p.dead && isMortal(p.mode) && Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) < 24) : undefined;
     if (keep) return keep;
     c.targetPlayer = '';
-    const p = this.nearestPlayer(c, players, 16, (q) => q.mode === 'survive');
+    const p = this.nearestPlayer(c, players, 16, (q) => isMortal(q.mode));
     if (!p || !this.sees(c, p)) return null;
     c.targetPlayer = p.id;
     return p;

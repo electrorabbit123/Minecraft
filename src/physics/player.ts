@@ -25,8 +25,10 @@ export const MoveState = {
 export type MoveStateValue = (typeof MoveState)[keyof typeof MoveState];
 export const MOVE_STATE_NAMES = ['walking', 'sprinting', 'crouching', 'falling', 'swimming', 'climbing', 'flying', 'noclip'] as const;
 
-export type GameMode = 'survive' | 'build' | 'spectate';
-export const GAME_MODES: readonly GameMode[] = ['survive', 'build', 'spectate'];
+export type GameMode = 'survive' | 'build' | 'adventure' | 'spectate';
+export const GAME_MODES: readonly GameMode[] = ['survive', 'build', 'adventure', 'spectate'];
+/** Modes with health, hunger and limited items. Adventure is survival without digging or building. */
+export const isMortal = (mode: string): boolean => mode === 'survive' || mode === 'adventure';
 
 export interface PlayerBody {
   /** Centre of the feet. */

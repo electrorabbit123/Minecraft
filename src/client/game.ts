@@ -39,7 +39,7 @@ import { connectSocket } from '../net/socket.ts';
 import { PortEndpoint } from '../net/transport.ts';
 import { raycastBlocks, type RayHit } from '../physics/collision.ts';
 import type { PhysicsConfig } from '../physics/config.ts';
-import { MOVE_STATE_NAMES, bodyBox, createBody, eyeHeight, stepPlayer, type GameMode, type PlayerBody } from '../physics/player.ts';
+import { isMortal, MOVE_STATE_NAMES, bodyBox, createBody, eyeHeight, stepPlayer, type GameMode, type PlayerBody } from '../physics/player.ts';
 import type { HostRequest, HostResponse } from '../server/hostWorker.ts';
 import { decodeChunk } from '../world/chunkCodec.ts';
 import { LightEngine } from '../world/light.ts';
@@ -116,6 +116,7 @@ export type LoadStage = 'opening' | 'terrain' | 'meshing' | 'ready';
 export interface GameCallbacks {
   onLoadProgress(stage: LoadStage, done: number, total: number): void;
   onNotice(level: 'info' | 'warn' | 'error', key: string, params?: Record<string, string | number>): void;
+  onChat(from: string, text: string, whisper: boolean): void;
   /** The player's inventory or hotbar selection changed. */
   onInventoryChange(): void;
   /** A window opened, changed (msg) or closed (null). */
@@ -569,6 +570,10 @@ export class ClientGame {
     if (distanceChanged) this.endpoint?.send({ t: 'viewDistance', value: settings.renderDistance });
   }
 
+  say(text: string): void {
+    this.endpoint?.send({ t: 'say', text });
+  }
+
   sendCommand(text: string): void {
     this.endpoint?.send({ t: 'command', text });
   }
@@ -735,6 +740,9 @@ export class ClientGame {
         break;
       case 'notice':
         this.callbacks.onNotice(msg.level, msg.key, msg.params);
+        break;
+      case 'chat':
+        this.callbacks.onChat(msg.from, msg.text, msg.whisper === true);
         break;
       case 'stats':
         this.serverStats = msg;
@@ -1017,7 +1025,7 @@ export class ClientGame {
     const heldFood = items.get(this.heldStack()?.item ?? '')?.food;
     const heldBow = !!items.get(this.heldStack()?.item ?? '')?.tags.has('bow');
     const hasArrows = this.mode === 'build' || this.inventory.some((st) => st && items.get(st.item)?.tags.has('arrow'));
-    const wantEat = ((!!heldFood && this.mode === 'survive') || (heldBow && hasArrows)) && input.isDown('use') && !pointingAtWindow;
+    const wantEat = ((!!heldFood && isMortal(this.mode)) || (heldBow && hasArrows)) && input.isDown('use') && !pointingAtWindow;
     if (wantEat && !this.eatingRequested && (usePressed || input.isDown('use'))) {
       this.eatingRequested = true;
       this.drawingSince = heldBow ? now : null;
@@ -1080,6 +1088,7 @@ export class ClientGame {
       this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
       return;
     }
+    if (this.mode === 'adventure') return;
     const result = resolvePlacement(blocks, this.world, { x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, def, yaw: this.body.yaw, pitch: this.body.pitch });
     if (!result) return;
     if (blocks.solid[result.state] === 1) {
@@ -1282,7 +1291,7 @@ export class ClientGame {
 
   /** The food this player is eating right now, or null. */
   eatingItem(): string | null {
-    if (!this.eatingRequested || !this.vitals || this.vitals.eating <= 0 || this.mode !== 'survive') return null;
+    if (!this.eatingRequested || !this.vitals || this.vitals.eating <= 0 || !isMortal(this.mode)) return null;
     const held = this.heldStack();
     return held && this.content.items.get(held.item)?.food ? held.item : null;
   }
@@ -1292,7 +1301,7 @@ export class ClientGame {
 
   /** Survival players need some food in their stomach to sprint. */
   canSprint(): boolean {
-    return this.mode !== 'survive' || !this.vitals || this.vitals.food > SURVIVAL.sprintMinFood;
+    return !isMortal(this.mode) || !this.vitals || this.vitals.food > SURVIVAL.sprintMinFood;
   }
 
   /** Comes back to life after dying (the server picks the place). */
