@@ -33,6 +33,7 @@ import {
   type ClientMessage,
   type LightSection,
   type NoticeMsg,
+  type RejectCode,
   type ServerMessage,
 } from '../net/protocol.ts';
 import type { Endpoint } from '../net/transport.ts';
@@ -75,6 +76,7 @@ import { World } from '../world/world.ts';
 import type { ChunkSource } from './chunkSource.ts';
 import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets } from './chunkStreamer.ts';
 import { CommandRegistry, PermissionLevel, type CommandContext } from './commands.ts';
+import type { AccessList } from './access.ts';
 import type { KeyValueStore } from './save/store.ts';
 import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type WorldMeta } from './save/worldStorage.ts';
 
@@ -83,6 +85,7 @@ const log = getLogger('server');
 const BUILD_STARTER = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw:alder_planks', 'lw:alder_log', 'lw:glass', 'lw:torch', 'lw:stone_slab'];
 const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
+const CHUNK_BACKLOG_BYTES = 512 * 1024;
 const CHUNK_SENDS_PER_TICK = 8;
 /** Cells whose connections may change when a block changes: itself, the four sides, and rails one up or down. */
 const CONNECT_NEIGHBOURS = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1]] as const;
@@ -113,6 +116,10 @@ export interface ServerConfig {
   editsPerSecond: number;
   /** Local single-player host: every player is an operator. */
   allOperators: boolean;
+  /** Most players at once. */
+  maxPlayers: number;
+  /** Name ownership, roles and bans (dedicated servers). Without it anyone may join, under any free name. */
+  access: AccessList | null;
 }
 
 export const DEFAULT_SERVER_CONFIG: ServerConfig = {
@@ -121,6 +128,8 @@ export const DEFAULT_SERVER_CONFIG: ServerConfig = {
   maxViewDistance: MAX_VIEW_DISTANCE,
   editsPerSecond: 40,
   allOperators: true,
+  maxPlayers: 8,
+  access: null,
 };
 
 type PlayerPhase = 'handshake' | 'loading' | 'spawning' | 'playing' | 'closed';
@@ -136,6 +145,8 @@ export class ServerPlayer implements ItemPlayer {
   name = '';
   phase: PlayerPhase = 'handshake';
   readonly endpoint: Endpoint<ServerMessage, never>;
+  /** Network address, for bans and the audit log ('' for the local player). */
+  address = '';
   x = 0;
   y = 0;
   z = 0;
@@ -758,8 +769,9 @@ export class GameServer {
   /* ---------------------------------------------------------------------------------------- */
 
   /** Accepts any endpoint; inbound data is treated as unknown and validated before use. */
-  connect(endpoint: Endpoint<ServerMessage, never>): ServerPlayer {
+  connect(endpoint: Endpoint<ServerMessage, never>, address = ''): ServerPlayer {
     const player = new ServerPlayer(endpoint);
+    player.address = address;
     player.editTokens = this.config.editsPerSecond;
     this.allPlayers.push(player);
     endpoint.onClose = () => this.disconnect(player);
@@ -946,16 +958,29 @@ export class GameServer {
     }
   }
 
+  /** Tells a client why it has to go, then closes the connection. */
+  endSession(player: ServerPlayer, code: RejectCode, detail: string): void {
+    player.endpoint.send({ t: 'reject', code, detail });
+    player.endpoint.close();
+  }
+
   private handleHello(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'hello' }>): void {
-    const reject = (code: 'protocol_mismatch' | 'content_mismatch' | 'bad_hello' | 'server_full', detail: string): void => {
-      player.endpoint.send({ t: 'reject', code, detail });
-      player.endpoint.close();
-    };
+    const reject = (code: RejectCode, detail: string): void => this.endSession(player, code, detail);
     if (msg.protocol !== PROTOCOL_VERSION) return reject('protocol_mismatch', `server ${PROTOCOL_VERSION}, client ${msg.protocol}`);
     if (msg.content !== this.content.fingerprint) return reject('content_mismatch', 'content packs differ');
     const id = msg.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 24);
     if (id.length === 0) return reject('bad_hello', 'name has no usable characters');
-    if (this.allPlayers.some((p) => p !== player && p.id === id)) return reject('server_full', 'that player is already connected');
+    const access = this.config.access;
+    const refused = access?.admit(id, msg.name, msg.token, player.address);
+    if (refused) return reject(refused, access?.get(id)?.ban?.reason ?? '');
+    const same = this.allPlayers.find((p) => p !== player && p.id === id);
+    if (same) {
+      // The same person coming back after a dropped connection takes over from the old one. Only
+      // tokens prove that; without them the first one stays.
+      if (!access) return reject('already_connected', 'that player is already connected');
+      this.endSession(same, 'replaced', '');
+    }
+    if (this.allPlayers.filter((p) => p.phase !== 'handshake').length >= this.config.maxPlayers) return reject('server_full', `${this.config.maxPlayers} players`);
 
     player.id = id;
     player.name = msg.name;
@@ -1031,6 +1056,7 @@ export class GameServer {
           ticksPerSecond: this.content.physics.ticksPerSecond,
           dayLength: def.dayLength,
           recoveredFromCrash: this.recoveredFromCrash,
+          spawn: this.meta.spawn,
         });
         this.sendTime(player);
         player.endpoint.send({ t: 'weather', kind: def.hasWeather ? this.meta.weather.kind : 'clear' });
@@ -2398,7 +2424,8 @@ export class GameServer {
         player.endpoint.send({ t: 'unload', cx, cz });
       }
     }
-    if (player.sent.size >= player.needed.length) return;
+    // A slow connection gets no more terrain until what is on its way has gone out.
+    if (player.sent.size >= player.needed.length || (player.endpoint.queuedBytes ?? 0) > CHUNK_BACKLOG_BYTES) return;
     let budget = CHUNK_SENDS_PER_TICK;
     for (const n of player.needed) {
       if (player.sent.has(n.key)) continue;
@@ -2466,7 +2493,8 @@ export class GameServer {
   /* Commands                                                                                  */
   /* ---------------------------------------------------------------------------------------- */
 
-  permissionOf(_player: ServerPlayer): number {
+  permissionOf(player: ServerPlayer): number {
+    if (this.config.access) return this.config.access.permission(player.id);
     return this.config.allOperators ? PermissionLevel.Developer : PermissionLevel.Player;
   }
 
@@ -3432,7 +3460,7 @@ export class GameServer {
         result.saved += r.saved;
         result.failed += r.failed;
       }
-      for (const player of this.allPlayers) {
+      for (const player of [...this.allPlayers]) {
         if ((player.phase === 'playing' && player.dirty) || (all && player.phase === 'playing')) {
           await this.savePlayer(player).catch((e) => {
             result.failed++;
@@ -3471,7 +3499,8 @@ export class GameServer {
         log.error('Could not mark the world as cleanly closed', { error: describeError(e) });
       }
     }
-    for (const player of [...this.allPlayers]) player.endpoint.close();
+    for (const player of [...this.allPlayers]) this.endSession(player, 'closing', '');
+    await this.storage.idle();
     await this.storage.releaseLock();
     log.info('World closed', { world: this.meta.id, saved: result.saved, failed: result.failed });
     return { ok: result.failed === 0, ...result };

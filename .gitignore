@@ -3,3 +3,5 @@ dist/
 *.log
 .saves/
 test-output/
+server-data/
+loamwright-server.json

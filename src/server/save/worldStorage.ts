@@ -368,7 +368,19 @@ export class WorldStorage {
 
   /* ----------------------------------------- players --------------------------------------- */
 
-  async loadPlayer(playerId: string): Promise<PlayerRecord | null> {
+  /** Player reads and writes run one at a time, so a quick rejoin never loads what a save is about to replace. */
+  private playerChain: Promise<unknown> = Promise.resolve();
+  private inOrder<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.playerChain.then(job);
+    this.playerChain = run.catch(() => {});
+    return run;
+  }
+
+  loadPlayer(playerId: string): Promise<PlayerRecord | null> {
+    return this.inOrder(() => this.readPlayer(playerId));
+  }
+
+  private async readPlayer(playerId: string): Promise<PlayerRecord | null> {
     const bytes = await this.store.get(`${this.prefix}players/${playerId}`);
     if (!bytes) return null;
     const { payload } = await unframeRecord(bytes, 'player');
@@ -399,8 +411,9 @@ export class WorldStorage {
     };
   }
 
-  async savePlayer(record: PlayerRecord): Promise<void> {
-    await this.store.putMany([[`${this.prefix}players/${record.id}`, await frameRecord('player', encodeJson(record))]]);
+  savePlayer(record: PlayerRecord): Promise<void> {
+    const json = encodeJson(record);
+    return this.inOrder(async () => this.store.putMany([[`${this.prefix}players/${record.id}`, await frameRecord('player', json)]]));
   }
 
   /* ------------------------------------------ chunks --------------------------------------- */
@@ -520,6 +533,7 @@ export class WorldStorage {
   /** Resolves once every queued write has finished (successfully or not). */
   async idle(): Promise<void> {
     await this.writeChain.catch(() => {});
+    await this.playerChain;
   }
 }
 

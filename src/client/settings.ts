@@ -41,6 +41,8 @@ export interface Settings {
   textScale: number;
   /** Last world opened, offered as "Continue". */
   lastWorld: string;
+  /** Address of the server joined last. */
+  lastServer: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reducedMotion: false,
   textScale: 1,
   lastWorld: '',
+  lastServer: '',
 };
 
 /** Allowed range of each numeric setting; also drives the sliders in the settings screen. */
@@ -119,6 +122,7 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     reducedMotion: bool(r.reducedMotion, d.reducedMotion),
     textScale: num(r.textScale, 'textScale', d.textScale),
     lastWorld: typeof r.lastWorld === 'string' && /^[a-z0-9_-]{0,48}$/.test(r.lastWorld) ? r.lastWorld : '',
+    lastServer: typeof r.lastServer === 'string' ? r.lastServer.slice(0, 200) : '',
   };
 };
 

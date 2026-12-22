@@ -2,7 +2,7 @@
  * Client/server protocol.
  *
  * The same messages are used for the in-process local host (structured-clone over a worker port)
- * and, later, a remote server (binary framing over WebSocket). PROTOCOL_VERSION is independent
+ * and a remote server (framed over a WebSocket, see socket.ts). PROTOCOL_VERSION is independent
  * of the save format version and of the world-generation version.
  *
  * Trust model: the server treats every client message as hostile input. `validateClientMessage`
@@ -18,7 +18,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -35,6 +35,8 @@ export interface HelloMsg {
   content: string;
   name: string;
   viewDistance: number;
+  /** Proves ownership of the name on a dedicated server: a random secret kept per server address. */
+  token?: string;
 }
 export interface MoveMsg {
   t: 'move';
@@ -241,11 +243,16 @@ export interface WelcomeMsg {
   dayLength: number;
   /** True when the previous session of this world did not shut down cleanly. */
   recoveredFromCrash: boolean;
+  /** Where the world starts (shown on the map), once known. */
+  spawn: { x: number; y: number; z: number } | null;
 }
+/** Why the server ended or refused a session (each has a text: error.rejected.<code>). */
+export const REJECT_CODES = ['protocol_mismatch', 'content_mismatch', 'bad_hello', 'server_full', 'already_connected', 'name_taken', 'banned', 'not_allowed', 'kicked', 'replaced', 'closing'] as const;
+export type RejectCode = (typeof REJECT_CODES)[number];
 export interface RejectMsg {
   t: 'reject';
   /** Machine-readable reason; the client maps it to localized text. */
-  code: 'protocol_mismatch' | 'content_mismatch' | 'bad_hello' | 'server_full';
+  code: RejectCode;
   detail: string;
 }
 /** Authoritative position: initial spawn, teleports, and corrections of rejected movement. */
@@ -660,7 +667,8 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'hello':
       if (!isInt(raw.protocol, 0, 1e6) || !isStr(raw.content, 128) || !isCleanText(raw.name, MAX_NAME_LENGTH) || raw.name.trim().length === 0) return null;
       if (!isInt(raw.viewDistance, 1, 64)) return null;
-      return { t: 'hello', protocol: raw.protocol, content: raw.content, name: raw.name.trim(), viewDistance: raw.viewDistance };
+      if (raw.token !== undefined && !isCleanText(raw.token, 64)) return null;
+      return { t: 'hello', protocol: raw.protocol, content: raw.content, name: raw.name.trim(), viewDistance: raw.viewDistance, ...(raw.token !== undefined ? { token: raw.token } : {}) };
     case 'move':
       if (!isInt(raw.seq, 0, Number.MAX_SAFE_INTEGER)) return null;
       if (!isNum(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isNum(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isNum(raw.y, -Y_LIMIT, Y_LIMIT)) return null;

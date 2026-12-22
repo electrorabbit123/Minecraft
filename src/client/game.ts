@@ -35,6 +35,7 @@ import type { DimensionDef, GameContent } from '../content/content.ts';
 import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
 import { SURVIVAL, type Difficulty } from '../survival/vitals.ts';
 import { breakTicks } from '../items/mining.ts';
+import { connectSocket } from '../net/socket.ts';
 import { PortEndpoint } from '../net/transport.ts';
 import { raycastBlocks, type RayHit } from '../physics/collision.ts';
 import type { PhysicsConfig } from '../physics/config.ts';
@@ -182,7 +183,10 @@ export class ClientGame {
   readonly canvas: HTMLCanvasElement;
   private settings: Settings;
 
-  private readonly host: Worker;
+  /** Playing on someone else's server. */
+  readonly remote: boolean;
+  /** The local world's server; null when playing on someone else's. */
+  private readonly host: Worker | null = null;
   private readonly genWorkers: Worker[] = [];
   private endpoint: PortEndpoint<ClientMessage, ServerMessage> | null = null;
 
@@ -230,11 +234,15 @@ export class ClientGame {
   private digCooldown = 0;
   target: RayHit | null = null;
   worldName = '';
+  /** Where the world starts, once the server has said. */
+  worldSpawn: { x: number; y: number; z: number } | null = null;
   private stage: LoadStage = 'opening';
   private spawned = false;
   private running = false;
   private closing: Promise<{ ok: boolean; saved: number; failed: number }> | null = null;
   private rafId = 0;
+  /** The server ended the session and said why. */
+  private ended = false;
 
   private prevX = 0;
   private prevY = 0;
@@ -269,7 +277,8 @@ export class ClientGame {
   readonly decor = new Map<string, DecorInfo>();
   private readonly decals = new DecalAtlas();
 
-  constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks) {
+  constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks, remote = false) {
+    this.remote = remote;
     this.canvas = canvas;
     this.layerOf = layerOf;
     this.content = content;
@@ -296,6 +305,7 @@ export class ClientGame {
       this.flushPredictedLight(Math.floor(x / 16), Math.floor(z / 16));
     });
 
+    if (remote) return;
     this.host = new Worker(urls.host, { type: urls.type, name: 'server' });
     this.host.onerror = (ev) => {
       log.error('Server worker crashed', { message: ev.message });
@@ -311,20 +321,21 @@ export class ClientGame {
 
   /** Sends one control request to the host worker and resolves with the matching response. */
   private control<T extends HostResponse['ctl']>(req: HostRequest, expect: T, transfer: Transferable[] = []): Promise<Extract<HostResponse, { ctl: T }>> {
+    const host = this.host!;
     return new Promise((resolve, reject) => {
       const listener = (ev: MessageEvent<HostResponse>): void => {
         const msg = ev.data;
         if (msg.ctl === 'log') return;
         if (msg.ctl === expect) {
-          this.host.removeEventListener('message', listener);
+          host.removeEventListener('message', listener);
           resolve(msg as Extract<HostResponse, { ctl: T }>);
         } else if (msg.ctl === 'error') {
-          this.host.removeEventListener('message', listener);
+          host.removeEventListener('message', listener);
           reject(Object.assign(new Error(String(msg.error.message ?? 'server error')), { details: msg.error }));
         }
       };
-      this.host.addEventListener('message', listener);
-      this.host.postMessage(req, transfer);
+      host.addEventListener('message', listener);
+      host.postMessage(req, transfer);
     });
   }
 
@@ -340,9 +351,22 @@ export class ClientGame {
     }
     const opened = await this.control({ ctl: 'open', worldId, gamePort: game.port2, genPorts }, 'opened', [game.port2, ...genPorts]);
     this.worldName = opened.worldName;
-    this.endpoint = new PortEndpoint<ClientMessage, ServerMessage>(game.port1);
+    this.begin(new PortEndpoint<ClientMessage, ServerMessage>(game.port1));
+  }
+
+  /** Joins a dedicated server; `token` proves the name is ours there. */
+  async join(url: string, token: string): Promise<void> {
+    this.callbacks.onLoadProgress('opening', 0, 1);
+    this.begin(await connectSocket<ClientMessage, ServerMessage>(url), token);
+  }
+
+  private begin(endpoint: PortEndpoint<ClientMessage, ServerMessage>, token?: string): void {
+    this.endpoint = endpoint;
+    endpoint.onClose = () => {
+      if (!this.closing && !this.ended) this.callbacks.onFatal('error.connection_lost', '');
+    };
     this.endpoint.onMessage = (msg) => this.onServerMessage(msg);
-    this.endpoint.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: this.content.fingerprint, name: this.settings.playerName, viewDistance: this.settings.renderDistance });
+    this.endpoint.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: this.content.fingerprint, name: this.settings.playerName, viewDistance: this.settings.renderDistance, ...(token ? { token } : {}) });
     this.stage = 'terrain';
     this.running = true;
     this.lastFrame = performance.now();
@@ -521,6 +545,8 @@ export class ClientGame {
     const blocks = this.content.blocks;
     switch (msg.t) {
       case 'welcome':
+        this.worldName = msg.worldName;
+        this.worldSpawn = msg.spawn;
         this.mode = msg.mode;
         this.dayLength = msg.dayLength;
         this.dim = this.content.dimensions.get(msg.dimension) ?? this.dim;
@@ -528,6 +554,7 @@ export class ClientGame {
         if (msg.recoveredFromCrash) this.callbacks.onNotice('warn', 'notice.recovered_from_crash');
         break;
       case 'reject':
+        this.ended = true;
         this.callbacks.onFatal(`error.rejected.${msg.code}`, msg.detail);
         break;
       case 'position':
@@ -1658,17 +1685,20 @@ export class ClientGame {
     this.closing = (async () => {
       let result = { ok: false, saved: 0, failed: 0 };
       try {
+        // On someone else's server there is nothing to save here: just leave.
+        if (!this.host) return { ok: true, saved: 0, failed: 0 };
         const closed = await this.control({ ctl: 'shutdown' }, 'closed');
         result = { ok: closed.ok, saved: closed.saved, failed: closed.failed };
       } catch (e) {
         log.error('Server shutdown failed', { error: describeError(e) });
+      } finally {
+        this.endpoint?.close();
+        this.host?.terminate();
+        for (const w of this.genWorkers) w.terminate();
+        this.scheduler.dispose();
+        this.renderer.dispose();
+        this.world.clear();
       }
-      this.endpoint?.close();
-      this.host.terminate();
-      for (const w of this.genWorkers) w.terminate();
-      this.scheduler.dispose();
-      this.renderer.dispose();
-      this.world.clear();
       return result;
     })();
     return this.closing;

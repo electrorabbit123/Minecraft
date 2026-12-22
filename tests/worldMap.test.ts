@@ -23,7 +23,7 @@ test('the map paints what is on top, looks under roofs, and survives a restart',
   world.addChunk(chunk);
   const store = new MemoryStore();
   const { tiles } = bakeTextures(textures as never, blocks.textureNames);
-  const map = new WorldMap(c, tiles, store, 'w1');
+  const map = new WorldMap(c, tiles, store, 'worlds/w1');
   map.paint(dim.id, world, -1, 0);
   const at = (m: WorldMap, x: number, z: number): number[] => {
     const i = (z * REGION + (x + REGION)) * 4;
@@ -43,7 +43,7 @@ test('the map paints what is on top, looks under roofs, and survives a restart',
   await map.save();
   map.setWaypoints([{ name: ' Home ', dim: dim.id, x: 3.7, z: -2 }, { name: '', dim: dim.id, x: 0, z: 0 }]);
   await settle();
-  const again = new WorldMap(c, tiles, store, 'w1');
+  const again = new WorldMap(c, tiles, store, 'worlds/w1');
   await again.loadWaypoints();
   assert.deepEqual(again.waypoints, [{ name: 'Home', dim: dim.id, x: 3, z: -2 }]);
   again.region(dim.id, -1, 0);

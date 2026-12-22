@@ -24,6 +24,11 @@ export interface AppActions {
   listWorlds(): Promise<WorldSummary[]>;
   playWorld(id: string): void;
   createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty): void;
+  /** Joins a dedicated server; false if that is not an address. */
+  joinServer(address: string): boolean;
+  suggestedServer(): string;
+  /** Whether the open world is on someone else's server. */
+  isRemote(): boolean;
   deleteWorld(id: string): Promise<void>;
   renameWorld(id: string, name: string): Promise<void>;
   resume(): void;
@@ -74,7 +79,7 @@ export interface BookView {
   editable: boolean;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
+export type ScreenName = 'title' | 'worlds' | 'create' | 'join' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
 
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept', 'trades'] as const;
@@ -192,6 +197,8 @@ export class Screens {
         return this.worlds();
       case 'create':
         return this.create();
+      case 'join':
+        return this.join();
       case 'settings':
         return this.settings();
       case 'pause':
@@ -326,6 +333,7 @@ export class Screens {
         el('p', { class: 'tagline', text: t('title.tagline') }),
         last ? button('title.continue', () => this.actions.playWorld(last), { variant: 'primary', id: 'btn-continue' }) : null,
         button('title.worlds', () => this.open('worlds'), { variant: last ? undefined : 'primary', id: 'btn-worlds' }),
+        button('title.join', () => this.open('join'), { id: 'btn-join' }),
         button('title.settings', () => this.open('settings'), { id: 'btn-settings' }),
         button('title.credits', () => this.open('credits')),
         el('p', { class: 'version', text: t('title.version', { version: this.actions.version() }) }),
@@ -413,6 +421,29 @@ export class Screens {
       el('div', { class: 'row' }, el('button', { type: 'submit', class: 'btn primary', text: t('create.submit'), id: 'btn-create' }), button('ui.back', () => this.back(), { variant: 'quiet' })),
     );
     return this.panel('create.title', form);
+  }
+
+  /** Direct connect to a dedicated server. */
+  private join(): HTMLElement {
+    const a = this.actions;
+    const address = el('input', { type: 'text', maxLength: 200, value: a.suggestedServer(), autofocus: true, id: 'server-address', autocomplete: 'off', spellcheck: false, autocapitalize: 'none', inputMode: 'url' });
+    const name = el('input', { type: 'text', maxLength: 24, value: a.settings().playerName, id: 'server-name', autocomplete: 'off' });
+    const problem = el('p', { class: 'error-text', role: 'alert', hidden: true, text: t('join.bad_address') });
+    const form = el(
+      'form',
+      {
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          a.updateSettings({ playerName: name.value });
+          problem.hidden = a.joinServer(address.value);
+        },
+      },
+      field('join.address', address, location.protocol === 'https:' ? 'join.address_hint_secure' : 'join.address_hint'),
+      field('settings.player_name', name, 'join.name_hint'),
+      problem,
+      el('div', { class: 'row' }, el('button', { type: 'submit', class: 'btn primary', text: t('join.submit'), id: 'btn-join-server' }), button('ui.back', () => this.back(), { variant: 'quiet' })),
+    );
+    return this.panel('join.title', form);
   }
 
   /** Shown when the player dies; the only ways on are respawning or leaving the world. */
@@ -510,8 +541,8 @@ export class Screens {
       button('map.title', () => this.open('map'), { id: 'btn-pause-map' }),
       button('pause.stats', () => this.actions.openStats(), { id: 'btn-pause-stats' }),
       button('title.settings', () => this.open('settings'), { id: 'btn-pause-settings' }),
-      button('pause.save', () => this.actions.saveNow()),
-      button('pause.quit', () => this.actions.quitToTitle(), { id: 'btn-quit' }),
+      this.actions.isRemote() ? null : button('pause.save', () => this.actions.saveNow()),
+      button(this.actions.isRemote() ? 'pause.leave' : 'pause.quit', () => this.actions.quitToTitle(), { id: 'btn-quit' }),
     );
   }
 

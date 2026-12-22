@@ -62,11 +62,11 @@ export class WorldMap {
   private readonly store: KeyValueStore;
   private readonly prefix: string;
 
-  constructor(content: GameContent, tiles: readonly Uint8ClampedArray[], store: KeyValueStore, worldId: string) {
+  constructor(content: GameContent, tiles: readonly Uint8ClampedArray[], store: KeyValueStore, folder: string) {
     this.content = content;
     this.tiles = tiles;
     this.store = store;
-    this.prefix = `worlds/${worldId}/map/`;
+    this.prefix = `${folder}/map/`;
     this.tints = buildTintTables(content.biomes);
   }
 

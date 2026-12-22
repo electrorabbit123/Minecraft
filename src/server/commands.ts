@@ -7,7 +7,7 @@
  */
 import { WORLD_LIMIT } from '../core/coords.ts';
 
-export const PermissionLevel = { Player: 0, Operator: 2, Developer: 3 } as const;
+export const PermissionLevel = { Player: 0, Moderator: 1, Operator: 2, Developer: 3 } as const;
 export type PermissionLevelValue = (typeof PermissionLevel)[keyof typeof PermissionLevel];
 
 export type ArgSpec =

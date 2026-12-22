@@ -15,6 +15,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSeed } from '../src/core/rng.ts';
 import { createGenerator, loadContent } from '../src/content/content.ts';
+import { REJECT_CODES } from '../src/net/protocol.ts';
 import { ACTIONS } from '../src/client/input.ts';
 import { bakeTextures, validateTextureSet, type TextureSet } from '../src/client/render/textureGen.ts';
 import { EFFECT_TEXTURES } from '../src/client/render/atlas.ts';
@@ -63,7 +64,7 @@ for (const action of ACTIONS) required.add(`action.${action}`);
 for (const dir of ['north', 'south', 'east', 'west']) required.add(`direction.${dir}`);
 for (const mode of ['build', 'spectate']) required.add(`mode.${mode}`);
 for (const stage of ['opening', 'terrain', 'meshing', 'ready']) required.add(`loading.${stage}`);
-for (const code of ['protocol_mismatch', 'content_mismatch', 'bad_hello', 'server_full']) required.add(`error.rejected.${code}`);
+for (const code of REJECT_CODES) required.add(`error.rejected.${code}`);
 for (let i = 0; i <= 4; i++) required.add(`input.mouse.${i}`);
 
 // Keys used literally in source: t('key'), key: 'a.b', button('key', field('key', panel('key' ...

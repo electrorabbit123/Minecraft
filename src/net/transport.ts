@@ -1,6 +1,6 @@
 /**
  * Message transport abstraction. Game code talks to an `Endpoint` and does not know whether the
- * other side is a worker in the same page, a loopback pair inside a test, or (later) a socket.
+ * other side is a worker in the same page, a loopback pair inside a test, or a socket (socket.ts).
  */
 
 export interface Endpoint<Out, In> {
@@ -10,6 +10,8 @@ export interface Endpoint<Out, In> {
   onClose: (() => void) | null;
   close(): void;
   readonly closed: boolean;
+  /** Bytes sent but not yet on the network (sockets only). */
+  readonly queuedBytes?: number;
 }
 
 /** Anything with the Worker / MessagePort messaging shape. */
@@ -18,6 +20,7 @@ export interface PortLike {
   onmessage: ((ev: MessageEvent) => unknown) | null;
   close?(): void;
   terminate?(): void;
+  readonly bufferedAmount?: number;
 }
 
 /** Wraps a Worker, a worker's global scope, or a MessagePort. */
@@ -35,6 +38,10 @@ export class PortEndpoint<Out, In> implements Endpoint<Out, In> {
       if (this.handler) this.handler(ev.data as In);
       else this.backlog.push(ev.data as In);
     };
+  }
+
+  get queuedBytes(): number {
+    return this.port.bufferedAmount ?? 0;
   }
 
   get onMessage(): ((msg: In) => void) | null {

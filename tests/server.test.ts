@@ -252,7 +252,7 @@ test('server: handshake rejects wrong protocol, wrong content and duplicate play
   await h.run(3, [wrongProtocol, wrongContent, duplicate, early]);
   assert.equal(wrongProtocol.rejected?.code, 'protocol_mismatch');
   assert.equal(wrongContent.rejected?.code, 'content_mismatch');
-  assert.equal(duplicate.rejected?.code, 'server_full');
+  assert.equal(duplicate.rejected?.code, 'already_connected');
   assert.equal(early.welcome, null);
   assert.equal(h.server.players.filter((p) => p.phase === 'playing').length, 1);
   await h.server.shutdown();

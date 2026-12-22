@@ -14,6 +14,7 @@ import { armorTotals } from '../items/items.ts';
 import type { GameMode } from '../physics/player.ts';
 import { IdbStore } from '../server/save/idbStore.ts';
 import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
+import { serverUrl } from '../net/socket.ts';
 import { ClientGame, type WorkerUrls } from './game.ts';
 import { InventoryView } from './ui/inventoryScreen.ts';
 import { installPixelIcons } from './ui/pixelIcons.ts';
@@ -268,13 +269,23 @@ class App {
       listWorlds: async () => listWorlds(await this.getStore()),
       playWorld: (id) => void this.play(async () => id),
       createWorld: (name, seed, mode, difficulty) => void this.play((game) => game.createWorld(name, seed, mode, difficulty)),
+      joinServer: (address) => {
+        const url = serverUrl(address, location.protocol === 'https:');
+        if (!url) return false;
+        this.updateSettings({ lastServer: address });
+        void this.play(async () => url.replace(/^wss?:\/\//, '').replace(/[^a-z0-9.-]+/g, '_'), url);
+        return true;
+      },
+      // A page served over plain http came from a dedicated server on this network.
+      suggestedServer: () => this.settings.lastServer || (location.protocol === 'http:' ? location.host : ''),
+      isRemote: () => this.game?.remote === true,
       leaveBed: () => this.game?.leaveBed(),
       itemName: (id) => (this.content.items.get(id) ? t(itemNameKey(this.content.items, id)) : id),
       saveSign: (x, y, z, lines) => this.game?.saveSign(x, y, z, lines),
       saveBook: (pages, title) => this.game?.saveBook(pages, title),
       mapRoot: () => {
         const game = this.game!;
-        return mapView(game.map!, () => ({ dim: game.dimensionId, x: game.body.x, z: game.body.z, yaw: game.body.yaw }), this.start, OVERWORLD);
+        return mapView(game.map!, () => ({ dim: game.dimensionId, x: game.body.x, z: game.body.z, yaw: game.body.yaw }), game.worldSpawn, OVERWORLD);
       },
       openStats: () => {
         this.screens.open('stats');
@@ -359,7 +370,28 @@ class App {
     this.game?.applySettings(s);
   }
 
-  private async play(resolveWorld: (game: ClientGame) => Promise<string>): Promise<void> {
+  /** A secret made for this server the first time, so the name we use there stays ours. */
+  private serverToken(url: string): string {
+    const key = 'loamwright.identity';
+    let known: Record<string, unknown> = {};
+    try {
+      known = JSON.parse(storage()?.getItem(key) ?? '{}') as Record<string, unknown>;
+    } catch {
+      /* unreadable: start again */
+    }
+    const old = known[url];
+    if (typeof old === 'string') return old;
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+    try {
+      storage()?.setItem(key, JSON.stringify({ ...known, [url]: token }));
+    } catch {
+      log.warn('The name used on this server cannot be kept (storage unavailable)');
+    }
+    return token;
+  }
+
+  /** Opens a local world, or with `server` (a socket URL) joins someone else's. */
+  private async play(resolveWorld: (game: ClientGame) => Promise<string>, server?: string): Promise<void> {
     if (this.game) return;
     this.quitting = false;
     this.screens.show('loading');
@@ -439,7 +471,7 @@ class App {
           if (document.pointerLockElement) document.exitPointerLock();
         },
         onFatal: (key, detail) => this.fail(t(key), detail),
-      });
+      }, server !== undefined);
     } catch (e) {
       this.fail(t('error.start_failed'), String(describeError(e).message ?? e));
       return;
@@ -449,16 +481,16 @@ class App {
     try {
       const id = await resolveWorld(game);
       const store = await this.getStore();
-      await game.start(id);
-      const map = new WorldMap(this.content, this.tiles, store, id);
+      if (server) await game.join(server, this.serverToken(server));
+      else await game.start(id);
+      const map = new WorldMap(this.content, this.tiles, store, server ? `servers/${id}` : `worlds/${id}`);
       await map.loadWaypoints();
-      this.start = (await new WorldStorage(store, id).loadMeta())?.spawn ?? null;
       game.map = map;
-      this.updateSettings({ lastWorld: id });
+      if (!server) this.updateSettings({ lastWorld: id });
     } catch (e) {
       const details = (e as { details?: Record<string, unknown> }).details ?? describeError(e);
       log.error('Could not open world', { error: details });
-      this.fail(t('error.open_failed'), [details.message, details.recovery].filter(Boolean).join('\n'));
+      this.fail(t(server ? 'error.join_failed' : 'error.open_failed'), [details.message, details.recovery].filter(Boolean).join('\n'));
     }
   }
 
@@ -539,15 +571,12 @@ class App {
     else if (action === 'command') this.screens.show('command');
   }
 
-  /** Where the world starts, for the compass and the map. */
-  private start: { x: number; z: number } | null = null;
-
   /** Turns the compass strip while one is carried. */
   private refreshCompass(yaw: number): void {
     const game = this.game;
     if (!game?.isReady || !game.inventory.some((s) => s?.item === 'lw:compass')) return this.hud.updateCompass(null);
     const places = (game.map?.waypoints ?? []).flatMap((p, i) => (p.dim === game.dimensionId ? [{ ...p, colour: WAYPOINT_COLOURS[i % WAYPOINT_COLOURS.length]! }] : []));
-    if (this.start && game.dimensionId === OVERWORLD) places.unshift({ ...this.start, dim: OVERWORLD, name: t('map.start'), colour: '#fff' });
+    if (game.worldSpawn && game.dimensionId === OVERWORLD) places.unshift({ ...game.worldSpawn, dim: OVERWORLD, name: t('map.start'), colour: '#fff' });
     this.hud.updateCompass({ yaw, places: places.map((p) => ({ name: p.name, colour: p.colour, dx: p.x + 0.5 - game.body.x, dz: p.z + 0.5 - game.body.z })) });
   }
 
