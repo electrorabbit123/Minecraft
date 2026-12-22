@@ -469,6 +469,27 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 .brew-row { display: grid; grid-template-columns: 2.4rem 1fr; align-items: center; gap: 0.4rem; font-size: 0.85rem; }
 .brew-row > span:last-child { display: grid; }
 ul.trade-list { list-style: none; margin: 0; padding: 0; }
+.compass { position: absolute; left: 50%; top: 0.5rem; transform: translateX(-50%); width: min(20rem, 40%); text-align: center; pointer-events: none; }
+.compass-strip { position: relative; height: 1.3rem; overflow: hidden; background: rgba(12, 15, 19, 0.7); border: 1px solid var(--line); }
+.compass-strip::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.6); }
+.compass-dir { position: absolute; top: 50%; transform: translate(-50%, -50%); font-weight: 800; }
+.compass-mark { position: absolute; bottom: 0; width: 0.5rem; height: 0.8rem; transform: translateX(-50%); border: 1px solid #000; }
+.compass-text { min-height: 1.2rem; font-size: 0.8rem; text-shadow: 1px 1px 0 #000; }
+.compass:not([hidden]) ~ .goal { top: 3.4rem; }
+.boss-bars:not(:empty) ~ .compass { display: none; }
+.screen-map .panel { width: min(64rem, 100%); }
+.map-body { display: grid; grid-template-columns: 1fr 15rem; gap: 0.75rem; height: min(34rem, 62vh); min-height: 11rem; }
+.map-canvas { width: 100%; height: 100%; min-width: 0; min-height: 0; border: 1px solid var(--line); touch-action: none; cursor: grab; }
+.map-side { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; overflow: auto; }
+.map-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; }
+.map-tools .btn, .map-add .btn, .waypoint-list .btn { padding: 0.4rem 0.5rem; font-size: 0.85rem; min-width: 0; }
+.map-add { display: grid; gap: 0.3rem; }
+.map-add input { width: 100%; }
+.waypoint-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.waypoint-list li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem; }
+.waypoint-list .btn:first-child { display: flex; align-items: center; gap: 0.4rem; text-align: left; overflow-wrap: anywhere; }
+.waypoint-dot { flex: none; width: 0.7rem; height: 0.7rem; border: 1px solid #000; border-radius: 50%; }
+@media (max-width: 40rem) { .map-body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 .rune-offer { display: grid; gap: 0.15rem; padding: 0.4rem 0.6rem; text-align: left; font-size: 0.85rem; }
 .rune-offer em { font-style: normal; opacity: 0.8; }
 img.runed { filter: drop-shadow(0 0 3px #6fd8e8); }

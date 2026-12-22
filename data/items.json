@@ -1283,5 +1283,6 @@
  {"id": "lw:brew_fire_resistance", "texture": "item_brew_fire_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "fire_resistance", "seconds": 180, "level": 1}]}},
  {"id": "lw:brew_fire_resistance_long", "texture": "item_brew_fire_resistance", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "fire_resistance", "seconds": 480, "level": 1}]}},
  {"id": "lw:brew_slow_falling", "texture": "item_brew_slow_falling", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "slow_falling", "seconds": 180, "level": 1}]}},
- {"id": "lw:brew_slow_falling_long", "texture": "item_brew_slow_falling", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "slow_falling", "seconds": 480, "level": 1}]}}
+ {"id": "lw:brew_slow_falling_long", "texture": "item_brew_slow_falling", "maxStack": 16, "tags": ["brew"], "food": {"nutrition": 0, "saturation": 0, "alwaysEdible": true, "effects": [{"id": "slow_falling", "seconds": 480, "level": 1}]}},
+ {"id": "lw:compass", "texture": "item_compass", "maxStack": 1}
 ]

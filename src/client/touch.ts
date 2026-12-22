@@ -85,6 +85,7 @@ export class TouchControls {
     top.className = 'touch-top';
     top.append(
       button('pause', 'Ⅱ', 'pause'),
+      button('map', '⌖', 'map'),
       button('inventory', '▦', 'inventory'),
       button('fullscreen', '⛶', null, { onTap: () => actions.fullscreen() }),
     );

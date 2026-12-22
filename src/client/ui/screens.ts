@@ -41,6 +41,8 @@ export interface AppActions {
   version(): string;
   /** The inventory window view (owned by the app; the screen only hosts it). */
   inventoryRoot(): HTMLElement;
+  /** Builds the map screen's contents. */
+  mapRoot(): HTMLElement;
   closeWindow(): void;
   respawn(): void;
   leaveBed(): void;
@@ -72,7 +74,7 @@ export interface BookView {
   editable: boolean;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'sign' | 'book';
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
 
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept', 'trades'] as const;
@@ -162,7 +164,7 @@ export class Screens {
       this.closeEditor?.();
       return true;
     }
-    if (name === 'palette' || name === 'command') {
+    if (name === 'palette' || name === 'command' || (name === 'map' && this.stack.length === 1)) {
       this.clear();
       this.actions.resume();
       return true;
@@ -212,6 +214,8 @@ export class Screens {
         return this.stats();
       case 'advancements':
         return this.advancements();
+      case 'map':
+        return this.panel('map.title', this.actions.mapRoot(), button('ui.close', () => void this.escape(), { variant: 'quiet', id: 'btn-map-close' }));
       case 'window':
         return el('div', { class: 'window-host' }, this.actions.inventoryRoot());
       case 'sign':
@@ -503,6 +507,7 @@ export class Screens {
       'pause.title',
       button('pause.resume', () => this.actions.resume(), { variant: 'primary', id: 'btn-resume' }),
       button('pause.advancements', () => this.actions.openAdvancements(), { id: 'btn-pause-advancements' }),
+      button('map.title', () => this.open('map'), { id: 'btn-pause-map' }),
       button('pause.stats', () => this.actions.openStats(), { id: 'btn-pause-stats' }),
       button('title.settings', () => this.open('settings'), { id: 'btn-pause-settings' }),
       button('pause.save', () => this.actions.saveNow()),

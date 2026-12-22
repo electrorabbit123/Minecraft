@@ -22,7 +22,7 @@ import { Random, streamSeed } from '../core/rng.ts';
 import { BlockEntities } from './blockEntities.ts';
 import { ItemEntities } from './itemEntities.ts';
 import { ItemSystem, PlayerItemState, type ItemPlayer } from './playerItems.ts';
-import { createOverworld, dimensionEnabled, type DimensionDef, type GameContent } from '../content/content.ts';
+import { OVERWORLD, createOverworld, dimensionEnabled, type DimensionDef, type GameContent } from '../content/content.ts';
 import { GENERATION_VERSION } from '../gen/overworld.ts';
 import {
   MAX_VIEW_DISTANCE,
@@ -80,7 +80,6 @@ import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type
 
 const log = getLogger('server');
 
-const OVERWORLD = 'lw:overworld';
 const BUILD_STARTER = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw:alder_planks', 'lw:alder_log', 'lw:glass', 'lw:torch', 'lw:stone_slab'];
 const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;

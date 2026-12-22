@@ -9,6 +9,7 @@
  * Timing: player physics runs at the fixed simulation rate; rendering interpolates between the
  * previous and current physics state. Camera smoothing never feeds back into physics.
  */
+import type { WorldMap } from './worldMap.ts';
 import { Sounds } from './sounds.ts';
 import { DecalAtlas, type DecorInfo } from './render/decals.ts';
 
@@ -129,6 +130,8 @@ export interface GameCallbacks {
   onOpenBook(view: { pages: string[]; title?: string; author?: string; editable: boolean }): void;
   /** The session cannot continue (worker crashed, rejected, world failed to open). */
   onFatal(key: string, detail: string): void;
+  /** Every frame, for HUD parts that follow the view. */
+  onView?(yaw: number): void;
   /** The player is travelling to another dimension (its terrain loads behind the loading screen). */
   onTravel?(dimension: string): void;
   /** A boss's health bar changed (or should go). */
@@ -289,6 +292,7 @@ export class ClientGame {
       // Predict the lighting change so edits never flash dark while waiting for the server.
       this.light.onBlockChanged(x, y, z, oldState, newState);
       this.scheduler.markBlock(x, y, z);
+      this.toPaint.add(`${Math.floor(x / 16)},${Math.floor(z / 16)}`);
       this.flushPredictedLight(Math.floor(x / 16), Math.floor(z / 16));
     });
 
@@ -555,6 +559,7 @@ export class ClientGame {
           this.world.addChunk(chunk);
           this.chests.addChunk(chunk);
           this.scheduler.markChunk(msg.cx, msg.cz);
+          this.toPaint.add(`${msg.cx},${msg.cz}`);
         } catch (e) {
           log.error('Received an undecodable chunk', { cx: msg.cx, cz: msg.cz, error: describeError(e) });
         }
@@ -1127,6 +1132,8 @@ export class ClientGame {
     this.decals.prune(this.decor);
     this.outlines = [];
     this.dim = def;
+    this.toPaint.clear();
+    this.paintedFrom = '';
     this.dayLength = dayLength;
     this.border = null;
     this.spawned = false;
@@ -1154,6 +1161,33 @@ export class ClientGame {
     if (body.z < b.z - r || body.z > b.z + r) {
       body.z = Math.max(b.z - r, Math.min(b.z + r, body.z));
       body.vz = 0;
+    }
+  }
+
+  /** The explored map (set by the app once the world is open), and chunks waiting to be drawn on it. */
+  map: WorldMap | null = null;
+  private readonly toPaint = new Set<string>();
+  private paintedFrom = '';
+
+  /** Draws a waiting chunk or two on the map each frame. */
+  private paintMap(): void {
+    if (!this.map || !this.spawned) return;
+    // Without a sky the map shows the floor around the player's height, so only what is near.
+    const roofed = !this.dim.hasSkyLight;
+    const px = Math.floor(this.body.x / 16);
+    const pz = Math.floor(this.body.z / 16);
+    const here = `${px},${pz},${Math.floor(this.body.y / 8)}`;
+    if (roofed && here !== this.paintedFrom) {
+      this.paintedFrom = here;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) this.toPaint.add(`${px + dx},${pz + dz}`);
+    }
+    let budget = 2;
+    for (const key of this.toPaint) {
+      this.toPaint.delete(key);
+      const [cx, cz] = key.split(',').map(Number) as [number, number];
+      if ((roofed && Math.max(Math.abs(cx - px), Math.abs(cz - pz)) > 3) || !this.world.hasChunk(cx, cz)) continue;
+      this.map.paint(this.dim.id, this.world, cx, cz, roofed ? Math.floor(this.body.y) + 6 : undefined);
+      if (--budget <= 0) break;
     }
   }
 
@@ -1284,6 +1318,8 @@ export class ClientGame {
     this.updateLoadStage();
     if (this.stage === 'ready') this.interact(now, camX, camY, camZ);
     this.scheduler.update(camX, camY, camZ);
+    this.paintMap();
+    this.callbacks.onView?.(this.body.yaw);
 
     // Sky follows the server clock, advanced smoothly between its updates.
     const elapsedTicks = this.timeFrozen ? 0 : clamp((now - this.dayTimeAt) / this.tickMs, 0, 40);

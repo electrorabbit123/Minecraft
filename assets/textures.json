@@ -1,4 +1,5 @@
 {
+ "item_compass": {"gen": "compass", "colors": ["#4a4a50", "#b8b8c0", "#e8e4d4", "#d83a2a", "#3a3a42"], "seed": 1260},
  "item_flask": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#c4dce4", "#d4e8ee"], "seed": 1240},
  "item_water_flask": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#3a6ad8", "#88a5e7"], "seed": 1240},
  "item_kindled_brew": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#a83a1a", "#ca8875"], "seed": 1240},

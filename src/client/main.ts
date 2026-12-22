@@ -2,6 +2,9 @@
  * Application entry point: boots content and assets, owns the UI shell and the current game
  * session, and moves between title, loading, playing and paused states.
  */
+import { OVERWORLD } from '../content/content.ts';
+import { WorldMap } from './worldMap.ts';
+import { WAYPOINT_COLOURS, mapView } from './ui/mapView.ts';
 import texturesJson from '../../assets/textures.json' with { type: 'json' };
 import { GameError, describeError } from '../core/errors.ts';
 import { consoleSink, getLogger, logHub } from '../core/log.ts';
@@ -215,6 +218,7 @@ class App {
     });
 
     setInterval(() => this.refreshHud(), 100);
+    setInterval(() => void this.game?.map?.save(), 15_000);
     this.screens.show('title');
     document.getElementById('boot')?.remove();
   }
@@ -268,6 +272,10 @@ class App {
       itemName: (id) => (this.content.items.get(id) ? t(itemNameKey(this.content.items, id)) : id),
       saveSign: (x, y, z, lines) => this.game?.saveSign(x, y, z, lines),
       saveBook: (pages, title) => this.game?.saveBook(pages, title),
+      mapRoot: () => {
+        const game = this.game!;
+        return mapView(game.map!, () => ({ dim: game.dimensionId, x: game.body.x, z: game.body.z, yaw: game.body.yaw }), this.start, OVERWORLD);
+      },
       openStats: () => {
         this.screens.open('stats');
         this.game?.requestStats();
@@ -359,6 +367,7 @@ class App {
     let game: ClientGame;
     try {
       game = new ClientGame(this.canvas, this.content, this.tiles, this.layerOf, this.settings, this.input, urls, {
+        onView: (yaw) => this.refreshCompass(yaw),
         onBossBar: (bar) => this.hud.updateBossBar(bar),
         // Off to another dimension: its terrain loads behind the loading screen.
         onTravel: () => {
@@ -439,7 +448,12 @@ class App {
     if (__DEV__) (window as unknown as { __lw: unknown }).__lw = { app: this, game };
     try {
       const id = await resolveWorld(game);
+      const store = await this.getStore();
       await game.start(id);
+      const map = new WorldMap(this.content, this.tiles, store, id);
+      await map.loadWaypoints();
+      this.start = (await new WorldStorage(store, id).loadMeta())?.spawn ?? null;
+      game.map = map;
       this.updateSettings({ lastWorld: id });
     } catch (e) {
       const details = (e as { details?: Record<string, unknown> }).details ?? describeError(e);
@@ -463,6 +477,7 @@ class App {
     if (game) {
       this.screens.show('loading');
       this.screens.setLoading('opening', 0, 1);
+      await game.map?.save();
       const result = await game.stop();
       this.game = null;
       if (!result.ok) {
@@ -520,7 +535,20 @@ class App {
       if (game.mode === 'build') this.screens.show('palette');
       else if (game.mode === 'survive') game.openInventory();
     }
+    else if (action === 'map' && game.map) this.screens.show('map');
     else if (action === 'command') this.screens.show('command');
+  }
+
+  /** Where the world starts, for the compass and the map. */
+  private start: { x: number; z: number } | null = null;
+
+  /** Turns the compass strip while one is carried. */
+  private refreshCompass(yaw: number): void {
+    const game = this.game;
+    if (!game?.isReady || !game.inventory.some((s) => s?.item === 'lw:compass')) return this.hud.updateCompass(null);
+    const places = (game.map?.waypoints ?? []).flatMap((p, i) => (p.dim === game.dimensionId ? [{ ...p, colour: WAYPOINT_COLOURS[i % WAYPOINT_COLOURS.length]! }] : []));
+    if (this.start && game.dimensionId === OVERWORLD) places.unshift({ ...this.start, dim: OVERWORLD, name: t('map.start'), colour: '#fff' });
+    this.hud.updateCompass({ yaw, places: places.map((p) => ({ name: p.name, colour: p.colour, dx: p.x + 0.5 - game.body.x, dz: p.z + 0.5 - game.body.z })) });
   }
 
   private refreshHud(): void {

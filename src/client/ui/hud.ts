@@ -3,6 +3,7 @@
  * Each group can be hidden independently. Values are pushed in by the game loop and elements are
  * only touched when their value actually changed.
  */
+import { relativeBearing } from '../worldMap.ts';
 import { bannerColourAt, type BannerDesign } from '../../items/decor.ts';
 import { TintType, type BlockRegistry } from '../../blocks/registry.ts';
 import type { ItemRegistry } from '../../items/items.ts';
@@ -154,6 +155,8 @@ export class Hud {
   private readonly notices: HTMLElement;
   private readonly prompt: HTMLElement;
   private readonly goal: HTMLElement;
+  private readonly compass: HTMLElement;
+  private compassStamp = '';
   private readonly debug: HTMLElement;
   private readonly armor: HTMLElement;
   private lastArmor = -1;
@@ -187,6 +190,7 @@ export class Hud {
     this.itemName = el('div', { class: 'item-name', 'aria-hidden': 'true' });
     this.coords = el('div', { class: 'coords' });
     this.notices = el('div', { class: 'notices', role: 'log', 'aria-live': 'polite' });
+    this.compass = el('div', { class: 'compass', 'aria-hidden': 'true', hidden: true });
     this.goal = el('div', { class: 'goal', role: 'status', hidden: true });
     this.prompt = el('div', { class: 'prompt', role: 'status' });
     this.debug = el('pre', { class: 'debug', hidden: true });
@@ -210,7 +214,7 @@ export class Hud {
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
     this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
     this.bossBars = el('div', { class: 'boss-bars' });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.goal, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.compass, this.goal, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -395,6 +399,34 @@ export class Hud {
       void this.itemName.offsetWidth;
       this.itemName.classList.add('fade');
     }
+  }
+
+  /**
+   * The compass strip: directions and places in the third of a turn ahead, and the name and
+   * distance of the place nearest the middle. Null hides it.
+   */
+  updateCompass(view: { yaw: number; places: { name: string; colour: string; dx: number; dz: number }[] } | null): void {
+    if (!view) {
+      this.compass.hidden = true;
+      return;
+    }
+    const half = Math.PI / 3;
+    const at = (dx: number, dz: number): number => relativeBearing(view.yaw, dx, dz);
+    const mark = (angle: number, props: Record<string, string>): HTMLElement | null =>
+      Math.abs(angle) > half ? null : el('span', { ...props, style: `left:${((angle / half + 1) * 50).toFixed(1)}%;${props.style ?? ''}` });
+    const marks = ([['north', 0, -1], ['east', 1, 0], ['south', 0, 1], ['west', -1, 0]] as const).map(([d, dx, dz]) => mark(at(dx, dz), { class: 'compass-dir', text: t(`compass.${d}`) }));
+    let best: { off: number; text: string } | null = null;
+    for (const p of view.places) {
+      const angle = at(p.dx, p.dz);
+      const off = Math.abs(angle);
+      marks.push(mark(angle, { class: 'compass-mark', style: `background:${p.colour}` }));
+      if (off <= half && (!best || off < best.off)) best = { off, text: t('map.distance', { name: p.name, distance: Math.round(Math.hypot(p.dx, p.dz)) }) };
+    }
+    const stamp = marks.map((m) => m?.outerHTML ?? '').join('') + (best?.text ?? '');
+    if (!this.compass.hidden && stamp === this.compassStamp) return;
+    this.compassStamp = stamp;
+    this.compass.hidden = false;
+    this.compass.replaceChildren(el('div', { class: 'compass-strip' }, ...marks), el('div', { class: 'compass-text', text: best?.text ?? '' }));
   }
 
   updateCoords(x: number, y: number, z: number, facing: string): void {

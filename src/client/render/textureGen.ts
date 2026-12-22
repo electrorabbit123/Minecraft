@@ -766,6 +766,16 @@ const GENERATORS: Record<string, Generator> = {
     for (const [x, y] of [[4, 4], [3, 3], [5, 2], [4, 1], [6, 3], [2, 5]] as const) t.set(x, y, p[3]!);
   },
 
+  /** A round compass. colors: [rim dark, rim light, face, needle, needle tail]. */
+  compass: (t, p) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      if (d < 7) t.set(x, y, d > 6 ? p[0]! : d > 5 ? p[1]! : p[2]!);
+    }
+    for (let i = 0; i < 4; i++) { t.set(8 + i, 7 - i, p[3]!); t.set(7 - i, 8 + i, p[4]!); }
+    t.set(8, 6, p[3]!); t.set(7, 9, p[4]!);
+  },
+
   /** A stoppered flask. colors: [glass edge, glass shine, cork, contents, contents light]. */
   flask: (t, p) => {
     for (let x = 6; x <= 9; x++) { t.set(x, 1, p[2]!); t.set(x, 2, p[2]!); }

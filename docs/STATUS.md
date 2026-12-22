@@ -371,7 +371,7 @@ Known limitations
     falls. /boss arena|spawn <boss> [phase]|clear|state is the test arena.
   - Rewards: Starglass (glowing glass) and the Drift Charm (slow falling in the off hand).
 
-## M9 Progression systems: in progress
+## M9 Progression systems: done
 - The spec PDFs were lost with an earlier container; M9 follows the summary in docs/PLAN.md.
 - Slice A (done): 24 advancements (data/advancements.json), worked out from the saved statistics,
   so they need no save data and old worlds get credit. Announced once, listed under Pause >
@@ -386,7 +386,11 @@ Known limitations
   furnace stepper) turns up to three flasks per ingredient: water, then a kindled base (ember shard,
   so the Cinderdeep comes first), then one of eight effects, then stronger or longer. The window
   lists every ingredient. Hoppers feed it like a furnace. There are no thrown brews.
-- Still to do: map, compass and waypoints.
+- Slice D (done): map (M, the pause menu, or the touch button) drawn from every chunk received
+  (src/client/worldMap.ts), kept per world and dimension; in the Cinderdeep it shows the floor near
+  the player's height. Up to 50 named waypoints. A carried compass shows a heading strip with the
+  world start and waypoints. Map and waypoints are stored by the browser beside the world, not by
+  the server.
 
 ## M10-M12: not started
 See docs/PLAN.md.

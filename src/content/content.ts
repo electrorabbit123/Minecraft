@@ -92,6 +92,9 @@ export const dimensionEnabled = (def: DimensionDef): boolean => !def.development
 
 
 
+/** The dimension worlds start in. */
+export const OVERWORLD = 'lw:overworld';
+
 export interface GameContent {
   readonly blocks: BlockRegistry;
   readonly biomes: BiomeRegistry;
