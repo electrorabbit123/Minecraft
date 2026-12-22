@@ -143,7 +143,8 @@ try {
   } else console.log('      (single-jump check skipped: no headroom at this spawn)');
 
   // Double-tap jump to fly, then rise well above the trees.
-  // Two presses back to back: automation delivers key events on frame boundaries, so no extra wait.
+  // The window is widened here because automation can put a pair further apart than a person would.
+  await page.evaluate(`window.__lw.app.input.options.doubleTapMs = 2000`);
   // Automation delivers key events on frame boundaries; on a slow software renderer a pair can
   // land further apart than a person's double tap, so allow a few attempts.
   for (let attempt = 0; attempt < 4 && !(await page.evaluate<boolean>(`${game}.body.flying`)); attempt++) {
@@ -189,14 +190,14 @@ try {
   await page.waitForFunction(`${game}.creatures.size === 0 || [...${game}.creatures.values()].every((c) => c.dyingAt !== null)`, undefined, { timeout: 10_000 }).catch(() => {});
 
   /* ---- block interaction ---- */
-  // Look down at an angle and descend until something ahead is within reach (not the block underfoot:
-  // a block cannot be placed where the player is standing).
-  await look(0.4, -0.95);
-  await page.keyboard.down('ShiftLeft');
-  await page.waitForFunction(`${game}.target !== null`, undefined, { timeout: 60_000 });
-  await page.keyboard.up('ShiftLeft');
+  // On flat ground, so the aim does not depend on the terrain; looking at a block ahead, not
+  // underfoot: a block cannot be placed where the player is standing.
+  const flat = await page.evaluate<{ x: number; y: number; z: number }>(`(() => { const b = ${game}.body; return { x: Math.floor(b.x), y: Math.floor(b.y), z: Math.floor(b.z) }; })()`);
+  await page.evaluate(`${game}.sendCommand('/fill ${flat.x - 6} ${flat.y - 1} ${flat.z - 6} ${flat.x + 6} ${flat.y - 1} ${flat.z + 6} grass_block')`);
+  await page.evaluate(`${game}.sendCommand('/tp ${flat.x + 0.5} ${flat.y} ${flat.z + 0.5}')`);
+  await look(0.4, -0.65);
+  await page.waitForFunction(`${game}.target !== null && ${game}.target.y === ${flat.y - 1}`, undefined, { timeout: 15_000 });
   await page.waitForTimeout(700);
-  await page.waitForFunction(`${game}.target !== null`, undefined, { timeout: 10_000 });
   const target = await page.evaluate<{ x: number; y: number; z: number; state: number; name: string } | null>(`(() => { const t = ${game}.target; return t ? { x: t.x, y: t.y, z: t.z, state: t.state, name: ${game}.content.blocks.stateToString(t.state) } : null; })()`);
   check(target !== null, `a block is targeted (${JSON.stringify(target)})`);
   const cell = target!;
@@ -215,7 +216,9 @@ try {
 
   // Place the block in hotbar slot 4 (cobble) against whatever is now targeted.
   await page.keyboard.press('Digit4');
-  await page.waitForFunction(`${game}.target !== null`, undefined, { timeout: 10_000 });
+  // Turned away from the hole: that cell must stay empty for the check after reloading.
+  await look(-0.9, -0.65);
+  await page.waitForTimeout(500);
   await page.waitForFunction(`${game}.target !== null`, undefined, { timeout: 5_000 });
   // Where the block should go is decided by the game's placement rules (a plant is replaced in
   // place, a solid block goes on the hit face); compute it the same way.

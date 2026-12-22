@@ -197,6 +197,8 @@ try {
 
   // HUD hotbar shows stack counts.
   step = 'hud';
+  // A lone item shows no count, so top up the dirt in the first slot.
+  await page.evaluate(`${g}.sendCommand('/give dirt 3')`);
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${shots}/06-hud.png` });
   check(await page.isVisible('.hotbar .count'), 'the hotbar shows stack counts');
@@ -270,6 +272,8 @@ try {
   if (!spot) console.log('tried:', tried.join(' | '));
   if (!spot) throw new Error('no open ground in reach for the chest');
   await page.mouse.click(640, 360, { button: 'right' });
+  // Up a little, from the ground it was put on to the chest itself.
+  await page.evaluate(`${g}.body.pitch += 0.12`);
   await page.waitForFunction(`${g}.target && ${g}.content.blocks.stateToString(${g}.target.state).startsWith('lw:chest')`, undefined, { timeout: 15_000 });
   const chestPos = await page.evaluate(`(() => { const t = ${g}.target; return { x: t.x, y: t.y, z: t.z }; })()`);
   const lid = (): Promise<{ open: boolean; progress: number } | null> => page.evaluate(`(() => { const c = ${g}.chests.chests.get('${chestPos.x},${chestPos.y},${chestPos.z}'); return c ? { open: c.open, progress: c.progress } : null; })()`);
@@ -559,7 +563,6 @@ try {
     await put(-1, 0, 6, 'stone', 0, 1, 6);
     await put(0, 2, 6, 'copper_wire');
     await put(-1, 2, 6, 'comparator[facing=west]');
-    await put(5, 0, 5, 'timer[period=2]');
     await put(6, 0, 5, 'signal_lamp');
     await put(-3, 0, 5, 'sun_sensor');
     // Machines: a piston already out, a sticky piston facing up, an observer, a dispenser and a dropper.
@@ -614,6 +617,12 @@ try {
     await page.waitForFunction(`${g}.debugInfo().meshQueue === 0`, undefined, { timeout: 30_000 });
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${shots}/18-signs-overlay.png` });
+    // Last: a blinking lamp keeps the mesh queue from ever settling on a slow machine.
+    await put(5, 0, 5, 'timer[period=2]');
+    const blink = (lit: boolean): Promise<unknown> => page.waitForFunction(`${g}.content.blocks.stateToString(${g}.world.getState(${o.x + 6}, ${o.y}, ${o.z + 5})).includes('lit=${lit}')`, undefined, { timeout: 10_000 });
+    await blink(true);
+    await blink(false);
+    check(true, 'a timer blinks its lamp');
     await page.keyboard.press('F6');
   }
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

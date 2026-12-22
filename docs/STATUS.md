@@ -333,7 +333,7 @@ Known limitations
 - Tested in an emulated phone (tools/e2e-mobile.ts, part of `npm run ci`); not yet on real
   hardware.
 
-## M8 Dimensions and bosses: in progress
+## M8 Dimensions and bosses: done
 - Slice A (done): several dimensions at once. Each dimension has its own world, chunk loading,
   saves (dim/<id>/ in the world store) and everything that lives in it (creatures, items,
   fluids, fire, signals, machines, block entities); the server ticks each in turn, and one with
@@ -354,7 +354,7 @@ Known limitations
   when you are within 24 blocks of it. Coordinates are capped at 8,000,000 blocks.
 - Deviation: every dimension has the same stored height as the overworld (-64..191); a realm's
   playable height comes from its build limits. This keeps one column layout for clients.
-- Slices B and C (work in progress, saved mid-way; all unit tests pass):
+- Slices B and C (done):
   - The Cinderdeep (nether-like): caverns between an unbreakable deepbed floor and ceiling, a
     magma sea, three regions (ember wastes, ash grove, scorched spires), ember ore, emberstalks,
     hanging emberlights, Ember Keeps with loot (Cinder Sigil), Cinder Crawlers and Ash Wisps.
@@ -370,7 +370,6 @@ Known limitations
     a boss bar, state saved mid-fight, loot (Warden Core, star shards) and a gate home when it
     falls. /boss arena|spawn <boss> [phase]|clear|state is the test arena.
   - Rewards: Starglass (glowing glass) and the Drift Charm (slow falling in the off hand).
-  - Still to do: finish the browser suites on this work and refresh the phone build.
 
 ## M9-M12: not started
 See docs/PLAN.md.
