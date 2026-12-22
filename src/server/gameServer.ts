@@ -67,6 +67,7 @@ const addExhaustionFor = (s: SurvivalSystem, p: ServerPlayer, amount: number): v
 import { EFFECT_IDS, EffectSet, type EffectId } from '../survival/effects.ts';
 import type { ItemStack } from '../items/items.ts';
 import { Stats } from '../survival/stats.ts';
+import { advancementProgress } from '../survival/advancements.ts';
 import { BED_HEIGHT } from '../blocks/registry.ts';
 import type { WeatherKind } from './save/worldStorage.ts';
 import { World } from '../world/world.ts';
@@ -128,6 +129,8 @@ export class ServerPlayer implements ItemPlayer {
   id = '';
   /** The dimension the player is in. */
   dim = OVERWORLD;
+  /** Advancements already announced; null until the first check, which only takes stock. */
+  earned: Set<string> | null = null;
   /** No portal travel until this tick (after arriving somewhere). */
   portalCooldownUntil = 0;
   name = '';
@@ -2247,6 +2250,7 @@ export class GameServer {
     this.tickWeather();
 
     if (this.tickCount % 20 === 0) for (const player of this.allPlayers) if (player.phase === 'playing' || player.phase === 'spawning') this.sendTime(player);
+    if (this.tickCount % 20 === 0) for (const player of this.allPlayers) if (player.phase === 'playing') this.announceAdvancements(player);
     if (this.tickCount % this.config.autosaveIntervalTicks === 0) void this.save(false);
 
     const elapsed = performance.now() - start;
@@ -2256,6 +2260,14 @@ export class GameServer {
       for (const rt of this.runtimes.values()) this.inDim(rt, () => this.sendStats());
       this.tickMsMax = 0;
     }
+  }
+
+  /** Tells the player about goals reached since the last check. */
+  private announceAdvancements(player: ServerPlayer): void {
+    const values = player.stats.serialize();
+    const earned = new Set(this.content.advancements.filter((d) => advancementProgress(d, values) >= 1).map((d) => d.id));
+    if (player.earned) for (const id of earned) if (!player.earned.has(id)) player.endpoint.send({ t: 'notice', level: 'info', key: 'advancements.notice', params: { name: `@advancement.${id}` } });
+    player.earned = earned;
   }
 
   /** One tick of the current dimension. Without players it only streams (saving and unloading). */
@@ -3345,6 +3357,7 @@ export class GameServer {
     player.endpoint.send({ t: 'weather', kind: def.hasWeather ? this.meta.weather.kind : 'clear' });
     this.sendBorder(player);
     this.sendTime(player);
+    if (from.def.id !== def.id) player.stats.addFor('entered', def.id);
     if (from.def.id !== def.id) log.info('Player changed dimension', { player: player.id, from: from.def.id, to: def.id });
   }
 

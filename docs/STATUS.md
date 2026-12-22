@@ -371,5 +371,13 @@ Known limitations
     falls. /boss arena|spawn <boss> [phase]|clear|state is the test arena.
   - Rewards: Starglass (glowing glass) and the Drift Charm (slow falling in the off hand).
 
-## M9-M12: not started
+## M9 Progression systems: in progress
+- The spec PDFs were lost with an earlier container; M9 follows the summary in docs/PLAN.md.
+- Slice A (done): 24 advancements (data/advancements.json), worked out from the saved statistics,
+  so they need no save data and old worlds get credit. Announced once, listed under Pause >
+  Advancements. The first eight are the tutorial: the next goal is shown at the top of the HUD in
+  survival (Settings > Interface > Show tutorial goals). The statistics screen came with M3.
+- Still to do: enchanting, brewing, map, compass and waypoints.
+
+## M10-M12: not started
 See docs/PLAN.md.

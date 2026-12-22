@@ -153,6 +153,7 @@ export class Hud {
   private readonly coords: HTMLElement;
   private readonly notices: HTMLElement;
   private readonly prompt: HTMLElement;
+  private readonly goal: HTMLElement;
   private readonly debug: HTMLElement;
   private readonly armor: HTMLElement;
   private lastArmor = -1;
@@ -186,6 +187,7 @@ export class Hud {
     this.itemName = el('div', { class: 'item-name', 'aria-hidden': 'true' });
     this.coords = el('div', { class: 'coords' });
     this.notices = el('div', { class: 'notices', role: 'log', 'aria-live': 'polite' });
+    this.goal = el('div', { class: 'goal', role: 'status', hidden: true });
     this.prompt = el('div', { class: 'prompt', role: 'status' });
     this.debug = el('pre', { class: 'debug', hidden: true });
     this.armor = el('div', { class: 'armor-bar', role: 'meter', hidden: true });
@@ -208,7 +210,7 @@ export class Hud {
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
     this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
     this.bossBars = el('div', { class: 'boss-bars' });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.goal, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -440,6 +442,12 @@ export class Hud {
     this.notices.append(item);
     while (this.notices.childElementCount > 5) this.notices.firstElementChild?.remove();
     setTimeout(() => item.remove(), level === 'error' ? 14000 : 6500);
+  }
+
+  /** The tutorial's current goal, or null for none. */
+  setGoal(text: string | null): void {
+    this.goal.hidden = text === null;
+    this.goal.textContent = text ?? '';
   }
 
   setPrompt(text: string | null): void {

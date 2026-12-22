@@ -16,6 +16,8 @@ import recipesJson from '../../data/recipes.json' with { type: 'json' };
 import lootJson from '../../data/loot.json' with { type: 'json' };
 import creaturesJson from '../../data/creatures.json' with { type: 'json' };
 import structuresJson from '../../data/structures.json' with { type: 'json' };
+import advancementsJson from '../../data/advancements.json' with { type: 'json' };
+import { validateAdvancements, type AdvancementDef } from '../survival/advancements.ts';
 import tradesJson from '../../data/trades.json' with { type: 'json' };
 import texturesJson from '../../assets/textures.json' with { type: 'json' };
 import { ItemRegistry, type RawItemDef } from '../items/items.ts';
@@ -104,6 +106,8 @@ export interface GameContent {
   readonly structures: StructuresConfig;
   /** Villager trade offers by profession and level (validated at load). */
   readonly trades: TradeData;
+  /** Goals in display order (validated at load). */
+  readonly advancements: readonly AdvancementDef[];
   /** Combined fingerprint of everything that must match between client and server. */
   readonly fingerprint: string;
 }
@@ -120,6 +124,7 @@ export interface ContentPack {
   creatures: RawCreatureDef[];
   structures: StructuresConfig;
   trades: TradeData;
+  advancements: AdvancementDef[];
   /** Names of available textures, so item definitions can be checked against them. */
   textureNames: string[];
 }
@@ -136,6 +141,7 @@ export const BASE_PACK: ContentPack = {
   creatures: creaturesJson as unknown as RawCreatureDef[],
   structures: structuresJson as unknown as StructuresConfig,
   trades: tradesJson as unknown as TradeData,
+  advancements: advancementsJson,
   textureNames: Object.keys(texturesJson),
 };
 
@@ -185,8 +191,10 @@ export const loadContent = (pack: ContentPack = BASE_PACK): GameContent => {
   for (const set of pack.structures.sets) for (const t of set.templates) if (!pack.structures.templates[t.id]) throw new Error(`Structure set "${set.id}" uses missing template "${t.id}"`);
   const tradeProblems = validateTrades(pack.trades, items);
   if (tradeProblems.length > 0) throw new Error(tradeProblems.join('; '));
+  const goalProblems = validateAdvancements(pack.advancements, (id) => items.get(id) !== undefined);
+  if (goalProblems.length > 0) throw new Error(goalProblems.join('; '));
   const fingerprint = `${blocks.fingerprint()}/${biomes.defs.ids().length}/${items.defs.size}/${recipes.all.length}/${creatures.defs.size}`;
-  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, creatures, structures: pack.structures, trades: pack.trades, fingerprint };
+  return { blocks, biomes, dimensions, overworld: pack.overworld, physics: pack.physics, items, recipes, loot, creatures, structures: pack.structures, trades: pack.trades, advancements: pack.advancements, fingerprint };
 };
 
 export interface ChunkGenerator {

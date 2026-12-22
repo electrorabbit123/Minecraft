@@ -15,6 +15,7 @@ import { ClientGame, type WorkerUrls } from './game.ts';
 import { InventoryView } from './ui/inventoryScreen.ts';
 import { installPixelIcons } from './ui/pixelIcons.ts';
 import { setLanguage, t } from './i18n.ts';
+import { nextTutorial, type AdvancementDef } from '../survival/advancements.ts';
 import { Input, type Action } from './input.ts';
 import { buildTextureLayers } from './render/atlas.ts';
 import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
@@ -64,6 +65,8 @@ class App {
   private readonly icons: BlockIcons;
   private settings: Settings;
   private game: ClientGame | null = null;
+  /** Next tutorial goal, from the latest statistics. */
+  private goal: AdvancementDef | null = null;
   private store: Promise<IdbStore> | null = null;
   private capture: ((code: string | null) => void) | null = null;
   private hudHidden = false;
@@ -269,6 +272,11 @@ class App {
         this.screens.open('stats');
         this.game?.requestStats();
       },
+      openAdvancements: () => {
+        this.screens.open('advancements');
+        this.game?.requestStats();
+      },
+      advancements: () => this.content.advancements,
       respawn: () => {
         this.game?.respawn();
         this.screens.clear();
@@ -336,6 +344,7 @@ class App {
     root.classList.toggle('high-contrast', s.highContrast);
     root.classList.toggle('reduced-motion', s.reducedMotion);
     this.input.setBindings(s.bindings);
+    this.refreshGoal();
     this.input.options.toggleCrouch = s.toggleCrouch;
     this.input.options.toggleSprint = s.toggleSprint;
     this.hud.setGroups({ crosshair: s.hudCrosshair, hotbar: s.hudHotbar, coordinates: s.showCoordinates });
@@ -364,11 +373,16 @@ class App {
           if (stage === 'ready' && this.screens.active === 'loading') {
             this.screens.clear();
             this.hud.setVisible(true);
+            this.game?.requestStats();
             this.lockPointer();
           }
         },
         // Parameters written "@key" are names to translate (e.g. a creature in a death message).
-        onNotice: (level, key, params) => this.hud.notice(level, t(key, params && Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('@') ? t(v.slice(1)) : v])))),
+        onNotice: (level, key, params) => {
+          // The next tutorial goal follows from the new statistics.
+          if (key === 'advancements.notice') this.game?.requestStats();
+          this.hud.notice(level, t(key, params && Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('@') ? t(v.slice(1)) : v]))));
+        },
         onInventoryChange: () => this.refreshHud(),
         onWindow: (msg) => {
           if (msg) {
@@ -382,7 +396,10 @@ class App {
             this.lockPointer();
           }
         },
-        onModeChange: (mode: GameMode) => this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) })),
+        onModeChange: (mode: GameMode) => {
+          this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) }));
+          this.refreshGoal();
+        },
         onHurt: () => this.hud.flashHurt(),
         onSleep: (sleeping, morning) => {
           if (sleeping) {
@@ -394,7 +411,11 @@ class App {
             if (morning) this.hud.notice('info', t('bed.morning'));
           }
         },
-        onStats: (values) => this.screens.updateStats(values),
+        onStats: (values) => {
+          this.goal = nextTutorial(this.content.advancements, values);
+          this.refreshGoal();
+          this.screens.updateStats(values);
+        },
         onEditSign: (x, y, z, lines) => {
           this.screens.show('sign', { x, y, z, lines });
           if (document.pointerLockElement) document.exitPointerLock();
@@ -467,6 +488,12 @@ class App {
   private refreshPrompt(): void {
     const needsClick = !this.touchMode && !!this.game?.isReady && !this.screens.active && document.pointerLockElement !== this.canvas;
     this.hud.setPrompt(needsClick ? t('hud.click_to_play') : null);
+  }
+
+  /** Shows the next tutorial goal while playing in survival, unless the player turned that off. */
+  private refreshGoal(): void {
+    const show = this.goal && this.settings.tutorialHints && this.game?.mode === 'survive';
+    this.hud.setGoal(show ? t('tutorial.goal', { text: t(`advancement.${this.goal!.id}.hint`) }) : null);
   }
 
   private onAction(action: Action): void {

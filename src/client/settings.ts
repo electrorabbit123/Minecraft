@@ -34,6 +34,7 @@ export interface Settings {
   showCoordinates: boolean;
   hudCrosshair: boolean;
   hudHotbar: boolean;
+  tutorialHints: boolean;
   // Accessibility
   highContrast: boolean;
   reducedMotion: boolean;
@@ -61,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showCoordinates: true,
   hudCrosshair: true,
   hudHotbar: true,
+  tutorialHints: true,
   highContrast: false,
   reducedMotion: false,
   textScale: 1,
@@ -112,6 +114,7 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     showCoordinates: bool(r.showCoordinates, d.showCoordinates),
     hudCrosshair: bool(r.hudCrosshair, d.hudCrosshair),
     hudHotbar: bool(r.hudHotbar, d.hudHotbar),
+    tutorialHints: bool(r.tutorialHints, d.tutorialHints),
     highContrast: bool(r.highContrast, d.highContrast),
     reducedMotion: bool(r.reducedMotion, d.reducedMotion),
     textScale: num(r.textScale, 'textScale', d.textScale),

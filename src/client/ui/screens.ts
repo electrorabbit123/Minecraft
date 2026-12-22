@@ -11,6 +11,7 @@ import { t } from '../i18n.ts';
 import { ACTIONS, DEFAULT_BINDINGS, findConflicts, type Action } from '../input.ts';
 import { SETTING_RANGES, type NumericSetting, type Settings } from '../settings.ts';
 import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINE_LENGTH } from '../../items/decor.ts';
+import { advancementProgress, type AdvancementDef } from '../../survival/advancements.ts';
 import { button, confirmDialog, el, field, focusFirst, slider, toggle, trapFocus } from './dom.ts';
 
 export interface PlaceableBlock {
@@ -47,6 +48,9 @@ export interface AppActions {
   itemName(id: string): string;
   /** Opens the statistics screen and asks the server for the numbers. */
   openStats(): void;
+  /** Opens the advancements screen; it is filled when the statistics arrive. */
+  openAdvancements(): void;
+  advancements(): readonly AdvancementDef[];
   /** Sends a sign's new text. */
   saveSign(x: number, y: number, z: number, lines: string[]): void;
   /** Saves the held notebook's pages; with a title, signs it. */
@@ -68,7 +72,7 @@ export interface BookView {
   editable: boolean;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'sign' | 'book';
+export type ScreenName = 'title' | 'worlds' | 'create' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'sign' | 'book';
 
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept', 'trades'] as const;
@@ -206,6 +210,8 @@ export class Screens {
         return this.sleep();
       case 'stats':
         return this.stats();
+      case 'advancements':
+        return this.advancements();
       case 'window':
         return el('div', { class: 'window-host' }, this.actions.inventoryRoot());
       case 'sign':
@@ -436,6 +442,7 @@ export class Screens {
 
   /** Fills the statistics screen once the numbers arrive. */
   updateStats(values: Record<string, number>): void {
+    if (this.active === 'advancements') this.fillAdvancements(values);
     if (!this.statsBody || this.active !== 'stats') return;
     const fmt = (key: string, v: number): string => {
       if (key === 'play_time') {
@@ -469,10 +476,33 @@ export class Screens {
     );
   }
 
+  private advancements(): HTMLElement {
+    this.statsBody = el('div', { class: 'stats-body', 'aria-live': 'polite' }, el('p', { class: 'hint', text: t('loading.title') }));
+    return this.panel('advancements.title', this.statsBody, button('ui.back', () => this.back(), { variant: 'quiet', id: 'btn-advancements-back' }));
+  }
+
+  private fillAdvancements(values: Record<string, number>): void {
+    const defs = this.actions.advancements();
+    let earned = 0;
+    const rows = defs.map((d) => {
+      const progress = advancementProgress(d, values);
+      if (progress >= 1) earned++;
+      return el(
+        'li',
+        { class: progress >= 1 ? 'advancement earned' : 'advancement' },
+        el('img', { src: this.actions.iconUrl(d.icon), alt: '', width: 32, height: 32 }),
+        el('div', {}, el('strong', { text: t(`advancement.${d.id}`) }), el('p', { class: 'hint', text: t(`advancement.${d.id}.hint`) })),
+        el('span', { class: 'advancement-state', text: progress >= 1 ? t('advancements.earned') : (d.count ?? 1) > 1 ? `${Math.floor(progress * 100)}%` : '' }),
+      );
+    });
+    this.statsBody?.replaceChildren(el('p', { text: t('advancements.count', { done: earned, total: defs.length }) }), el('ul', { class: 'advancement-list' }, ...rows));
+  }
+
   private pause(): HTMLElement {
     return this.panel(
       'pause.title',
       button('pause.resume', () => this.actions.resume(), { variant: 'primary', id: 'btn-resume' }),
+      button('pause.advancements', () => this.actions.openAdvancements(), { id: 'btn-pause-advancements' }),
       button('pause.stats', () => this.actions.openStats(), { id: 'btn-pause-stats' }),
       button('title.settings', () => this.open('settings'), { id: 'btn-pause-settings' }),
       button('pause.save', () => this.actions.saveNow()),
@@ -636,6 +666,7 @@ export class Screens {
             flag('showCoordinates', 'settings.show_coordinates'),
             flag('hudCrosshair', 'settings.show_crosshair'),
             flag('hudHotbar', 'settings.show_hotbar'),
+            flag('tutorialHints', 'settings.tutorial_hints'),
           ),
       },
       {
