@@ -129,7 +129,8 @@
       "mode": "fixed",
       "light": 0.0,
       "stars": 0.0,
-      "clouds": false
+      "clouds": false,
+      "glow": 0.7
     },
     "buildMinY": 1,
     "buildMaxY": 127,

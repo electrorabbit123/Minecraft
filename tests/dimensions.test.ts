@@ -124,8 +124,8 @@ test('portals: a lit frame carries you to the Cinderdeep at an eighth of the dis
   buildFrame(h, fx, fy, fz);
   c.send({ t: 'command', text: '/give firestriker' });
   await h.run(1);
-  // An incomplete frame just catches fire; a complete one fills with rift.
-  c.send({ t: 'use', x: fx, y: fy - 1, z: fz });
+  // Struck on a side pillar, whose nearest open side is outside the frame.
+  c.send({ t: 'use', x: fx - 1, y: fy + 1, z: fz });
   await h.run(2);
   assert.equal(content().blocks.defOf(h.server.world.getState(fx, fy, fz)).id, 'lw:rift', 'the opening filled with rift');
   assert.equal(content().blocks.getProperty(h.server.world.getState(fx + 1, fy + 2, fz), 'axis'), 'x');

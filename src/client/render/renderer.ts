@@ -262,6 +262,7 @@ export class Renderer {
     gl.uniformMatrix4fv(p.loc('uViewProj'), false, viewProj);
     gl.uniform1f(p.loc('uSkyLight'), frame.sky.skyLight);
     gl.uniform3fv(p.loc('uAmbient'), frame.sky.ambient);
+    gl.uniform1f(p.loc('uGlow'), frame.sky.glow);
     gl.uniform3f(p.loc('uFogColor'), fogColor[0]!, fogColor[1]!, fogColor[2]!);
     gl.uniform2f(p.loc('uFog'), fogStart, fogEnd);
     gl.uniform1f(p.loc('uGamma'), frame.gamma);
@@ -500,6 +501,7 @@ export class Renderer {
     gl.uniform3fv(p.loc('uSunDir'), sky.sunDir[1] > 0 ? sky.sunDir : sky.moonDir);
     gl.uniform1f(p.loc('uSkyLight'), sky.skyLight);
     gl.uniform3fv(p.loc('uAmbient'), sky.ambient);
+    gl.uniform1f(p.loc('uGlow'), sky.glow);
     gl.uniform3fv(p.loc('uFogColor'), fogColor);
     gl.uniform2f(p.loc('uFog'), fogStart, fogEnd);
     gl.uniform1f(p.loc('uGamma'), frame.gamma);

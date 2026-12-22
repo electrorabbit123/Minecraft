@@ -147,6 +147,12 @@ try {
 
   /* ---- place it and open it ---- */
   step = 'place and open workbench';
+  // Flat ground for everything that follows: the fixed aims below must not depend on the terrain.
+  const flat = await page.evaluate(`(() => { const b = ${g}.body; return { x: Math.floor(b.x), y: Math.floor(b.y) + 20, z: Math.floor(b.z) }; })()`);
+  await page.evaluate(`${g}.sendCommand('/fill ${flat.x - 8} ${flat.y} ${flat.z - 8} ${flat.x + 8} ${flat.y + 6} ${flat.z + 8} air')`);
+  await page.evaluate(`${g}.sendCommand('/fill ${flat.x - 8} ${flat.y - 1} ${flat.z - 8} ${flat.x + 8} ${flat.y - 1} ${flat.z + 8} grass_block')`);
+  await page.evaluate(`${g}.sendCommand('/tp ${flat.x + 0.5} ${flat.y} ${flat.z + 0.5}')`);
+  await page.waitForFunction(`${g}.body.y >= ${flat.y} && ${g}.body.onGround`, undefined, { timeout: 15_000 });
   const wbSlot = await page.evaluate(`${g}.inventory.findIndex((s) => s && s.item === 'lw:workbench')`);
   await page.keyboard.press(`Digit${wbSlot + 1}`);
   await look(0.3, -0.75);

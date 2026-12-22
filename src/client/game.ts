@@ -1286,7 +1286,7 @@ export class ClientGame {
     this.scheduler.update(camX, camY, camZ);
 
     // Sky follows the server clock, advanced smoothly between its updates.
-    const elapsedTicks = this.timeFrozen ? 0 : Math.min(40, (now - this.dayTimeAt) / this.tickMs);
+    const elapsedTicks = this.timeFrozen ? 0 : clamp((now - this.dayTimeAt) / this.tickMs, 0, 40);
     const dayTime = this.dayTime + elapsedTicks;
     const bx = Math.floor(camX);
     const bz = Math.floor(camZ);
@@ -1301,7 +1301,7 @@ export class ClientGame {
     }
     const sky =
       this.dim.sky.mode === 'fixed'
-        ? computeFixedSky(this.dim.sky.light ?? 1, this.dim.sky.stars ?? 0, this.skyColor, this.fogColor)
+        ? computeFixedSky(this.dim.sky.light ?? 1, this.dim.sky.stars ?? 0, this.dim.sky.glow ?? 0, this.skyColor, this.fogColor)
         : computeSky(dayFraction(dayTime, this.dayLength), Math.floor(dayTime / this.dayLength), this.skyColor, this.fogColor);
     this.applyWeatherToSky(sky, now, dt);
 
@@ -1423,7 +1423,8 @@ export class ClientGame {
         this.creatures.delete(id);
         continue;
       }
-      const k = Math.min(1, (now - c.updatedAt) / this.tickMs);
+      // `now` is when the frame began, which can be before the latest update arrived: never go below 0.
+      const k = clamp((now - c.updatedAt) / this.tickMs, 0, 1);
       const x = c.px + (c.x - c.px) * k;
       const y = c.py + (c.y - c.py) * k;
       const z = c.pz + (c.z - c.pz) * k;
@@ -1441,13 +1442,15 @@ export class ClientGame {
       c.rz = z;
       if (Math.abs(x - camX) > 100 || Math.abs(z - camZ) > 100) continue;
       const light = this.world.getLight(Math.floor(x), Math.floor(y + c.def.height * 0.5), Math.floor(z));
-      const dying = c.dyingAt === null ? 0 : Math.min(1, (now - c.dyingAt) / (DEATH_MS * 0.6));
+      const dying = c.dyingAt === null ? 0 : clamp((now - c.dyingAt) / (DEATH_MS * 0.6), 0, 1);
       const swing = now - c.attackAt < 350 ? Math.sin(((now - c.attackAt) / 350) * Math.PI) : 0;
-      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200, lying: c.sleeping === true }, light >> 4, light & 15);
+      // Bosses and their crystals glow: they must stand out against a night sky.
+      const block = c.def.boss || c.def.stationary ? 15 : light & 15;
+      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200, lying: c.sleeping === true }, light >> 4, block);
     }
     // Projectiles: a thin shaft pointing along its flight.
     for (const pr of this.projectiles.values()) {
-      const t = Math.min(2, (now - pr.at) / this.tickMs);
+      const t = clamp((now - pr.at) / this.tickMs, 0, 2);
       const x = pr.x + pr.vx * t;
       const y = pr.y + pr.vy * t;
       const z = pr.z + pr.vz * t;
@@ -1541,7 +1544,7 @@ export class ClientGame {
     const time = this.settings.reducedMotion ? 0 : now / 1000;
     for (const [id, e] of this.entities) {
       // Server positions arrive each tick; blend from the previous one over one tick.
-      const k = Math.min(1, (now - e.updatedAt) / this.tickMs);
+      const k = clamp((now - e.updatedAt) / this.tickMs, 0, 1);
       const x = e.px + (e.x - e.px) * k;
       const y = e.py + (e.y - e.py) * k;
       const z = e.pz + (e.z - e.pz) * k;

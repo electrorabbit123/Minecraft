@@ -54,6 +54,7 @@ uniform float uAlphaTest;
 uniform vec3 uSunDir;
 uniform float uSkyLight;
 uniform vec3 uAmbient;
+uniform float uGlow;      // light everything gets in a realm without a sky (0 elsewhere)
 uniform vec3 uFogColor;
 uniform vec2 uFog;        // start, end distance
 uniform float uGamma;
@@ -84,7 +85,7 @@ void main() {
   float blk = curve(vLight.y);
   vec3 skyCol = sky * uAmbient * mix(faceShade, sunShade, 0.55);
   vec3 blkCol = blk * vec3(1.0, 0.87, 0.70) * faceShade;
-  vec3 light = max(max(skyCol, blkCol), vec3(0.028));
+  vec3 light = max(max(skyCol, blkCol), vec3(max(0.028, uGlow * faceShade)));
   float ao = mix(0.42, 1.0, vLight.z);
   rgb *= light * ao;
   float f = clamp((vDist - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);
@@ -202,6 +203,7 @@ in float vDist;
 uniform sampler2D uTex;
 uniform float uSkyLight;
 uniform vec3 uAmbient;
+uniform float uGlow;      // light everything gets in a realm without a sky (0 elsewhere)
 uniform vec3 uFogColor;
 uniform vec2 uFog;
 uniform float uGamma;
@@ -210,7 +212,7 @@ float curve(float l) { return l / (4.0 - 3.0 * l); }
 void main() {
   vec4 t = texture(uTex, vUv);
   if (t.a < 0.35) discard;
-  vec3 light = max(max(curve(vLight.x) * uSkyLight * uAmbient * 0.86, curve(vLight.y) * vec3(1.0, 0.87, 0.70) * 0.86), vec3(0.028));
+  vec3 light = max(max(curve(vLight.x) * uSkyLight * uAmbient * 0.86, curve(vLight.y) * vec3(1.0, 0.87, 0.70) * 0.86), vec3(max(0.028, uGlow * 0.86)));
   vec3 rgb = t.rgb * light;
   float f = clamp((vDist - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);
   rgb = mix(rgb, uFogColor, f * f);

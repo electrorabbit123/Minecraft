@@ -82,7 +82,6 @@
   "command.worldborder.reset": "The border is back to its usual size ({radius} blocks).",
   "border.pushed": "You were outside the world border and have been moved back inside.",
   "portal.lit": "The frame fills with a shimmering rift.",
-  "portal.frame_invalid": "This frame is not complete: a rectangle of scorchstone, at least 2 wide and 3 tall inside.",
   "portal.built": "A new rift opened where you arrived.",
   "gate.opened": "The ring of gate frames awakens. The way to the Stillvoid is open.",
   "gate.incomplete": "The gate needs a complete ring of 12 gate frames around an open 3 by 3 space.",

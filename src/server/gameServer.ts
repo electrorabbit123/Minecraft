@@ -1346,13 +1346,14 @@ export class GameServer {
         // Light the open side of the block that faces the player.
         const eye = { x: player.x, y: player.y + this.content.physics.player.eyeHeight, z: player.z };
         const sides = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] as const;
-        const best = sides
+        const open = sides
           .map(([dx, dy, dz]) => ({ x: x + dx, y: y + dy, z: z + dz, d: Math.hypot(x + dx + 0.5 - eye.x, y + dy + 0.5 - eye.y, z + dz + 0.5 - eye.z) }))
           .filter((c) => this.world.getState(c.x, c.y, c.z) === blocks.airState)
-          .sort((a, b) => a.d - b.d)[0];
+          .sort((a, b) => a.d - b.d);
+        const best = open[0];
         if (!best) return;
-        // Inside a complete portal frame, the spark opens a rift instead of starting a fire.
-        if (!this.tryLightPortal(best.x, best.y, best.z) && !this.fire.ignite(best.x, best.y, best.z)) return;
+        // Striking any block of a complete portal frame opens a rift instead of starting a fire.
+        if (!open.some((c) => this.tryLightPortal(c.x, c.y, c.z)) && !this.fire.ignite(best.x, best.y, best.z)) return;
       }
       if (player.mode === 'survive') this.itemSystem.setHeld(player, applyWear(this.content.items, held, 1));
       return;

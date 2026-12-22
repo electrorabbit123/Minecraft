@@ -41,6 +41,8 @@ export interface DimensionSky {
   /** Fixed skies: how bright sky light is (0..1) and how visible the stars are (0..1). */
   readonly light?: number;
   readonly stars?: number;
+  /** Fixed skies: light every surface gets with no light source near (0..1). */
+  readonly glow?: number;
   readonly clouds: boolean;
 }
 

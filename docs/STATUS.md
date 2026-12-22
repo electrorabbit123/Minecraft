@@ -370,9 +370,7 @@ Known limitations
     a boss bar, state saved mid-fight, loot (Warden Core, star shards) and a gate home when it
     falls. /boss arena|spawn <boss> [phase]|clear|state is the test arena.
   - Rewards: Starglass (glowing glass) and the Drift Charm (slow falling in the off hand).
-  - Still to do: the Cinderdeep is far too dark (needs ambient light for realms without sky);
-    the Shardwarden is not visible on screen though the client knows it is there; browser
-    checks and screenshots; refresh the phone build.
+  - Still to do: finish the browser suites on this work and refresh the phone build.
 
 ## M9-M12: not started
 See docs/PLAN.md.

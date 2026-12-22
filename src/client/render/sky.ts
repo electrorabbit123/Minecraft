@@ -21,6 +21,8 @@ export interface SkyState {
   zenith: Rgb;
   horizon: Rgb;
   fog: Rgb;
+  /** Light every surface gets even with no light source near (realms without a sky). */
+  glow: number;
   /** 0..1 visibility of stars. */
   stars: number;
   /** Strength of the warm glow around a low sun. */
@@ -79,6 +81,7 @@ export const computeSky = (fraction: number, day: number, biomeSky: Rgb, biomeFo
     zenith,
     horizon,
     fog: horizon,
+    glow: 0,
     stars: clamp(1 - daylight * 1.6, 0, 1),
     sunGlow: twilight,
   };
@@ -89,7 +92,7 @@ export const computeSky = (fraction: number, day: number, biomeSky: Rgb, biomeFo
  * dimension, coloured by the biome, with stars as bright as the dimension says. The sun and moon
  * are put below the horizon so neither is drawn.
  */
-export const computeFixedSky = (light: number, stars: number, biomeSky: Rgb, biomeFog: Rgb): SkyState => {
+export const computeFixedSky = (light: number, stars: number, glow: number, biomeSky: Rgb, biomeFog: Rgb): SkyState => {
   const l = clamp(light, 0, 1);
   const zenith = scaleRgb(biomeSky, 0.35 + 0.55 * l);
   const horizon = mixRgb(biomeSky, biomeFog, 0.75);
@@ -102,6 +105,7 @@ export const computeFixedSky = (light: number, stars: number, biomeSky: Rgb, bio
     zenith,
     horizon,
     fog: horizon,
+    glow: clamp(glow, 0, 1),
     stars: clamp(stars, 0, 1),
     sunGlow: 0,
   };
