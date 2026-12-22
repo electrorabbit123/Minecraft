@@ -135,6 +135,15 @@ export const serializeVitals = (v: Vitals): Record<string, number> => ({ health:
 /** Points needed to go from `level` to the next one. */
 export const xpForLevel = (level: number): number => 10 + 3 * level;
 
+/** Total points left after spending whole levels; progress toward the next level is kept as a share. */
+export const spendLevels = (totalXp: number, levels: number): number => {
+  const { level, progress } = levelOf(totalXp);
+  const left = Math.max(0, level - levels);
+  let points = 0;
+  for (let l = 0; l < left; l++) points += xpForLevel(l);
+  return points + Math.floor(progress * xpForLevel(left));
+};
+
 /** Level and progress (0..1) toward the next level for a total point count. */
 export const levelOf = (totalXp: number): { level: number; progress: number } => {
   let level = 0;

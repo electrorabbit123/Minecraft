@@ -1474,9 +1474,9 @@ export class CreatureSystem {
   }
 
   /** A player's arrow, from the eye along the look direction. */
-  fireArrow(playerId: string, x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, power: number): Projectile {
+  fireArrow(playerId: string, x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, power: number, damageScale = 1): Projectile {
     const speed = 0.6 + power * 2.2;
-    return this.addProjectile('arrow', x + dirX * 0.4, y + dirY * 0.4, z + dirZ * 0.4, dirX * speed, dirY * speed, dirZ * speed, 1 + Math.round(power * power * 7), '', playerId);
+    return this.addProjectile('arrow', x + dirX * 0.4, y + dirY * 0.4, z + dirZ * 0.4, dirX * speed, dirY * speed, dirZ * speed, (1 + Math.round(power * power * 7)) * damageScale, '', playerId);
   }
 
   private addProjectile(kind: Projectile['kind'], x: number, y: number, z: number, vx: number, vy: number, vz: number, damage: number, fromCreature: string, fromPlayer: string): Projectile {

@@ -124,7 +124,7 @@ export const renderStack = (slot: HTMLElement, stack: WireStack | null, icons: B
   slot.replaceChildren();
   if (!stack) return;
   const url = stack.data?.banner ? icons.bannerUrl(stack.data.banner) : icons.url(stack.item);
-  if (url) slot.append(el('img', { src: url, alt: '', draggable: false }));
+  if (url) slot.append(el('img', { src: url, alt: '', draggable: false, class: stack.data?.runes ? 'runed' : '' }));
   if (stack.count > 1) slot.append(el('span', { class: 'count', text: String(stack.count) }));
   const max = items.get(stack.item)?.durability ?? 0;
   const damage = stack.data?.damage ?? 0;

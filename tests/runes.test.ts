@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import en from '../data/lang/en.json' with { type: 'json' };
+import { applyWear, breakTicks } from '../src/items/mining.ts';
+import { canMerge } from '../src/items/items.ts';
+import { RUNE_IDS, runeOffers, runeProtection } from '../src/items/runes.ts';
+import { MemoryStore } from '../src/server/save/store.ts';
+import { levelOf, spendLevels, xpForLevel } from '../src/survival/vitals.ts';
+import { Random } from '../src/core/rng.ts';
+import { content } from './helpers.ts';
+import { newWorld, openHarness } from './serverHarness.ts';
+
+test('runes: what fits, limits, exclusions, sanitising, and their effects', () => {
+  const { items, blocks, loot } = content();
+  const ids = (s: Parameters<typeof runeOffers>[1]): string[] => runeOffers(items, s).map((o) => o.id);
+  const pick = { item: 'lw:iron_pickaxe', count: 1 };
+  assert.deepEqual(ids(pick), ['swift', 'enduring', 'bounty', 'gentle']);
+  assert.deepEqual(ids({ ...pick, data: { runes: { bounty: 1 } } }), ['swift', 'enduring', 'bounty'], 'bounty rules out gentle');
+  assert.deepEqual(ids({ ...pick, data: { runes: { swift: 4, enduring: 3, gentle: 1 } } }), [], 'full');
+  assert.deepEqual(ids({ item: 'lw:iron_sword', count: 1, data: { runes: { keen: 1, searing: 2, enduring: 1 } } }), ['enduring', 'keen'], 'only raises once three are set');
+  assert.deepEqual(ids({ item: 'lw:cobble', count: 1 }), []);
+  const text = en as Record<string, string>;
+  for (const r of RUNE_IDS) assert.ok(text[`rune.${r}`] && text[`rune.${r}.effect`], r);
+
+  const clean = items.sanitize({ item: 'lw:iron_pickaxe', count: 1, data: { runes: { swift: 99, keen: 2, bounty: 1, gentle: 1, enduring: 1.5, nonsense: 3 } } });
+  assert.deepEqual(clean?.data?.runes, { swift: 4, bounty: 1 });
+  assert.equal(canMerge(pick, clean!), false);
+
+  const cond = { submerged: false, onGround: true };
+  const stone = blocks.stateOf('lw:stone');
+  assert.ok(breakTicks(blocks, items, stone, clean, cond) < breakTicks(blocks, items, stone, pick, cond));
+  const tough = { ...pick, data: { runes: { enduring: 3 } } };
+  assert.equal(applyWear(items, tough, 1, () => 0.9), tough, 'spared');
+  assert.equal(applyWear(items, tough, 1, () => 0.1)?.data?.damage, 1);
+  assert.ok(runeProtection([{ item: 'lw:iron_boots', count: 1, data: { runes: { featherstep: 3 } } }], true) < 0.5);
+  assert.equal(runeProtection([null, undefined], false), 1);
+  const ore = (enchantments: Record<string, number>): string[] => loot.blockDrops(blocks.stateOf('lw:iron_ore'), { random: new Random(1), enchantments }, true).map((s) => s.item);
+  assert.deepEqual(ore({ silk_touch: 1 }), ['lw:iron_ore']);
+  assert.deepEqual(ore({}), ['lw:raw_iron']);
+
+  const ten = Array.from({ length: 10 }, (_, l) => xpForLevel(l)).reduce((a, b) => a + b);
+  assert.equal(levelOf(spendLevels(ten, 3)).level, 7);
+  assert.equal(spendLevels(5, 3), Math.floor(0.5 * xpForLevel(0)));
+});
+
+test('a rune table sets a rune for levels and gold, and refuses what cannot be paid', async () => {
+  const store = new MemoryStore();
+  const id = await newWorld(store, 'runes', 'Runes', 'survive');
+  const h = await openHarness(store, id);
+  const c = await h.join();
+  await h.run(5);
+  const p = h.server.allPlayers[0]!;
+  const at = { x: Math.floor(p.x) + 1, y: Math.floor(p.y), z: Math.floor(p.z) };
+  h.server.setBlock(at.x, at.y, at.z, content().blocks.stateOf('lw:rune_table'));
+  p.items.inventory.slots[0] = { item: 'lw:iron_pickaxe', count: 1, data: { damage: 5 } };
+  p.items.inventory.slots[1] = { item: 'lw:gold_ingot', count: 2 };
+  c.send({ t: 'use', ...at });
+  await h.run(2);
+  const win = () => [...c.windows.values()].find((w) => w.kind === 'runes')!;
+  assert.ok(win(), 'the window opened');
+  c.send({ t: 'windowOp', window: win().window, op: 'shift', slot: win().ranges.hotbar![0], button: 0, hotbar: 0, all: false });
+  await h.run(2);
+  assert.equal(win().slots[0]?.item, 'lw:iron_pickaxe');
+  assert.ok(win().runes!.length === 4 && win().runes!.every((o) => !o.affordable), 'no levels yet');
+  c.send({ t: 'tradeSelect', window: win().window, index: 0 });
+  await h.run(2);
+  assert.equal(win().slots[0]?.data?.runes, undefined, 'refused');
+  p.items.xp = 500;
+  const level = levelOf(500).level;
+  c.send({ t: 'tradeSelect', window: win().window, index: 0 });
+  await h.run(2);
+  assert.deepEqual(win().slots[0]?.data, { damage: 5, runes: { swift: 1 } });
+  assert.equal(levelOf(p.items.xp).level, level - 3);
+  assert.equal(c.count('lw:gold_ingot'), 1);
+  c.send({ t: 'closeWindow', window: win().window });
+  await h.run(2);
+  assert.deepEqual(c.inventory.find((s) => s?.item === 'lw:iron_pickaxe')?.data?.runes, { swift: 1 }, 'handed back with its rune');
+  // Quitting with the item still on the table must not lose it.
+  c.send({ t: 'use', ...at });
+  await h.run(2);
+  c.send({ t: 'windowOp', window: win().window, op: 'shift', slot: win().slots.findIndex((s) => s?.item === 'lw:iron_pickaxe'), button: 0, hotbar: 0, all: false });
+  await h.run(2);
+  assert.equal(win().slots[0]?.item, 'lw:iron_pickaxe');
+  await h.server.shutdown();
+  const again = await openHarness(store, id);
+  const back = await again.join();
+  await again.run(3);
+  assert.deepEqual(back.inventory.find((s) => s?.item === 'lw:iron_pickaxe')?.data?.runes, { swift: 1 }, 'saved with its rune');
+  await again.server.shutdown();
+});

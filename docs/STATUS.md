@@ -377,7 +377,12 @@ Known limitations
   so they need no save data and old worlds get credit. Announced once, listed under Pause >
   Advancements. The first eight are the tutorial: the next goal is shown at the top of the HUD in
   survival (Settings > Interface > Show tutorial goals). The statistics screen came with M3.
-- Still to do: enchanting, brewing, map, compass and waypoints.
+- Slice B (done): enchanting as runes. A Rune Table (scorchstone, azurite, a notebook) lists every
+  rune that fits the item on it, priced in experience levels and gold; no hidden randomness. Nine
+  runes (src/items/runes.ts): Swift, Enduring, Keen, Searing, Bounty, Gentle, Warding, Featherstep,
+  Force; at most three different ones per item. Kept through upgrades and saves. There are no rune
+  books and no way to take a rune off.
+- Still to do: brewing, map, compass and waypoints.
 
 ## M10-M12: not started
 See docs/PLAN.md.

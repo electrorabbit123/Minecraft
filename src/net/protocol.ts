@@ -10,8 +10,10 @@
  * check game rules (reach, permissions, rate limits). The client is never the authority on
  * anything but its own input.
  */
+import type { StackData } from '../items/items.ts';
+import type { RuneOffer } from '../items/runes.ts';
 import type { TradeView } from '../server/trading.ts';
-import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINES, SIGN_LINE_LENGTH, sanitizeBook, sanitizeSignLines, type BannerDesign, type BookData } from '../items/decor.ts';
+import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINES, SIGN_LINE_LENGTH, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
@@ -157,7 +159,7 @@ export interface WindowOpMsg {
   slots?: number[];
 }
 /** Recipe book: fill the open window's grid with a recipe's ingredients (`all` = as many as possible). */
-/** Choose a villager's offer in an open trade window (the payment is moved into place). */
+/** Choose a villager's offer in a trade window (the payment is moved into place), or a rune at a rune table. */
 export interface TradeSelectMsg {
   t: 'tradeSelect';
   window: number;
@@ -324,7 +326,7 @@ export interface PongMsg {
 export interface WireStack {
   item: string;
   count: number;
-  data?: { damage?: number; name?: string; banner?: BannerDesign; book?: BookData };
+  data?: StackData;
 }
 /** Full contents of the player's own inventory (41 slots) and the selected hotbar slot. */
 export interface InventoryMsg {
@@ -336,7 +338,7 @@ export interface InventoryMsg {
 export interface WindowMsg {
   t: 'window';
   window: number;
-  kind: 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade';
+  kind: 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes';
   slots: (WireStack | null)[];
   cursor: WireStack | null;
   ranges: Record<string, [number, number]>;
@@ -345,6 +347,8 @@ export interface WindowMsg {
   burn?: number;
   /** Trade windows: the villager's offers, level and experience. */
   trade?: TradeView;
+  /** Rune tables: what can be set into the item, in the order tradeSelect picks from. */
+  runes?: (RuneOffer & { affordable: boolean })[];
 }
 /** The player's own vitals, sent when they change. */
 export interface VitalsMsg {

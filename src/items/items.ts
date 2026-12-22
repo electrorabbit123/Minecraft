@@ -6,6 +6,7 @@
  * as remaining durability. Stacks are plain objects so they serialise and cross threads unchanged.
  */
 import { sanitizeBanner, sanitizeBook, type BannerDesign, type BookData } from './decor.ts';
+import { sanitizeRunes, type RuneId } from './runes.ts';
 import { ValidationReport } from '../core/errors.ts';
 import { Registry, isValidId } from '../core/registry.ts';
 import type { BlockRegistry } from '../blocks/registry.ts';
@@ -101,6 +102,8 @@ export interface StackData {
   banner?: BannerDesign;
   /** Pages, and once signed the title and author (notebooks and signed books). */
   book?: BookData;
+  /** Runes set into the item, by level. */
+  runes?: Partial<Record<RuneId, number>>;
 }
 
 export interface ItemStack {
@@ -228,6 +231,8 @@ export class ItemRegistry {
         const book = sanitizeBook(d.book);
         if (book) data.book = book;
       }
+      const runes = sanitizeRunes(def, d.runes);
+      if (runes) data.runes = runes;
       if (Object.keys(data).length > 0) stack.data = data;
     }
     return stack;
@@ -244,7 +249,7 @@ export const canMerge = (a: ItemStack, b: ItemStack): boolean => {
   if (a.item !== b.item) return false;
   const da = a.data ?? {};
   const db = b.data ?? {};
-  return da.damage === db.damage && da.name === db.name && JSON.stringify(da.banner ?? null) === JSON.stringify(db.banner ?? null) && JSON.stringify(da.book ?? null) === JSON.stringify(db.book ?? null);
+  return da.damage === db.damage && da.name === db.name && JSON.stringify(da.banner ?? null) === JSON.stringify(db.banner ?? null) && JSON.stringify(da.book ?? null) === JSON.stringify(db.book ?? null) && JSON.stringify(da.runes ?? null) === JSON.stringify(db.runes ?? null);
 };
 
 export const durabilityLeft = (reg: ItemRegistry, s: ItemStack): number | null => {

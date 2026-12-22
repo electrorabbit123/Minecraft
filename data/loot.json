@@ -1,4 +1,5 @@
 {
+ "blocks/rune_table": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:rune_table"}]}]},
  "blocks/stone": {
   "pools": [
    {
@@ -127,121 +128,12 @@
    }
   ]
  },
- "blocks/coal_ore": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:coal",
-      "functions": [
-       {
-        "function": "ore_bonus"
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
- "blocks/copper_ore": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:raw_copper",
-      "functions": [
-       {
-        "function": "set_count",
-        "min": 2,
-        "max": 4
-       },
-       {
-        "function": "ore_bonus"
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
- "blocks/iron_ore": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:raw_iron",
-      "functions": [
-       {
-        "function": "ore_bonus"
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
- "blocks/gold_ore": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:raw_gold",
-      "functions": [
-       {
-        "function": "ore_bonus"
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
- "blocks/azurite_ore": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:azurite",
-      "functions": [
-       {
-        "function": "ore_bonus"
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
- "blocks/glimmer_ore": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:glimmer_shard",
-      "functions": [
-       {
-        "function": "set_count",
-        "min": 1,
-        "max": 2
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
+ "blocks/coal_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:coal_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:coal", "functions": [{"function": "ore_bonus"}]}]}]}]},
+ "blocks/copper_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:copper_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:raw_copper", "functions": [{"function": "set_count", "min": 2, "max": 4}, {"function": "ore_bonus"}]}]}]}]},
+ "blocks/iron_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:iron_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:raw_iron", "functions": [{"function": "ore_bonus"}]}]}]}]},
+ "blocks/gold_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:gold_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:raw_gold", "functions": [{"function": "ore_bonus"}]}]}]}]},
+ "blocks/azurite_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:azurite_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:azurite", "functions": [{"function": "ore_bonus"}]}]}]}]},
+ "blocks/glimmer_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:glimmer_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:glimmer_shard", "functions": [{"function": "set_count", "min": 1, "max": 2}, {"function": "ore_bonus"}]}]}]}]},
  "blocks/glass": {
   "pools": [
    {
@@ -2046,8 +1938,8 @@
  "creatures/villager": {
   "pools": []
  },
-  "blocks/ember_ore": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:ember_shard", "functions": [{"function": "set_count", "min": 1, "max": 3}]}]}]},
-  "blocks/starshard_ore": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 1, "max": 2}]}]}]},
+  "blocks/ember_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:ember_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:ember_shard", "functions": [{"function": "set_count", "min": 1, "max": 3}, {"function": "ore_bonus"}]}]}]}]},
+  "blocks/starshard_ore": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:starshard_ore", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:star_shard", "functions": [{"function": "set_count", "min": 1, "max": 2}, {"function": "ore_bonus"}]}]}]}]},
   "blocks/emberstalk": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:emberstalk"}]}]},
   "blocks/ashgrass": {"pools": [{"rolls": 1, "entries": [{"type": "item", "item": "lw:ashgrass", "conditions": [{"condition": "silk_touch"}]}]}]},
   "blocks/pale_moss": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:pale_moss", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:voidstone"}]}]}]},

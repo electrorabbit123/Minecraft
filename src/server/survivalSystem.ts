@@ -5,6 +5,7 @@
  * What the client claims is never trusted for any of this: whether a player stands on ground, is
  * under water or has their head in a wall is worked out from the server's own world.
  */
+import { runeProtection } from '../items/runes.ts';
 import { isSpaceFree } from '../physics/collision.ts';
 import { AABB } from '../core/math.ts';
 import type { Random } from '../core/rng.ts';
@@ -180,6 +181,8 @@ export class SurvivalSystem {
   damage(p: SurvivalPlayer, amount: number, source: DamageSource, by?: string): number {
     if (p.dead) return 0;
     const armor = this.items.armorOf(p);
+    // Runes guard against whatever armor does, and featherstep against falls.
+    if (!DAMAGE_SOURCES[source].bypassArmor || source === 'fall') amount *= runeProtection(p.items.inventory.slots.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4), source === 'fall');
     const r = applyDamage(p.vitals, amount, source, { vulnerable: this.vulnerable(p), difficulty: this.difficulty, armor, damageTaken: p.effects.attributes.value('damage_taken') });
     if (r.dealt > 0) p.stats.add('damage_taken', Math.round(r.dealt * 10));
     if (r.armorWear > 0) this.wearArmor(p, r.armorWear);

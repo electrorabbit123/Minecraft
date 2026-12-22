@@ -8,6 +8,7 @@
  *
  * The host drives `tick()` at the fixed rate from data/physics.json (20 per second).
  */
+import { runeLevel } from '../items/runes.ts';
 import { DIR_NAMES, blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, dirFromYaw, isBlockPosValid, lookVector, type Direction, WORLD_LIMIT } from '../core/coords.ts';
 import { GameError, describeError } from '../core/errors.ts';
 import { getLogger } from '../core/log.ts';
@@ -861,7 +862,11 @@ export class GameServer {
         if (player.phase === 'playing') this.editSign(player, msg.x, msg.y, msg.z, msg.lines);
         break;
       case 'tradeSelect':
-        if (player.phase === 'playing') this.itemSystem.selectTrade(player, msg.window, msg.index);
+        if (player.phase !== 'playing') break;
+        if (this.itemSystem.setRune(player, msg.window, msg.index)) {
+          player.stats.add('runes_set');
+          this.playSound('portal', player.x, player.y + 1, player.z);
+        } else this.itemSystem.selectTrade(player, msg.window, msg.index);
         break;
       case 'book':
         if (player.phase === 'playing') this.writeBook(player, msg.pages, msg.title);
@@ -1282,7 +1287,7 @@ export class GameServer {
       this.setBlock(x, y, z, blocks.airState, player);
       player.stats.addFor('mined', blocks.defOf(state).id);
       const def = blocks.defOf(state);
-      for (const drop of this.content.loot.blockDrops(state, { random: this.random, tool: held }, canHarvest(items, def, held))) {
+      for (const drop of this.content.loot.blockDrops(state, { random: this.random, tool: held, enchantments: { silk_touch: runeLevel(held, 'gentle'), ore_bonus: runeLevel(held, 'bounty') } }, canHarvest(items, def, held))) {
         this.itemEntities.spawnAtBlock(drop, x, y, z, this.random);
       }
       this.survival.onDig(player);
@@ -1458,13 +1463,15 @@ export class GameServer {
     const cooldown = Math.max(1, Math.round(20 / (tool?.attackSpeed ?? 4)));
     const charge = Math.min(1, (this.tickCount - player.lastAttackTick) / cooldown);
     player.lastAttackTick = this.tickCount;
-    const base = tool?.damage ?? 1;
+    const base = (tool?.damage ?? 1) + runeLevel(held, 'keen');
     const amount = base * (0.2 + 0.8 * charge * charge) * (player.mode === 'build' ? 1 : 1);
     const dealt = this.creatures.damage(c, amount, { playerId: player.id, fromX: player.x, fromZ: player.z, knockback: 0.4 * (0.5 + 0.5 * charge) });
     if (dealt <= 0) {
       this.bosses.explainShield(c, player);
       return;
     }
+    const searing = runeLevel(held, 'searing');
+    if (searing > 0 && !c.def.fireproof) c.burning = Math.max(c.burning, searing * 80);
     player.stats.add('damage_dealt', Math.round(dealt * 10));
     addExhaustionFor(this.survival, player, 0.1);
     if (player.mode === 'survive' && held && tool) {
@@ -1686,7 +1693,7 @@ export class GameServer {
       this.itemSystem.setHeld(player, worn);
     }
     const look = lookVector(player.yaw, player.pitch);
-    this.creatures.fireArrow(player.id, player.x, player.y + this.content.physics.player.eyeHeight, player.z, look.x, look.y, look.z, power);
+    this.creatures.fireArrow(player.id, player.x, player.y + this.content.physics.player.eyeHeight, player.z, look.x, look.y, look.z, power, 1 + 0.25 * runeLevel(held, 'force'));
   }
 
   /** Night (the sun well below the horizon) or a thunderstorm. */

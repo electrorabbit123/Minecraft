@@ -5,8 +5,9 @@
 import type { RecipeBook } from '../crafting/recipes.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_MAIN, PLAYER_OFFHAND, Window, type OutputProvider, type SlotRef } from './inventory.ts';
 import type { ItemRegistry, ItemStack } from './items.ts';
+import { RUNE_IDS, RUNES } from './runes.ts';
 
-export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade';
+export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes';
 
 export interface WindowLayout {
   kind: WindowKind;
@@ -66,6 +67,14 @@ export const workbenchWindow = (id: number, items: ItemRegistry, book: RecipeBoo
 export const chestWindow = (id: number, items: ItemRegistry, inv: Container, chest: Container, kind: 'chest' | 'dispenser' | 'dropper' | 'hopper' = 'chest'): { window: Window; layout: WindowLayout } => {
   const refs: SlotRef[] = [...chest.slots.map((_, i) => ({ container: chest, index: i, role: 'normal' as const, group: 'container' })), ...playerSlots(inv, false)];
   return { window: new Window(id, items, refs), layout: { kind, ranges: { container: [0, chest.size], storage: [chest.size, chest.size + 27], hotbar: [chest.size + 27, chest.size + 36] } } };
+};
+
+/** Rune table: the item 0, storage [1,28), hotbar [28,37). Runes are chosen from a list beside it. */
+export const runeWindow = (id: number, items: ItemRegistry, inv: Container): { window: Window; layout: WindowLayout } => {
+  const refs: SlotRef[] = [{ container: new Container(1), index: 0, role: 'input', group: 'container' }, ...playerSlots(inv, false)];
+  const window = new Window(id, items, refs);
+  window.accepts = (slot, stack) => slot !== 0 || RUNE_IDS.some((r) => RUNES[r].fits(items.require(stack.item)));
+  return { window, layout: { kind: 'runes', ranges: { input: [0, 1], storage: [1, 28], hotbar: [28, 37] } } };
 };
 
 /** Furnace: input 0, fuel 1, output 2 (take-only), storage [3,30), hotbar [30,39). */

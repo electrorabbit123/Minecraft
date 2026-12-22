@@ -6,13 +6,15 @@
  * through addToPlayer (merge-then-fill). Clients never write inventory state; they send ops and
  * receive the resulting contents.
  */
+import { RUNE_MATERIAL, runeOffers, type RuneOffer } from '../items/runes.ts';
+import { levelOf, spendLevels } from '../survival/vitals.ts';
 import { tradeWindow, type Trading } from './trading.ts';
 import type { VillagerState } from './creatureSystem.ts';
 import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
 import type { GameContent } from '../content/content.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
 import { ARMOR_SLOTS, armorTotals, cloneStack, type ItemStack } from '../items/items.ts';
-import { chestWindow, furnaceWindow, playerWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
+import { chestWindow, furnaceWindow, playerWindow, runeWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
 import type { Window } from '../items/inventory.ts';
 import { recipePlan } from '../crafting/recipeFill.ts';
 import type { EntitySpawnMsg, ServerMessage, WindowOpMsg, WireStack } from '../net/protocol.ts';
@@ -194,6 +196,10 @@ export class ItemSystem {
       this.open(p, (id) => workbenchWindow(id, items, recipes, p.items.inventory, p.items.grid3), null, { x, y, z });
       return true;
     }
+    if (def.interaction === 'runes') {
+      this.open(p, (id) => runeWindow(id, items, p.items.inventory), null, { x, y, z });
+      return true;
+    }
     if (!def.blockEntity) return false;
     const be = this.blockEntities.ensureFor(x, y, z);
     if (!be || be.type === 'sign' || be.type === 'banner') return false;
@@ -225,6 +231,39 @@ export class ItemSystem {
   /** Marks windows onto this storage as changed (something else moved items in or out). */
   containerChanged(players: readonly ItemPlayer[], container: Container): void {
     for (const p of players) for (const w of p.items.windows.values()) if (w.source === container) w.dirty = true;
+  }
+
+  /** Rune table offers for the item in the window, with whether the player can pay. */
+  private runeOffersFor(p: ItemPlayer, window: Window): (RuneOffer & { affordable: boolean })[] {
+    const level = levelOf(p.items.xp).level;
+    const gold = p.items.inventory.slots.reduce((n, s) => n + (s?.item === RUNE_MATERIAL ? s.count : 0), 0);
+    const slot = window.slots[0]!;
+    return runeOffers(this.content.items, slot.container.slots[slot.index]).map((o) => ({ ...o, affordable: level >= o.levels && gold >= o.gold }));
+  }
+
+  /** Sets the chosen rune into the item on the table and takes its price. */
+  setRune(p: ItemPlayer, windowId: number, index: number): boolean {
+    const open = p.items.windows.get(windowId);
+    if (open?.layout.kind !== 'runes') return false;
+    const offer = this.runeOffersFor(p, open.window)[index];
+    if (!offer?.affordable) return false;
+    const inv = p.items.inventory;
+    let due = offer.gold;
+    for (let i = 0; i < inv.size && due > 0; i++) {
+      const s = inv.slots[i];
+      if (s?.item !== RUNE_MATERIAL) continue;
+      const n = Math.min(s.count, due);
+      inv.slots[i] = s.count > n ? { ...s, count: s.count - n } : null;
+      due -= n;
+    }
+    p.items.xp = spendLevels(p.items.xp, offer.levels);
+    const { container, index: at } = open.window.slots[0]!;
+    const stack = container.slots[at]!;
+    container.slots[at] = { ...stack, data: { ...stack.data, runes: { ...stack.data?.runes, [offer.id]: offer.level } } };
+    container.markChanged();
+    inv.markChanged();
+    open.dirty = true;
+    return true;
   }
 
   /** Trading (installed by the server). */
@@ -347,7 +386,7 @@ export class ItemSystem {
     if (!open) return;
     p.items.windows.delete(windowId);
     if (open.be?.type === 'chest') this.removeViewer(open.be, p.id);
-    for (const s of open.window.takeLoose('crafting')) this.give(p, s);
+    for (const s of open.window.takeLoose(open.layout.kind === 'runes' ? 'container' : 'crafting')) this.give(p, s);
     p.send({ t: 'windowClosed', window: windowId });
   }
 
@@ -384,6 +423,7 @@ export class ItemSystem {
           cursor: wire(snap.cursor),
           ranges: w.layout.ranges,
           ...(st ? { progress: st.progressTotal > 0 ? st.progress / st.progressTotal : 0, burn: st.burnTotal > 0 ? st.burnLeft / st.burnTotal : 0 } : {}),
+          ...(w.layout.kind === 'runes' ? { runes: this.runeOffersFor(p, w.window) } : {}),
           ...(w.trade && this.trading ? { trade: this.trading.describe(w.trade.villager, w.trade.selected) } : {}),
         });
       }

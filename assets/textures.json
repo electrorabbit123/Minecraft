@@ -571,6 +571,8 @@
   ],
   "seed": 101
  },
+ "rune_table_top": {"gen": "framed", "base": "scorchstone", "colors": ["#3a2a5a", "#6fd8e8"], "seed": 1230, "feature": "eye"},
+ "rune_table_side": {"gen": "framed", "base": "scorchstone", "colors": ["#3a2a5a", "#6fd8e8", "#a8f0ff"], "seed": 1231, "feature": "latch"},
  "workbench_top": {
   "gen": "framed",
   "base": "alder_planks",

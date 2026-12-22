@@ -11,6 +11,7 @@
  */
 import type { BlockDef, BlockRegistry } from '../blocks/registry.ts';
 import type { ItemRegistry, ItemStack } from './items.ts';
+import { runeLevel } from './runes.ts';
 
 export interface MiningConditions {
   submerged: boolean;
@@ -43,7 +44,8 @@ export const breakTicks = (blocks: BlockRegistry, items: ItemRegistry, state: nu
   if (def.hardness < 0) return UNBREAKABLE;
   if (def.hardness === 0) return 0;
   const tool = toolOf(items, held);
-  let speed = isEffective(items, def, held) && tool ? tool.speed : 1;
+  const swift = runeLevel(held, 'swift');
+  let speed = isEffective(items, def, held) && tool ? tool.speed + (swift > 0 ? swift * swift + 1 : 0) : 1;
   speed *= cond.speedMultiplier ?? 1;
   if (cond.submerged) speed *= 0.2;
   if (!cond.onGround) speed *= 0.2;
@@ -68,9 +70,12 @@ export const wearFor = (items: ItemRegistry, held: ItemStack | null, action: 'mi
  * Applies wear to a stack. Returns the updated stack, or null when it breaks (the caller removes
  * it atomically in the same inventory change).
  */
-export const applyWear = (items: ItemRegistry, stack: ItemStack, amount: number): ItemStack | null => {
+export const applyWear = (items: ItemRegistry, stack: ItemStack, amount: number, random: () => number = Math.random): ItemStack | null => {
   const max = items.get(stack.item)?.durability ?? 0;
   if (max <= 0 || amount <= 0) return stack;
+  // Enduring: at level n only one use in n + 1 wears the item.
+  const enduring = runeLevel(stack, 'enduring');
+  if (enduring > 0 && random() * (enduring + 1) >= 1) return stack;
   const damage = (stack.data?.damage ?? 0) + amount;
   if (damage >= max) return null;
   return { ...stack, data: { ...stack.data, damage } };

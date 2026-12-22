@@ -12,6 +12,7 @@
   { "id": "armor", "icon": "lw:iron_cuirass", "stats": ["crafted:lw:copper_cuirass", "crafted:lw:iron_cuirass", "crafted:lw:azurite_cuirass"] },
   { "id": "azurite", "icon": "lw:azurite", "stats": ["mined:lw:azurite_ore"] },
   { "id": "glimmer", "icon": "lw:glimmer_pickaxe", "stats": ["crafted:lw:glimmer_pickaxe", "crafted:lw:glimmer_axe", "crafted:lw:glimmer_shovel", "crafted:lw:glimmer_hoe", "crafted:lw:glimmer_sword", "crafted:lw:glimmer_helm", "crafted:lw:glimmer_cuirass", "crafted:lw:glimmer_greaves", "crafted:lw:glimmer_boots"] },
+  { "id": "runes", "icon": "lw:rune_table", "stats": ["runes_set"] },
   { "id": "fight", "icon": "lw:stone_sword", "stats": ["creatures_killed"] },
   { "id": "hunter", "icon": "lw:azurite_sword", "stats": ["creatures_killed"], "count": 50 },
   { "id": "fish", "icon": "lw:fishing_pole", "stats": ["fish_caught"] },

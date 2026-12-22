@@ -36,6 +36,7 @@ const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
   dropper: [['container', 3, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   hopper: [['container', 5, 'inventory.contents'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   trade: [['payment', 2, 'trade.payment'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  runes: [['input', 1, 'runes.item'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   furnace: [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
 };
 
@@ -125,6 +126,17 @@ export class InventoryView {
     );
   }
 
+  /** What a rune table can set into the item on it. */
+  private renderRunes(msg: WindowMsg): void {
+    const list = (msg.runes ?? []).map((o, i) => {
+      const name = t('runes.level', { name: t(`rune.${o.id}`), level: o.level });
+      const b = el('button', { type: 'button', class: 'rune-offer', disabled: !o.affordable }, el('strong', { text: name }), el('span', { text: t(`rune.${o.id}.effect`) }), el('em', { text: t('runes.cost', { levels: o.levels, gold: o.gold }) }));
+      b.addEventListener('click', () => this.actions.selectTrade(i));
+      return b;
+    });
+    this.offers.replaceChildren(el('h2', { text: t('runes.choices') }), list.length > 0 ? el('div', { class: 'trade-list' }, ...list) : el('p', { class: 'hint', text: t(msg.slots[0] ? 'runes.none' : 'runes.empty') }));
+  }
+
   private build(msg: WindowMsg): void {
     this.kind = msg.kind;
     this.slotEls.clear();
@@ -146,11 +158,12 @@ export class InventoryView {
       if (range === 'grid' || (msg.kind === 'furnace' && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
     }
     if (msg.kind === 'furnace') top.append(this.gauges);
-    panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : 'inventory.hint') }));
-    // Trade windows show the villager's offers where the recipe book would be.
-    const side = msg.kind === 'trade' ? this.offers : this.book.root;
-    if (msg.kind === 'trade') this.book.toggle.hidden = true;
-    else this.book.toggle.hidden = false;
+    panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : msg.kind === 'runes' ? 'runes.hint' : 'inventory.hint') }));
+    // Trade windows and rune tables show their choices where the recipe book would be.
+    const choices = msg.kind === 'trade' || msg.kind === 'runes';
+    const side = choices ? this.offers : this.book.root;
+    this.offers.setAttribute('aria-label', t(msg.kind === 'runes' ? 'runes.choices' : 'trade.offers'));
+    this.book.toggle.hidden = choices;
     this.root.replaceChildren(el('div', { class: 'inv-layout' }, side, panel), this.cursorEl, this.tooltip);
   }
 
@@ -323,6 +336,7 @@ export class InventoryView {
     }
     const book = stack.data?.book;
     if (book?.title) lines.push(el('span', { class: 'tooltip-extra', text: `${book.title} — ${t('book.by', { author: book.author ?? '?' })}` }));
+    for (const [id, level] of Object.entries(stack.data?.runes ?? {})) lines.push(el('span', { class: 'tooltip-extra', text: t('runes.level', { name: t(`rune.${id}`), level }) }));
     if (def?.tool) {
       lines.push(el('span', { text: t('tooltip.mining_tier', { tier: t(`tier.${def.tool.tier}`) }) }));
       lines.push(el('span', { text: t('tooltip.damage', { damage: def.tool.damage }) }));
@@ -360,6 +374,7 @@ export class InventoryView {
     this.renderGhost();
     this.renderDrag();
     if (msg.kind === 'trade' && msg.trade) this.renderOffers(msg.trade);
+    if (msg.kind === 'runes') this.renderRunes(msg);
     if (msg.kind === 'furnace') {
       this.gauges.hidden = false;
       const pct = (v: number | undefined): string => `${Math.round((v ?? 0) * 100)}%`;
