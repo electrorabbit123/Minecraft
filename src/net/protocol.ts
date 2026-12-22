@@ -41,6 +41,8 @@ export interface HelloMsg {
 export interface MoveMsg {
   t: 'move';
   seq: number;
+  /** `id` of the last position message applied. Moves made before the client saw the latest one are ignored. */
+  ack: number;
   x: number;
   y: number;
   z: number;
@@ -258,6 +260,7 @@ export interface RejectMsg {
 /** Authoritative position: initial spawn, teleports, and corrections of rejected movement. */
 export interface PositionMsg {
   t: 'position';
+  id: number;
   x: number;
   y: number;
   z: number;
@@ -386,6 +389,16 @@ export interface CreatureSpawnMsg {
   tamed: boolean;
   /** Lying down (a villager asleep in bed). */
   sleeping?: boolean;
+  /** Another player (these have ids below zero): the name to show. */
+  name?: string;
+}
+/** What another player holds and how they stand. */
+export interface PlayerLookMsg {
+  t: 'playerLook';
+  id: number;
+  held: string | null;
+  crouching: boolean;
+  sleeping: boolean;
 }
 /** Batched creature positions: flat [id, x, y, z, yaw] records. */
 export interface CreatureMoveMsg {
@@ -605,6 +618,7 @@ export type ServerMessage =
   | ProjectileRemoveMsg
   | KnockbackMsg
   | CreatureSpawnMsg
+  | PlayerLookMsg
   | CreatureMoveMsg
   | CreatureRemoveMsg
   | CreatureEventMsg
@@ -670,11 +684,11 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (raw.token !== undefined && !isCleanText(raw.token, 64)) return null;
       return { t: 'hello', protocol: raw.protocol, content: raw.content, name: raw.name.trim(), viewDistance: raw.viewDistance, ...(raw.token !== undefined ? { token: raw.token } : {}) };
     case 'move':
-      if (!isInt(raw.seq, 0, Number.MAX_SAFE_INTEGER)) return null;
+      if (!isInt(raw.seq, 0, Number.MAX_SAFE_INTEGER) || !isInt(raw.ack, 0, Number.MAX_SAFE_INTEGER)) return null;
       if (!isNum(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isNum(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isNum(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
       if (!isNum(raw.yaw, -1e4, 1e4) || !isNum(raw.pitch, -Math.PI / 2 - 0.01, Math.PI / 2 + 0.01)) return null;
       if (typeof raw.onGround !== 'boolean' || !isInt(raw.flags, 0, 7)) return null;
-      return { t: 'move', seq: raw.seq, x: raw.x, y: raw.y, z: raw.z, yaw: raw.yaw, pitch: raw.pitch, onGround: raw.onGround, flags: raw.flags };
+      return { t: 'move', seq: raw.seq, ack: raw.ack, x: raw.x, y: raw.y, z: raw.z, yaw: raw.yaw, pitch: raw.pitch, onGround: raw.onGround, flags: raw.flags };
     case 'break':
       if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
       return { t: 'break', x: raw.x, y: raw.y, z: raw.z };
@@ -722,7 +736,7 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'leaveBed':
       return { t: 'leaveBed' };
     case 'attack':
-      if (!isInt(raw.id, 1, 2 ** 31)) return null;
+      if (!isInt(raw.id, -(2 ** 31), 2 ** 31) || raw.id === 0) return null;
       return { t: 'attack', id: raw.id };
     case 'interact':
       if (!isInt(raw.id, 1, 2 ** 31)) return null;

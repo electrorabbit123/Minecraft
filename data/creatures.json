@@ -2493,5 +2493,6 @@
     "tex": "shardwarden_shard"
    }
   ]
- }
+ },
+ {"id": "lw:player", "category": "passive", "health": 20, "width": 0.6, "height": 1.8, "speed": 0.1, "loot": "creatures/player", "model": [{"role": "body", "from": [-4, 11, -2], "to": [4, 22, 2], "tex": "player_tunic"}, {"role": "head", "pivot": [0, 22, 0], "from": [-3.5, 22, -3.5], "to": [3.5, 29, 3.5], "tex": "player_skin", "front": "player_face"}, {"role": "arm_l", "pivot": [-5.5, 20, 0], "from": [-7, 11, -1.5], "to": [-4, 22, 1.5], "tex": "player_sleeve"}, {"role": "arm_r", "pivot": [5.5, 20, 0], "from": [4, 11, -1.5], "to": [7, 22, 1.5], "tex": "player_sleeve"}, {"role": "leg_fl", "pivot": [-2, 11, 0], "from": [-4, 0, -2], "to": [0, 11, 2], "tex": "player_leg"}, {"role": "leg_fr", "pivot": [2, 11, 0], "from": [0, 0, -2], "to": [4, 11, 2], "tex": "player_leg"}]}
 ]

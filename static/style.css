@@ -497,3 +497,6 @@ img.runed { filter: drop-shadow(0 0 3px #6fd8e8); }
 .trade-stack img { width: 2rem; height: 2rem; image-rendering: pixelated; }
 .trade-stack .count { position: absolute; right: 0; bottom: 0; font-size: 0.75rem; text-shadow: 1px 1px 0 #000; }
 .trade-arrow { text-align: center; }
+
+/* Names over other players: placed by script, under the HUD. */
+.name-tag { position: absolute; left: 0; top: 0; pointer-events: none; padding: 0.05rem 0.4rem; background: rgba(12, 15, 19, 0.6); color: #fff; font-size: 0.85rem; white-space: nowrap; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }

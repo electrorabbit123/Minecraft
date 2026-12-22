@@ -467,7 +467,7 @@ class App {
         },
         onDeath: (cause, level, by) => {
           // Show the screen first so releasing the pointer is not taken as a request to pause.
-          this.screens.show('death', { cause, level, creature: by ? t(`creature.${by.replace(':', '.')}`) : '' });
+          this.screens.show('death', { cause, level, creature: by ? (this.content.creatures.get(by) ? t(`creature.${by.replace(':', '.')}`) : by) : '' });
           if (document.pointerLockElement) document.exitPointerLock();
         },
         onFatal: (key, detail) => this.fail(t(key), detail),

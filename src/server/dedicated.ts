@@ -43,6 +43,8 @@ export interface DedicatedConfig {
   difficulty: Difficulty;
   maxPlayers: number;
   viewDistance: number;
+  /** Whether players can hurt each other. */
+  pvp: boolean;
   /** Where worlds, player access and the audit log are kept. */
   dataDir: string;
   /** Certificate and key files (PEM). With both, the server speaks https and wss. */
@@ -59,6 +61,7 @@ export const DEFAULT_DEDICATED: DedicatedConfig = {
   difficulty: 'normal',
   maxPlayers: 8,
   viewDistance: 8,
+  pvp: true,
   dataDir: './server-data',
   tlsCert: '',
   tlsKey: '',
@@ -73,7 +76,7 @@ export const parseConfig = (raw: unknown): DedicatedConfig => {
     if (!Number.isInteger(c[key]) || c[key] < lo || c[key] > hi) problems.push(`"${key}" must be a whole number from ${lo} to ${hi}`);
   };
   for (const key of Object.keys(raw)) if (!(key in DEFAULT_DEDICATED)) problems.push(`"${key}" is not a setting`);
-  for (const [key, value] of Object.entries(DEFAULT_DEDICATED)) if (typeof value === 'string' && typeof c[key as keyof DedicatedConfig] !== 'string') problems.push(`"${key}" must be text`);
+  for (const [key, value] of Object.entries(DEFAULT_DEDICATED)) if (typeof value !== 'number' && typeof c[key as keyof DedicatedConfig] !== typeof value) problems.push(`"${key}" must be ${typeof value === 'string' ? 'text' : 'true or false'}`);
   int('port', 0, 65535);
   int('maxPlayers', 1, 100);
   int('viewDistance', MIN_VIEW_DISTANCE, MAX_VIEW_DISTANCE);
@@ -145,6 +148,7 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
     maxPlayers: config.maxPlayers,
     maxViewDistance: config.viewDistance,
     access,
+    pvp: config.pvp,
   });
 
   const files = staticFiles();

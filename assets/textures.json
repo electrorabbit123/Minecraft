@@ -1,4 +1,9 @@
 {
+  "player_skin": {"gen": "mottle", "colors": ["#9c6b48", "#a87652", "#b4825e"], "seed": 1501, "scale": 4, "density": 0.15},
+  "player_face": {"gen": "creature_face", "base": "player_skin", "colors": ["#1c2a30", "#f0ece4", "#6a4028"], "seed": 1502, "feature": "kind"},
+  "player_tunic": {"gen": "mottle", "colors": ["#8c3f2a", "#994a32", "#a6563c"], "seed": 1503, "scale": 2},
+  "player_sleeve": {"gen": "mottle", "colors": ["#c9b48a", "#d2be96", "#dac8a2"], "seed": 1504, "scale": 2},
+  "player_leg": {"gen": "mottle", "colors": ["#33404e", "#3b4a5a", "#445466"], "seed": 1505, "scale": 2},
  "item_compass": {"gen": "compass", "colors": ["#4a4a50", "#b8b8c0", "#e8e4d4", "#d83a2a", "#3a3a42"], "seed": 1260},
  "item_flask": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#c4dce4", "#d4e8ee"], "seed": 1240},
  "item_water_flask": {"gen": "flask", "colors": ["#9ab8c4", "#e4f4fa", "#8a5a32", "#3a6ad8", "#88a5e7"], "seed": 1240},

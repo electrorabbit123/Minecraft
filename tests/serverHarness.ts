@@ -1,5 +1,5 @@
 /** Drives a real GameServer through the wire protocol, with a minimal client that mirrors the world. */
-import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type WireStack } from '../src/net/protocol.ts';
+import { PROTOCOL_VERSION, type ClientMessage, type MoveMsg, type ServerMessage, type WireStack } from '../src/net/protocol.ts';
 import { LoopbackEndpoint, createLoopbackPair } from '../src/net/transport.ts';
 import { InlineChunkSource } from '../src/server/chunkSource.ts';
 import { GameServer, type ServerConfig } from '../src/server/gameServer.ts';
@@ -22,6 +22,8 @@ export class TestClient {
   notices: Extract<ServerMessage, { t: 'notice' }>[] = [];
   corrections = 0;
   seq = 0;
+  /** Last position message seen; every move acknowledges it. */
+  ack = 0;
   inventory: (WireStack | null)[] = [];
   selected = 0;
   readonly windows = new Map<number, Extract<ServerMessage, { t: 'window' }>>();
@@ -53,6 +55,7 @@ export class TestClient {
         break;
       case 'position':
         this.position = { x: msg.x, y: msg.y, z: msg.z };
+        this.ack = msg.id;
         if (msg.reason === 'correction') this.corrections++;
         break;
       case 'chunk':
@@ -121,8 +124,8 @@ export class TestClient {
     }
   }
 
-  send(msg: ClientMessage): void {
-    this.endpoint.send(msg);
+  send(msg: ClientMessage | Omit<MoveMsg, 'ack'>): void {
+    this.endpoint.send(msg.t === 'move' ? { ack: this.ack, ...msg } : msg);
   }
 
   hello(name = 'Tester', viewDistance = 2): void {

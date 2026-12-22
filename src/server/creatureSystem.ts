@@ -252,7 +252,9 @@ export class CreatureSystem {
   /** A creature was bred by a player (experience). */
   onBred: ((playerId: string) => void) | null = null;
   /** A creature hit a player in melee, or a projectile hit a player. The server applies it. */
-  onHitPlayer: ((playerId: string, damage: number, by: string, kind: 'creature' | 'projectile', fromX: number, fromZ: number) => void) | null = null;
+  /** Whether players' arrows can hit other players. */
+  pvp = true;
+  onHitPlayer: ((playerId: string, damage: number, by: string, kind: 'creature' | 'projectile' | 'player_shot', fromX: number, fromZ: number) => void) | null = null;
   readonly projectiles = new Map<number, Projectile>();
   private nextProjectileId = 1;
   private readonly projectilesRemoved: number[] = [];
@@ -1513,7 +1515,7 @@ export class CreatureSystem {
       let bestT = travel;
       let victim: { player?: CreaturePlayer; creature?: Creature } | null = null;
       for (const p of players) {
-        if (p.dead || p.mode === 'spectate' || p.id === pr.fromPlayer || pr.fromPlayer) continue;
+        if (p.dead || p.mode === 'spectate' || p.id === pr.fromPlayer || (pr.fromPlayer && !this.pvp)) continue;
         const t = segmentBox(pr, len, p.x, p.y, p.z, 0.6, 1.8);
         if (t < bestT) {
           bestT = t;
@@ -1530,7 +1532,7 @@ export class CreatureSystem {
         }
       }
       if (victim?.player) {
-        this.onHitPlayer?.(victim.player.id, pr.damage, pr.fromCreature, 'projectile', pr.x - pr.vx, pr.z - pr.vz);
+        this.onHitPlayer?.(victim.player.id, pr.damage, pr.fromPlayer || pr.fromCreature, pr.fromPlayer ? 'player_shot' : 'projectile', pr.x - pr.vx, pr.z - pr.vz);
         this.removeProjectile(pr.id);
         continue;
       }

@@ -71,6 +71,8 @@ export const DAMAGE_SOURCES = {
   poison: { bypassArmor: true, bypassMode: false, death: 'poison' },
   magma: { bypassArmor: false, bypassMode: false, death: 'magma' },
   creature: { bypassArmor: false, bypassMode: false, death: 'creature' },
+  player: { bypassArmor: false, bypassMode: false, death: 'player' },
+  player_shot: { bypassArmor: false, bypassMode: false, death: 'player_shot' },
   burn: { bypassArmor: true, bypassMode: false, death: 'burn' },
   explosion: { bypassArmor: false, bypassMode: false, death: 'explosion' },
   projectile: { bypassArmor: false, bypassMode: false, death: 'projectile' },

@@ -100,6 +100,10 @@ export interface ClientCreature {
   tamed: boolean;
   /** A villager asleep in bed (drawn lying down). */
   sleeping?: boolean;
+  /** Another player: their name, what they hold, and whether they crouch. */
+  name?: string;
+  held?: string | null;
+  crouching?: boolean;
 }
 
 /** Reach for hitting creatures in survival. */
@@ -253,6 +257,8 @@ export class ClientGame {
   private lastFrame = 0;
   private tickMs = 50;
   private seq = 0;
+  /** The server's last position message, acknowledged by every move. */
+  private positionId = 0;
   private lastSent = '';
   private ticksSinceSend = 0;
   private nextEditAt = 0;
@@ -458,6 +464,42 @@ export class ClientGame {
     }
   }
 
+  /** Where a point (relative to the camera) is on the canvas in CSS pixels, or null behind the camera. */
+  private toScreen(px: number, py: number, pz: number): [number, number] | null {
+    const m = this.renderer.lastViewProj;
+    if (!m) return null;
+    const cw = m[3]! * px + m[7]! * py + m[11]! * pz + m[15]!;
+    if (cw <= 0.1) return null;
+    return [(((m[0]! * px + m[4]! * py + m[8]! * pz + m[12]!) / cw) * 0.5 + 0.5) * this.canvas.clientWidth, (1 - (((m[1]! * px + m[5]! * py + m[9]! * pz + m[13]!) / cw) * 0.5 + 0.5)) * this.canvas.clientHeight];
+  }
+
+  private readonly nameTags = new Map<number, HTMLElement>();
+
+  /** Names over the other players in sight. Crouching hides a name. */
+  private drawNames(camX: number, camY: number, camZ: number): void {
+    for (const [id, tag] of this.nameTags) {
+      if (this.running && this.creatures.has(id)) continue;
+      tag.remove();
+      this.nameTags.delete(id);
+    }
+    for (const c of this.creatures.values()) {
+      if (!c.name) continue;
+      let tag = this.nameTags.get(c.id);
+      if (!tag) {
+        tag = document.createElement('div');
+        tag.className = 'name-tag';
+        tag.textContent = c.name;
+        this.canvas.after(tag);
+        this.nameTags.set(c.id, tag);
+      }
+      const dx = c.rx - camX, dy = c.ry + c.def.height + 0.3 - camY, dz = c.rz - camZ;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const at = c.crouching || c.dyingAt !== null || d > 48 || raycastBlocks(this.world, this.content.blocks, camX, camY, camZ, dx / d, dy / d, dz / d, d) ? null : this.toScreen(dx, dy, dz);
+      tag.hidden = !at;
+      if (at) tag.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -100%)`;
+    }
+  }
+
   private drawCircuitOverlay(camX: number, camY: number, camZ: number): void {
     if (!this.circuitOverlay && !this.overlayWasOn) return;
     if (!this.overlayCanvas) {
@@ -490,11 +532,9 @@ export class ClientGame {
         for (let x = bx - R; x <= bx + R; x++) {
           const label = this.circuitLabel(this.world.getState(x, y, z));
           if (!label) continue;
-          const px = x + 0.5 - camX, py = y + 0.35 - camY, pz = z + 0.5 - camZ;
-          const cw = m[3]! * px + m[7]! * py + m[11]! * pz + m[15]!;
-          if (cw <= 0.1) continue;
-          const sx = ((m[0]! * px + m[4]! * py + m[8]! * pz + m[12]!) / cw * 0.5 + 0.5) * w;
-          const sy = (1 - ((m[1]! * px + m[5]! * py + m[9]! * pz + m[13]!) / cw * 0.5 + 0.5)) * h;
+          const at = this.toScreen(x + 0.5 - camX, y + 0.35 - camY, z + 0.5 - camZ);
+          if (!at) continue;
+          const [sx, sy] = at;
           if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
           const tw = ctx.measureText(label.text).width + 6;
           ctx.fillStyle = label.on ? 'rgba(150, 30, 20, 0.85)' : 'rgba(20, 20, 24, 0.7)';
@@ -558,6 +598,7 @@ export class ClientGame {
         this.callbacks.onFatal(`error.rejected.${msg.code}`, msg.detail);
         break;
       case 'position':
+        this.positionId = msg.id;
         this.body.x = msg.x;
         this.body.y = msg.y;
         this.body.z = msg.z;
@@ -736,7 +777,12 @@ export class ClientGame {
         const def = this.content.creatures.get(msg.kind);
         if (!def) break;
         const now = performance.now();
-        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, loveAt: -1e9, dyingAt: null, baby: msg.baby, tamed: msg.tamed, sleeping: msg.sleeping === true });
+        this.creatures.set(msg.id, { id: msg.id, def, x: msg.x, y: msg.y, z: msg.z, px: msg.x, py: msg.y, pz: msg.z, yaw: msg.yaw, pyaw: msg.yaw, updatedAt: now, rx: msg.x, ry: msg.y, rz: msg.z, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, loveAt: -1e9, dyingAt: null, baby: msg.baby, tamed: msg.tamed, sleeping: msg.sleeping === true, name: msg.name });
+        break;
+      }
+      case 'playerLook': {
+        const c = this.creatures.get(msg.id);
+        if (c) Object.assign(c, { held: msg.held, crouching: msg.crouching, sleeping: msg.sleeping });
         break;
       }
       case 'creatureMove': {
@@ -896,7 +942,7 @@ export class ClientGame {
     if (stamp !== this.lastSent || ++this.ticksSinceSend >= 20) {
       this.lastSent = stamp;
       this.ticksSinceSend = 0;
-      this.endpoint?.send({ t: 'move', seq: ++this.seq, x: body.x, y: body.y, z: body.z, yaw: body.yaw, pitch: body.pitch, onGround: body.onGround, flags });
+      this.endpoint?.send({ t: 'move', seq: ++this.seq, ack: this.positionId, x: body.x, y: body.y, z: body.z, yaw: body.yaw, pitch: body.pitch, onGround: body.onGround, flags });
     }
   }
 
@@ -941,7 +987,7 @@ export class ClientGame {
       this.endpoint?.send({ t: 'attack', id: this.targetCreature.id });
       return;
     }
-    if (usePressed && this.targetCreature) {
+    if (usePressed && this.targetCreature && !this.targetCreature.name) {
       this.endpoint?.send({ t: 'interact', id: this.targetCreature.id });
       return;
     }
@@ -1435,6 +1481,7 @@ export class ClientGame {
       decals,
     });
     this.drawCircuitOverlay(camX, camY, camZ);
+    this.drawNames(camX, camY, camZ);
   };
 
   private dynamicOf(m: DynamicMeshBuilder): { data: ArrayBuffer; quads: number; originX: number; originY: number; originZ: number } {
@@ -1487,7 +1534,8 @@ export class ClientGame {
         continue;
       }
       // `now` is when the frame began, which can be before the latest update arrived: never go below 0.
-      const k = clamp((now - c.updatedAt) / this.tickMs, 0, 1);
+      // Over a network updates arrive unevenly; blending over two ticks hides that.
+      const k = clamp((now - c.updatedAt) / (this.remote ? this.tickMs * 2 : this.tickMs), 0, 1);
       const x = c.px + (c.x - c.px) * k;
       const y = c.py + (c.y - c.py) * k;
       const z = c.pz + (c.z - c.pz) * k;
@@ -1510,6 +1558,12 @@ export class ClientGame {
       // Bosses and their crystals glow: they must stand out against a night sky.
       const block = c.def.boss || c.def.stationary ? 15 : light & 15;
       addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200, lying: c.sleeping === true }, light >> 4, block);
+      if (c.held && !c.sleeping && dying === 0) {
+        // In the right hand, a little in front of the body.
+        const cos = Math.cos(yaw), sin = Math.sin(yaw);
+        const hx = 0.36, hz = -0.3 - swing * 0.25;
+        addItemEntity(em, this.content.blocks, this.content.items, this.layerOf, c.held, 1, x + hx * cos - hz * sin, y + 0.55 + swing * 0.35, z + hx * sin + hz * cos, 0, 0, cameraBasis(this.body.yaw, 0).right, light >> 4, block);
+      }
     }
     // Projectiles: a thin shaft pointing along its flight.
     for (const pr of this.projectiles.values()) {
@@ -1692,6 +1746,7 @@ export class ClientGame {
       } catch (e) {
         log.error('Server shutdown failed', { error: describeError(e) });
       } finally {
+        for (const tag of this.nameTags.values()) tag.remove();
         this.endpoint?.close();
         this.host?.terminate();
         for (const w of this.genWorkers) w.terminate();

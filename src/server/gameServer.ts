@@ -85,6 +85,13 @@ const log = getLogger('server');
 const BUILD_STARTER = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw:alder_planks', 'lw:alder_log', 'lw:glass', 'lw:torch', 'lw:stone_slab'];
 const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
+/** The creature definition other players are drawn with, and how far away they are shown. */
+const PLAYER_KIND = 'lw:player';
+const PLAYER_VIEW_RANGE = 100;
+/** How many ticks' worth of movement can arrive at once after a network stall. */
+const MOVE_BURST_TICKS = 40;
+/** Fastest sustained speed on foot (blocks per tick): twice a sprint, for slopes, pushes and knockback. */
+const MAX_FOOT_SPEED = 0.6;
 const CHUNK_BACKLOG_BYTES = 512 * 1024;
 const CHUNK_SENDS_PER_TICK = 8;
 /** Cells whose connections may change when a block changes: itself, the four sides, and rails one up or down. */
@@ -120,6 +127,8 @@ export interface ServerConfig {
   maxPlayers: number;
   /** Name ownership, roles and bans (dedicated servers). Without it anyone may join, under any free name. */
   access: AccessList | null;
+  /** Whether players can hurt each other. */
+  pvp: boolean;
 }
 
 export const DEFAULT_SERVER_CONFIG: ServerConfig = {
@@ -130,6 +139,7 @@ export const DEFAULT_SERVER_CONFIG: ServerConfig = {
   allOperators: true,
   maxPlayers: 8,
   access: null,
+  pvp: true,
 };
 
 type PlayerPhase = 'handshake' | 'loading' | 'spawning' | 'playing' | 'closed';
@@ -156,6 +166,16 @@ export class ServerPlayer implements ItemPlayer {
   flying = false;
   crouching = false;
   viewDistance = 8;
+  /** What other clients know this player by. */
+  netId = 0;
+  /** Hurt and attack events for the other players watching. */
+  readonly events: ('hurt' | 'attack')[] = [];
+  /** Other players this client knows about, with the look last sent. */
+  readonly watching = new Map<number, string>();
+  sentX = NaN;
+  sentY = 0;
+  sentZ = 0;
+  sentYaw = 0;
   /** True until a saved position has been validated or a fresh spawn point chosen. */
   isNew = true;
   /** Chunks this client currently holds. */
@@ -168,6 +188,12 @@ export class ServerPlayer implements ItemPlayer {
   /** Count of rejected or malformed messages; recorded for administrators. */
   violations = 0;
   lastMoveTick = 0;
+  /** Blocks this player may still move sideways; refills with time, so many small moves are no faster than one. */
+  moveCredit = 0;
+  /** Latest position message sent; moves that do not acknowledge it are ignored. */
+  positionId = 0;
+  /** Where and when the player last stood on, hung from or swam in something (survival only). */
+  support: { y: number; tick: number } | null = null;
   dirty = false;
   onGround = true;
   readonly items = new PlayerItemState();
@@ -275,6 +301,7 @@ export class GameServer {
   tickCount = 0;
   private currentEditor: ServerPlayer | null = null;
   private saving = false;
+  private nextNetId = -1;
   private saveChain: Promise<unknown> = Promise.resolve();
   private shuttingDown = false;
   private tickMsAvg = 0;
@@ -498,15 +525,9 @@ export class GameServer {
     this.creatures.onHitPlayer = (playerId, damage, by, kind, fromX, fromZ) => {
       const p = this.players.find((q) => q.id === playerId);
       if (!p || p.phase !== 'playing') return;
+      if (kind === 'player_shot') return void this.hitPlayer(p, damage, kind, this.players.find((q) => q.id === by)?.name ?? by, fromX, fromZ);
       this.creatures.ownerHurtBy(p.id, by, fromX, fromZ);
-      const dealt = this.survival.damage(p, damage, kind, by);
-      if (dealt <= 0 || p.dead) return;
-      // Knock the player away from the hit.
-      const dx = p.x - fromX;
-      const dz = p.z - fromZ;
-      const len = Math.hypot(dx, dz) || 1;
-      p.endpoint.send({ t: 'knockback', vx: (dx / len) * 0.4, vy: 0.3, vz: (dz / len) * 0.4 });
-      if (p.sleeping) this.wake(p, false);
+      this.hitPlayer(p, damage, kind, by, fromX, fromZ);
     };
     this.creatures.onKill = (playerId, c, xp) => {
       const p = this.players.find((q) => q.id === playerId);
@@ -585,7 +606,7 @@ export class GameServer {
       onLand: (_p, x, y, z) => this.growth.trample(x, y, z),
       sound: (name, x, y, z) => this.playSound(name, x, y, z),
       onDeath: (p, cause, by) => {
-        const params: Record<string, string> = { name: p.name, ...(by ? { creature: `@creature.${by.replace(':', '.')}` } : {}) };
+        const params: Record<string, string> = { name: p.name, ...(by ? { creature: this.content.creatures.get(by) ? `@creature.${by.replace(':', '.')}` : by } : {}) };
         for (const other of this.allPlayers) if (other !== p && other.phase === 'playing') other.endpoint.send({ t: 'notice', level: 'info', key: `deaths.${cause}`, params });
         log.info('Player died', { player: p.id, cause });
       },
@@ -772,6 +793,7 @@ export class GameServer {
   connect(endpoint: Endpoint<ServerMessage, never>, address = ''): ServerPlayer {
     const player = new ServerPlayer(endpoint);
     player.address = address;
+    player.netId = this.nextNetId--;
     player.editTokens = this.config.editsPerSecond;
     this.allPlayers.push(player);
     endpoint.onClose = () => this.disconnect(player);
@@ -848,6 +870,7 @@ export class GameServer {
     }
     // In bed the player stays put until they get up.
     if (player.sleeping && ['move', 'break', 'place', 'dig', 'use', 'useItem', 'dropHeld', 'openInventory'].includes(msg.t)) return;
+    if (msg.t === 'attack' || msg.t === 'place' || (msg.t === 'break' && player.mode === 'build')) player.events.push('attack');
     switch (msg.t) {
       case 'hello':
         this.audit(player, 'out_of_order', 'duplicate hello');
@@ -1147,7 +1170,7 @@ export class GameServer {
     player.lastMoveTick = this.tickCount;
     player.dirty = true;
     if (player.mode === 'spectate') player.flying = true;
-    player.endpoint.send({ t: 'position', x: pos.x, y: pos.y, z: pos.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, reason: 'spawn' });
+    this.correct(player, 'spawn');
     if (!player.respawning) player.endpoint.send({ t: 'mode', mode: player.mode });
     player.respawning = false;
   }
@@ -1194,18 +1217,39 @@ export class GameServer {
   /* Movement                                                                                  */
   /* ---------------------------------------------------------------------------------------- */
 
-  private correct(player: ServerPlayer, reason: 'teleport' | 'correction' = 'correction'): void {
-    player.endpoint.send({ t: 'position', x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, reason });
+  private correct(player: ServerPlayer, reason: 'spawn' | 'teleport' | 'correction' = 'correction'): void {
+    player.support = null;
+    if (reason !== 'correction') player.moveCredit = 1.5;
+    player.endpoint.send({ t: 'position', id: ++player.positionId, x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, reason });
+  }
+
+  /** In the air for two seconds without having come down: nothing on foot does that. */
+  private hovering(player: ServerPlayer, at: { x: number; y: number; z: number }): boolean {
+    const blocks = this.content.blocks;
+    let held = !isSpaceFree(this.world, blocks, this.playerBox(at.x, at.y - 0.1, at.z, -0.05));
+    for (const dy of [0, 0.9, 1.7]) {
+      const s = this.world.getState(Math.floor(at.x), Math.floor(at.y + dy), Math.floor(at.z));
+      held ||= blocks.fluid[s] === 1 || blocks.hasTag(s, 'climbable');
+    }
+    if (held || !player.support) player.support = { y: at.y, tick: this.tickCount };
+    const gravity = this.dimension.gravityScale * player.effects.attributes.value('gravity');
+    if (this.tickCount - player.support.tick < 40 / Math.max(0.1, gravity) || at.y < player.support.y - 1) return false;
+    return true;
   }
 
   private handleMove(player: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
+    // Made before the client saw where the server put it: not judged, or one correction would cause the next.
+    if (msg.ack !== player.positionId) return;
     const m = this.content.physics.movement;
     const ticks = Math.max(1, Math.min(20, this.tickCount - player.lastMoveTick));
     const dx = msg.x - player.x;
     const dy = msg.y - player.y;
     const dz = msg.z - player.z;
     // Fastest legitimate motion: sprint-flying horizontally, terminal velocity vertically.
-    const maxH = (m.flySpeed * m.flySprintMultiplier * Math.max(1, player.effects.attributes.value('movement_speed')) + 0.3) * ticks + 1.5;
+    const perTick = (player.mode === 'survive' ? MAX_FOOT_SPEED : m.flySpeed * m.flySprintMultiplier + 0.3) * Math.max(1, player.effects.attributes.value('movement_speed'));
+    player.moveCredit = Math.min(perTick * MOVE_BURST_TICKS + 1.5, player.moveCredit + perTick * Math.max(0, this.tickCount - player.lastMoveTick));
+    player.lastMoveTick = this.tickCount;
+    const maxH = player.moveCredit;
     const maxV = (m.terminalVelocity + 0.3) * ticks + 1.5;
     if (Math.hypot(dx, dz) > maxH || Math.abs(dy) > maxV) {
       this.audit(player, 'moved_too_fast', `${Math.hypot(dx, dz).toFixed(2)} blocks in ${ticks} ticks`);
@@ -1227,6 +1271,14 @@ export class GameServer {
         return this.correct(player);
       }
     }
+    if (player.mode === 'survive' && this.hovering(player, msg)) {
+      this.audit(player, 'hovering', `at ${msg.x.toFixed(1)},${msg.y.toFixed(1)},${msg.z.toFixed(1)}`);
+      // Put on the ground: sending them back to where they hang would change nothing.
+      Object.assign(player, this.findSafePosition(player.x, player.y, player.z) ?? {});
+      this.survival.resetFall(player);
+      return this.correct(player);
+    }
+    player.moveCredit -= Math.hypot(dx, dz);
     const from = { x: player.x, y: player.y, z: player.z };
     player.x = msg.x;
     player.y = msg.y;
@@ -1243,7 +1295,6 @@ export class GameServer {
     player.flying = flying;
     player.onGround = msg.onGround;
     player.crouching = (msg.flags & MoveFlag.Crouch) !== 0;
-    player.lastMoveTick = this.tickCount;
     player.dirty = true;
     this.survival.onMove(player, from, (msg.flags & MoveFlag.Sprint) !== 0 && this.survival.canSprint(player));
   }
@@ -1470,15 +1521,31 @@ export class GameServer {
    * Melee hit on a creature. Reach and line of sight are checked on the server; damage comes from
    * the held weapon and is reduced when swinging again before it has recovered.
    */
+  /** Hurts a player and knocks them away from the hit. `by` is a creature id or another player's name. */
+  private hitPlayer(p: ServerPlayer, damage: number, kind: 'creature' | 'projectile' | 'player' | 'player_shot', by: string, fromX: number, fromZ: number): number {
+    const dealt = this.survival.damage(p, damage, kind, by);
+    if (dealt > 0) p.events.push('hurt');
+    if (dealt <= 0 || p.dead) return dealt;
+    const dx = p.x - fromX;
+    const dz = p.z - fromZ;
+    const len = Math.hypot(dx, dz) || 1;
+    p.endpoint.send({ t: 'knockback', vx: (dx / len) * 0.4, vy: 0.3, vz: (dz / len) * 0.4 });
+    if (p.sleeping) this.wake(p, false);
+    return dealt;
+  }
+
   private handleAttack(player: ServerPlayer, id: number): void {
     if (player.mode === 'spectate') return;
+    const rival = id < 0 && id !== player.netId ? this.players.find((p) => p.netId === id && p.phase === 'playing' && !p.dead && p.mode !== 'spectate') : undefined;
+    if (rival && !this.config.pvp) return;
     const c = this.creatures.all.get(id);
-    if (!c) return;
+    const target = rival ? { x: rival.x, y: rival.y, z: rival.z, def: this.content.physics.player } : c;
+    if (!target) return;
     const eyeY = player.y + this.content.physics.player.eyeHeight;
     const reach = (player.mode === 'build' ? this.content.physics.player.creativeReach : 3.5) + 1;
-    const cx = Math.max(c.x - c.def.width / 2, Math.min(player.x, c.x + c.def.width / 2));
-    const cy = Math.max(c.y, Math.min(eyeY, c.y + c.def.height));
-    const cz = Math.max(c.z - c.def.width / 2, Math.min(player.z, c.z + c.def.width / 2));
+    const cx = Math.max(target.x - target.def.width / 2, Math.min(player.x, target.x + target.def.width / 2));
+    const cy = Math.max(target.y, Math.min(eyeY, target.y + target.def.height));
+    const cz = Math.max(target.z - target.def.width / 2, Math.min(player.z, target.z + target.def.width / 2));
     if (Math.hypot(cx - player.x, cy - eyeY, cz - player.z) > reach) {
       this.audit(player, 'reach', `attack creature ${id}`);
       return;
@@ -1489,14 +1556,15 @@ export class GameServer {
     const charge = Math.min(1, (this.tickCount - player.lastAttackTick) / cooldown);
     player.lastAttackTick = this.tickCount;
     const base = (tool?.damage ?? 1) + runeLevel(held, 'keen');
-    const amount = base * (0.2 + 0.8 * charge * charge) * (player.mode === 'build' ? 1 : 1);
-    const dealt = this.creatures.damage(c, amount, { playerId: player.id, fromX: player.x, fromZ: player.z, knockback: 0.4 * (0.5 + 0.5 * charge) });
+    const amount = base * (0.2 + 0.8 * charge * charge);
+    const dealt = rival ? this.hitPlayer(rival, amount, 'player', player.name, player.x, player.z) : this.creatures.damage(c!, amount, { playerId: player.id, fromX: player.x, fromZ: player.z, knockback: 0.4 * (0.5 + 0.5 * charge) });
     if (dealt <= 0) {
-      this.bosses.explainShield(c, player);
+      if (c) this.bosses.explainShield(c, player);
       return;
     }
     const searing = runeLevel(held, 'searing');
-    if (searing > 0 && !c.def.fireproof) c.burning = Math.max(c.burning, searing * 80);
+    if (searing > 0 && rival) rival.vitals.burning = Math.max(rival.vitals.burning, searing * 80);
+    if (searing > 0 && c && !c.def.fireproof) c.burning = Math.max(c.burning, searing * 80);
     player.stats.add('damage_dealt', Math.round(dealt * 10));
     addExhaustionFor(this.survival, player, 0.1);
     if (player.mode === 'survive' && held && tool) {
@@ -1561,6 +1629,44 @@ export class GameServer {
     this.survival.resetFall(player);
     this.correct(player, 'teleport');
     player.endpoint.send({ t: 'riding', id: null, seat: 0 });
+  }
+
+  /** Shows players to each other: who is in view, how they move, what they hold. Travels as creatures with ids below zero. */
+  private replicatePlayers(playing: readonly ServerPlayer[]): void {
+    for (const o of playing) if (o.dig && this.tickCount % 7 === 0) o.events.push('attack');
+    for (const p of playing) {
+      const gone: number[] = [];
+      const died: number[] = [];
+      const moves: number[] = [];
+      const visible = new Set<number>();
+      for (const o of playing) {
+        if (o === p) continue;
+        const shown = o.mode !== 'spectate' && p.sent.has(chunkKey(o.cx, o.cz)) && Math.hypot(o.x - p.x, o.z - p.z) < PLAYER_VIEW_RANGE;
+        if (o.dead && p.watching.delete(o.netId)) died.push(o.netId);
+        if (!shown || o.dead) continue;
+        visible.add(o.netId);
+        const look = { held: o.heldItem(), crouching: o.crouching, sleeping: o.sleeping !== null };
+        const stamp = JSON.stringify(look);
+        const known = p.watching.get(o.netId);
+        if (known === undefined) p.send({ t: 'creatureSpawn', id: o.netId, kind: PLAYER_KIND, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: 20, baby: false, tamed: false });
+        else if (o.x !== o.sentX || o.y !== o.sentY || o.z !== o.sentZ || o.yaw !== o.sentYaw) moves.push(o.netId, o.x, o.y, o.z, o.yaw);
+        if (known !== stamp) p.send({ t: 'playerLook', id: o.netId, ...look });
+        p.watching.set(o.netId, stamp);
+        for (const event of o.events) p.send({ t: 'creatureEvent', id: o.netId, event });
+      }
+      for (const id of p.watching.keys()) if (!visible.has(id)) gone.push(id);
+      for (const id of gone) p.watching.delete(id);
+      if (moves.length > 0) p.send({ t: 'creatureMove', data: Float64Array.from(moves) });
+      if (gone.length > 0) p.send({ t: 'creatureRemove', ids: gone, died: false });
+      if (died.length > 0) p.send({ t: 'creatureRemove', ids: died, died: true });
+    }
+    for (const o of playing) {
+      o.events.length = 0;
+      o.sentX = o.x;
+      o.sentY = o.y;
+      o.sentZ = o.z;
+      o.sentYaw = o.yaw;
+    }
   }
 
   /** Keeps riders in their seats. */
@@ -2346,6 +2452,7 @@ export class GameServer {
         return stack.count - left;
       },
     );
+    this.creatures.pvp = this.config.pvp;
     this.creatures.spawningEnabled = this.meta.rules.creatureSpawning;
     this.creatures.hostileSpawning = this.meta.difficulty !== 'peaceful';
     this.creatures.damageScale = DIFFICULTY_DAMAGE[this.meta.difficulty];
@@ -2358,6 +2465,7 @@ export class GameServer {
     this.creatures.tick(playing, this.isDaylight());
     this.tickRiders();
     this.creatures.replicate(playing);
+    this.replicatePlayers(playing);
     this.bosses.tick(playing);
     this.ensureRealmArena();
     // A Drift Charm in the off hand keeps its holder falling softly.
@@ -2820,7 +2928,7 @@ export class GameServer {
             const x = a.x !== undefined ? (a.x as number) : p.x + look.x * 2;
             const z = a.z !== undefined ? (a.z as number) : p.z + look.z * 2;
             const y = a.y !== undefined ? (a.y as number) : p.y;
-            if (!this.content.creatures.get(id)) return ctx.reply({ level: 'error', key: 'command.summon.unknown', params: { creature: raw.slice(0, 40) } });
+            if (id === PLAYER_KIND || !this.content.creatures.get(id)) return ctx.reply({ level: 'error', key: 'command.summon.unknown', params: { creature: raw.slice(0, 40) } });
             const c = this.creatures.spawn(id, x, y, z, { yaw: p.yaw + Math.PI });
             ctx.reply(c ? { level: 'info', key: 'command.summon.done', params: { creature: id } } : { level: 'error', key: 'command.summon.full' });
           },
@@ -3377,6 +3485,7 @@ export class GameServer {
       this.creatures.forgetPlayer(player.id);
     });
     player.sent.clear();
+    player.watching.clear();
     player.needed = [];
     player.neededFor = '';
     player.dig = null;
