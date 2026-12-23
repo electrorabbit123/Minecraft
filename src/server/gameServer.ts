@@ -77,6 +77,7 @@ import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets
 import { CommandRegistry, PermissionLevel, type CommandContext } from './commands.ts';
 import type { AccessList } from './access.ts';
 import { backupIfDue } from './save/archive.ts';
+import { Timings } from '../core/timings.ts';
 import { WorldEditor, boxOf, templateOf, turnCells, volumeOf, type Cell, type EditWorld } from './editor.ts';
 import { playerIdOf, registerAdminCommands, type AdminHost } from './adminCommands.ts';
 import type { KeyValueStore } from './save/store.ts';
@@ -328,6 +329,7 @@ export class GameServer {
   private nextNetId = -1;
   private saveChain: Promise<unknown> = Promise.resolve();
   private shuttingDown = false;
+  private readonly timings = new Timings();
   private tickMsAvg = 0;
   private tickMsMax = 0;
   /** Suspicious-event log for administrators (bounded). */
@@ -2420,6 +2422,31 @@ export class GameServer {
     return null;
   }
 
+  /** Everything the server knows about the creature or block a player looks at. */
+  private inspect(p: ServerPlayer): string {
+    const look = lookVector(p.yaw, p.pitch);
+    const eyeY = p.y + this.content.physics.player.eyeHeight;
+    const at = this.pointedAt(p);
+    const wall = Math.hypot(at.x + 0.5 - p.x, at.y + 0.5 - eyeY, at.z + 0.5 - p.z);
+    let nearest: { d: number; text: string } | null = null;
+    for (const c of this.creatures.all.values()) {
+      const dx = c.x - p.x, dy = c.y + c.def.height / 2 - eyeY, dz = c.z - p.z;
+      const d = Math.hypot(dx, dy, dz);
+      const along = dx * look.x + dy * look.y + dz * look.z;
+      if (d > 40 || d > wall + 1 || (nearest && d >= nearest.d) || along <= 0 || Math.sqrt(Math.max(0, d * d - along * along)) > Math.max(c.def.width, c.def.height) / 2) continue;
+      nearest = { d, text: `${c.def.id} #${c.id}  health ${c.health.toFixed(1)}/${c.def.health}  at ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.z.toFixed(1)}${c.villager ? `  ${c.villager.profession} level ${c.villager.level}` : ''}` };
+    }
+    if (nearest) return nearest.text;
+    const { blocks } = this.content;
+    const state = this.world.getState(at.x, at.y, at.z);
+    const def = blocks.defOf(state);
+    const light = this.world.getLight(at.x, at.y + 1, at.z);
+    const chunk = this.world.getChunk(blockToChunk(at.x), blockToChunk(at.z));
+    const biome = chunk ? this.content.biomes.idOf(chunk.biomes[((at.z & 15) << 4) | (at.x & 15)]!) : '?';
+    const data = this.blockEntities.read(at.x, at.y, at.z);
+    return `${blocks.stateToString(state)} (state ${state}) at ${at.x} ${at.y} ${at.z}  light above ${light >> 4} sky, ${light & 15} block  hardness ${def.hardness}  ${biome}  tags ${[...def.tags].join(' ') || '-'}${data ? `  ${JSON.stringify(data.data).slice(0, 300)}` : ''}`;
+  }
+
   private editCommand(ctx: CommandContext<ServerPlayer>, action: string, a: Record<string, string | number>): void {
     const p = ctx.caller;
     const s = this.editor.session(p.id);
@@ -2635,25 +2662,34 @@ export class GameServer {
       const look = lookVector(player.yaw, 0);
       targets.push({ cx: player.cx, cz: player.cz, viewDistance: player.viewDistance, lookX: look.x, lookZ: look.z });
     }
-    this.streamer.setTargets(targets);
-    this.streamer.tick(this.tickCount);
+    const time = this.timings;
+    time.measure('streaming', () => {
+      this.streamer.setTargets(targets);
+      this.streamer.tick(this.tickCount);
+    });
     if (here.length === 0) return;
 
-    for (const player of here) {
-      if (player.phase === 'spawning') this.trySpawn(player);
-      if (player.phase === 'spawning' || player.phase === 'playing') this.sendChunks(player);
-    }
+    time.measure('sending chunks', () => {
+      for (const player of here) {
+        if (player.phase === 'spawning') this.trySpawn(player);
+        if (player.phase === 'spawning' || player.phase === 'playing') this.sendChunks(player);
+      }
+    });
 
-    this.processNeighbourUpdates();
-    this.fluids.tick();
-    this.fire.tick();
-    this.tickPlates();
-    this.signals.tick();
+    time.measure('block updates', () => this.processNeighbourUpdates());
+    time.measure('fluids', () => this.fluids.tick());
+    time.measure('fire', () => this.fire.tick());
+    time.measure('circuits', () => {
+      this.tickPlates();
+      this.signals.tick();
+    });
     const playing = here.filter((p) => p.phase === 'playing');
-    this.growth.tick(playing);
-    this.blockEntities.tick();
-    this.hoppers.tick();
-    this.itemEntities.tick(
+    time.measure('growth', () => this.growth.tick(playing));
+    time.measure('machines', () => {
+      this.blockEntities.tick();
+      this.hoppers.tick();
+    });
+    time.measure('items', () => this.itemEntities.tick(
       playing.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, alive: p.mode !== 'spectate' && !p.dead })),
       (playerId, stack) => {
         const p = playing.find((q) => q.id === playerId);
@@ -2661,7 +2697,7 @@ export class GameServer {
         const left = addToPlayer(this.content.items, p.items.inventory, stack);
         return stack.count - left;
       },
-    );
+    ));
     this.creatures.pvp = this.config.pvp;
     this.creatures.spawningEnabled = this.meta.rules.creatureSpawning;
     this.creatures.hostileSpawning = this.meta.difficulty !== 'peaceful';
@@ -2672,21 +2708,29 @@ export class GameServer {
       this.creatures.dayFraction = t / len;
       this.creatures.day = Math.floor(this.meta.dayTime / len);
     }
-    this.creatures.tick(playing, this.isDaylight());
+    time.measure('creatures', () => this.creatures.tick(playing, this.isDaylight()));
     this.tickRiders();
-    this.creatures.replicate(playing);
-    this.replicatePlayers(playing);
-    this.bosses.tick(playing);
-    this.ensureRealmArena();
+    time.measure('sending movement', () => {
+      this.creatures.replicate(playing);
+      this.replicatePlayers(playing);
+    });
+    time.measure('bosses', () => {
+      this.bosses.tick(playing);
+      this.ensureRealmArena();
+    });
     // A Drift Charm in the off hand keeps its holder falling softly.
     if (this.tickCount % 20 === 0) for (const p of playing) if (p.items.inventory.slots[PLAYER_OFFHAND]?.item === 'lw:drift_charm') p.effects.apply('slow_falling', 1, 60);
-    this.survival.tick(playing);
+    time.measure('survival', () => this.survival.tick(playing));
     this.tickBorder(playing);
     this.tickPortals(playing);
-    this.itemSystem.flush(playing);
-    this.itemSystem.replicate(playing);
-    this.flushBlockUpdates();
-    this.flushLight();
+    time.measure('inventories', () => {
+      this.itemSystem.flush(playing);
+      this.itemSystem.replicate(playing);
+    });
+    time.measure('sending blocks', () => {
+      this.flushBlockUpdates();
+      this.flushLight();
+    });
   }
 
   /** Diagnostics for the players in the current dimension. */
@@ -2704,6 +2748,7 @@ export class GameServer {
       pendingLoads: this.streamer.pendingLoads,
       pendingSaves: this.streamer.pendingSaves,
       lightMs: this.streamer.lastLightMs,
+      systems: this.timings.entries(),
     };
     for (const p of here) if (p.phase === 'playing' || p.phase === 'spawning') p.endpoint.send(msg);
   }
@@ -3239,6 +3284,12 @@ export class GameServer {
           run: (ctx, a) => this.structureCommand(ctx, String(a.action), String(a.name), a.x as number | undefined, a.y as number | undefined, a.z as number | undefined),
         },
       ],
+    });
+    this.commands.register({
+      name: 'inspect',
+      permission: PermissionLevel.Operator,
+      help: 'command.inspect.help',
+      forms: [{ args: [], run: (ctx) => ctx.reply({ level: 'info', key: 'command.inspect.show', params: { text: this.inspect(ctx.caller) } }) }],
     });
     this.commands.register({
       name: 'edit',

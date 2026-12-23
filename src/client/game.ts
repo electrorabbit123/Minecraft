@@ -12,6 +12,7 @@
 import type { WorldMap } from './worldMap.ts';
 import { HAND_ORIGIN, buildHand, resetHand } from './render/hand.ts';
 import { Particles } from './render/particles.ts';
+import { Timings } from '../core/timings.ts';
 import { ambienceFor } from './ambience.ts';
 import { hasVoice, type Sounds } from './sounds.ts';
 import { DecalAtlas, type DecorInfo } from './render/decals.ts';
@@ -124,6 +125,8 @@ export interface GameCallbacks {
   onChat(from: string, text: string, whisper: boolean): void;
   /** The commands this player may use have arrived. */
   onCommands(): void;
+  /** A frame was drawn, this many milliseconds after the last. */
+  onFrame?(ms: number): void;
   /** Something shook the ground, 0..1. */
   onShake?(strength: number): void;
   /** The player's inventory or hotbar selection changed. */
@@ -298,6 +301,8 @@ export class ClientGame {
   smoothCamera = false;
   /** Hidden along with the rest of the interface. */
   handHidden = false;
+  /** How long the parts of a frame take, for the profiler. */
+  readonly timings = new Timings();
   private lagX = 0;
   private lagY = 0;
   private camYaw = 0;
@@ -1674,7 +1679,7 @@ export class ClientGame {
     this.accumulator += dt;
     let steps = 0;
     while (this.accumulator >= this.tickMs && steps < 5) {
-      this.tick();
+      this.timings.measure('simulation', () => this.tick());
       this.accumulator -= this.tickMs;
       steps++;
     }
@@ -1717,8 +1722,8 @@ export class ClientGame {
       camY -= f.y * back;
       camZ -= f.z * back;
     }
-    this.scheduler.update(camX, camY, camZ);
-    this.paintMap();
+    this.timings.measure('meshing', () => this.scheduler.update(camX, camY, camZ));
+    this.timings.measure('map', () => this.paintMap());
     this.callbacks.onView?.(this.body.yaw);
 
     // Sky follows the server clock, advanced smoothly between its updates.
@@ -1772,7 +1777,7 @@ export class ClientGame {
     // Nothing is drawn behind the loading screen: the time goes to building the world instead.
     if (this.stage !== 'ready') return;
     const sprinting = this.body.state === 1 && !this.settings.reducedMotion ? 4 : 0;
-    this.buildDynamic(camX, camY, camZ, now);
+    this.timings.measure('moving things', () => this.buildDynamic(camX, camY, camZ, now));
     const blocks = this.content.blocks;
     const decals = this.decals.build(
       this.decor,
@@ -1791,7 +1796,7 @@ export class ClientGame {
     );
     this.renderer.uploadDecals(this.decals.uploads);
     this.renderer.resize(this.settings.pixelRatio * Math.min(window.devicePixelRatio || 1, 2));
-    this.renderStats = this.renderer.render({
+    this.renderStats = this.timings.measure('drawing', () => this.renderer.render({
       x: camX,
       y: camY,
       z: camZ,
@@ -1815,7 +1820,8 @@ export class ClientGame {
       entities: this.entityMesh.quads > 0 ? this.dynamicOf(this.entityMesh) : null,
       overlay: this.overlayMesh.quads > 0 ? this.dynamicOf(this.overlayMesh) : null,
       decals,
-    });
+    }));
+    this.callbacks.onFrame?.(dt);
     this.drawCircuitOverlay(camX, camY, camZ);
     this.drawNames(camX, camY, camZ);
   };

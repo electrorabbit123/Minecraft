@@ -600,6 +600,7 @@ class App {
           this.pads?.rumble(0.5, 140);
         },
         onShake: (strength) => this.pads?.rumble(strength, 350),
+        onFrame: (ms) => this.hud.profiler.frame(ms),
         onCommands: () => this.screens.refreshCommands(),
         onSleep: (sleeping, morning) => {
           if (sleeping) {
@@ -716,6 +717,7 @@ class App {
       return;
     }
     if (!game?.isReady) return;
+    if (action === 'profiler') return this.hud.profiler.toggle();
     if (action === 'circuit_overlay' && !this.screens.active) {
       game.circuitOverlay = !game.circuitOverlay;
       this.hud.notice('info', t(game.circuitOverlay ? 'overlay.circuits_on' : 'overlay.circuits_off'));
@@ -775,6 +777,7 @@ class App {
     this.hud.updateEffects(game.effects, 1000 / 20);
     this.hud.updateCoords(info.x, info.y, info.z, info.facing);
     this.hud.updateDebug(info);
+    this.hud.profiler.update(game.timings.entries(), info.server?.systems ?? []);
     if (this.screens.active === null && !this.input.enabled) this.onScreenChange(null);
   }
 }

@@ -11,6 +11,7 @@ import { levelOf } from '../../survival/vitals.ts';
 import type { WireStack } from '../../net/protocol.ts';
 import type { DebugInfo } from '../game.ts';
 import { t } from '../i18n.ts';
+import { Profiler } from './profiler.ts';
 import { TILE } from '../render/textureGen.ts';
 import { el } from './dom.ts';
 
@@ -156,6 +157,7 @@ export class Hud {
   private readonly prompt: HTMLElement;
   private readonly captions: HTMLElement;
   private readonly padHints: HTMLElement;
+  readonly profiler = new Profiler();
   private readonly goal: HTMLElement;
   private readonly compass: HTMLElement;
   private compassStamp = '';
@@ -219,7 +221,7 @@ export class Hud {
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
     this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
     this.bossBars = el('div', { class: 'boss-bars' });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.compass, this.goal, this.prompt, this.captions, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.compass, this.goal, this.prompt, this.captions, this.itemName, this.vitalsEl, this.hotbar, this.debug, this.profiler.root);
     parent.append(this.root);
   }
 

@@ -28,19 +28,7 @@
    }
   ]
  },
- "blocks/slate": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:cobble"
-     }
-    ]
-   }
-  ]
- },
+ "blocks/slate": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:slate", "conditions": [{"condition": "silk_touch"}]}, {"type": "item", "item": "lw:cobble"}]}]}]},
  "blocks/grass_block": {
   "pools": [
    {
@@ -479,26 +467,7 @@
    }
   ]
  },
- "blocks/dry_shrub": {
-  "pools": [
-   {
-    "rolls": 1,
-    "entries": [
-     {
-      "type": "item",
-      "item": "lw:stick",
-      "functions": [
-       {
-        "function": "set_count",
-        "min": 0,
-        "max": 2
-       }
-      ]
-     }
-    ]
-   }
-  ]
- },
+ "blocks/dry_shrub": {"pools": [{"rolls": 1, "entries": [{"type": "alternatives", "children": [{"type": "item", "item": "lw:dry_shrub", "conditions": [{"condition": "tool", "type": "shears"}]}, {"type": "item", "item": "lw:stick", "functions": [{"function": "set_count", "min": 0, "max": 2}]}]}]}]},
  "blocks/snow_block": {
   "pools": [
    {

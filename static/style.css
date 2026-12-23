@@ -646,3 +646,11 @@ kbd.pad-key { border-radius: 1rem; min-width: 1.6rem; text-align: center; }
 /* Comfort and colour vision */
 .reduced-flashes .hurt-flash.on { animation: none; }
 .color-vision-on #view, .color-vision-on #ui { filter: url(#cv); }
+
+/* Performance dashboard */
+.profiler { position: absolute; left: 0.6rem; top: 2.8rem; width: 24rem; max-width: calc(100% - 1rem); padding: 0.6rem; background: rgba(12, 10, 9, 0.9); color: #fafaf9; font: 0.78rem ui-monospace, Consolas, monospace; }
+.profiler svg { display: block; width: 100%; height: 60px; background: #000; }
+.profiler p { margin: 0.4rem 0; }
+.profiler h3 { margin: 0 0 0.2rem; font-size: 0.78rem; }
+.profiler-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; align-items: start; }
+.profiler-tables div { display: flex; justify-content: space-between; padding: 0 0.2rem; background: linear-gradient(90deg, rgba(227, 169, 74, 0.4) var(--part), transparent var(--part)); }

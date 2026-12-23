@@ -357,6 +357,8 @@ export interface ServerStatsMsg {
   pendingLoads: number;
   pendingSaves: number;
   lightMs: number;
+  /** Milliseconds a tick spends in each system, smoothed. */
+  systems: [string, number][];
 }
 export interface PongMsg {
   t: 'pong';

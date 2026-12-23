@@ -1079,5 +1079,11 @@
   "command.structure.not_saved": "There is no saved structure called “{name}”.",
   "command.structure.save_failed": "“{name}” could not be saved.",
   "command.structure.bad_name": "Use a new name of up to 32 small letters, digits, _ and -.",
-  "command.structure.too_many": "A world can keep {limit} structures. Delete one first."
+  "command.structure.too_many": "A world can keep {limit} structures. Delete one first.",
+  "action.profiler": "Performance dashboard",
+  "profiler.frames": "Frame: usually {median} ms, slow {slow} ms, worst {worst} ms",
+  "profiler.page": "This page: {total} ms a frame",
+  "profiler.server": "World: {total} ms a tick",
+  "command.inspect.help": "Shows what the game knows about the block or creature you look at.",
+  "command.inspect.show": "{text}"
 }
