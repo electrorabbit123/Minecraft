@@ -80,7 +80,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; border-bottom: 1px solid var(--line); padding-bottom: 0.5rem; }
 .tab[aria-selected="true"] { background: var(--panel-solid); border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 600; }
-.tab-body { min-height: 12rem; }
+.tab-body { min-height: 12rem; flex-shrink: 0; }
 .bindings { display: grid; gap: 0.3rem; }
 .binding { display: grid; grid-template-columns: 1fr auto auto; gap: 0.75rem; align-items: center; }
 kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 0.3rem; background: #0f1317; white-space: nowrap; }
@@ -510,3 +510,5 @@ img.runed { filter: drop-shadow(0 0 3px #6fd8e8); }
 .captions b { min-width: 1em; }
 .captions span { flex: 1; text-align: center; }
 .touch .hud .captions { right: 50%; transform: translateX(50%); bottom: 8.5rem; }
+
+.front-view .crosshair { visibility: hidden; }

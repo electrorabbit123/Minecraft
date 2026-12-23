@@ -24,7 +24,7 @@ import { Input, type Action } from './input.ts';
 import { buildTextureLayers } from './render/atlas.ts';
 import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
 import { TouchControls, wantsTouchControls } from './touch.ts';
-import { loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
+import { loadSettings, GRAPHICS_PRESETS, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
 import { BlockIcons, Hud, itemNameKey } from './ui/hud.ts';
 import { captionFor } from './captions.ts';
 import { Sounds } from './sounds.ts';
@@ -95,7 +95,7 @@ class App {
       } catch {
         saved = false;
       }
-      if (!saved) this.settings = sanitizeSettings({ ...this.settings, renderDistance: 5, pixelRatio: 0.75 });
+      if (!saved) this.settings = sanitizeSettings({ ...this.settings, ...GRAPHICS_PRESETS.low });
     }
     setLanguage(this.settings.language);
     document.documentElement.lang = this.settings.language;
@@ -583,6 +583,16 @@ class App {
     if (action === 'toggle_hud' && !this.screens.active) {
       this.hudHidden = !this.hudHidden;
       this.hud.setVisible(!this.hudHidden);
+      game.handHidden = this.hudHidden;
+      return;
+    }
+    if (action === 'camera' && !this.screens.active) {
+      this.hud.notice('info', t(`camera.${game.nextView()}`));
+      return;
+    }
+    if (action === 'smooth_camera' && !this.screens.active) {
+      game.smoothCamera = !game.smoothCamera;
+      this.hud.notice('info', t(game.smoothCamera ? 'camera.smooth_on' : 'camera.smooth_off'));
       return;
     }
     if (this.screens.active) return;
@@ -609,6 +619,7 @@ class App {
     const game = this.game;
     if (!game?.isReady) return;
     const info = game.debugInfo();
+    document.documentElement.classList.toggle('front-view', game.view === 'front');
     this.hud.updateHotbar(game.inventory, game.selectedSlot);
     this.hud.updateArmor(armorTotals(this.content.items, game.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4)).defense, isMortal(game.mode));
     // The eating bar doubles as the bow's draw meter.

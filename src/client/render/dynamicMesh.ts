@@ -6,11 +6,11 @@
 import { FACE_U, FACE_V } from '../../blocks/faces.ts';
 import { TintType, type BlockRegistry } from '../../blocks/registry.ts';
 import type { ItemRegistry } from '../../items/items.ts';
-import { POS_SCALE, VERTEX_BYTES } from '../mesh/mesher.ts';
+import { POS_SCALE, VERTEX_BYTES, VertexFlag } from '../mesh/mesher.ts';
 
 /** The origin sits this far below the camera cell on every axis, keeping positions positive. */
 export const DYNAMIC_ORIGIN_OFFSET = 128;
-const MAX_QUADS = 6000;
+const MAX_QUADS = 8000;
 
 export class DynamicMeshBuilder {
   private readonly buf = new ArrayBuffer(MAX_QUADS * 4 * VERTEX_BYTES);
@@ -70,6 +70,20 @@ const WHITE = [255, 255, 255];
 const GRASS_TINT = [131, 196, 90];
 const FOLIAGE_TINT = [98, 173, 56];
 
+/** The colour a tinted face gets where no biome is known. */
+export const tintRgb = (tint: number): readonly number[] => (tint === TintType.Grass || tint === TintType.GrassMasked ? GRASS_TINT : tint === TintType.Foliage ? FOLIAGE_TINT : WHITE);
+
+/** How an item is drawn: as its block's cube, or as a flat picture. */
+export const itemLook = (blocks: BlockRegistry, items: ItemRegistry, layerOf: ReadonlyMap<string, number>, id: string): { cube: { layers: readonly number[]; tints: readonly number[] }; layer?: undefined } | { cube?: undefined; layer: number } | null => {
+  const def = items.get(id);
+  if (!def) return null;
+  const blockDef = def.block && !def.texture ? blocks.defs.get(def.block) : undefined;
+  const cube = blockDef ? blocks.cubeModel(blockDef.defaultState) : undefined;
+  if (cube && blockDef!.modelType !== 'cross' && blockDef!.modelType !== 'torch') return { cube };
+  const layer = def.texture ? layerOf.get(def.texture) : blockDef ? (blocks.iconLayers[blockDef.defaultState] ?? blocks.quadModel(blockDef.defaultState)?.[0]?.layer) : undefined;
+  return layer === undefined ? null : { layer };
+};
+
 /** A box's six faces with one texture layer per face, optionally rotated about its vertical axis. */
 export const addBox = (
   m: DynamicMeshBuilder,
@@ -106,9 +120,10 @@ export const addBox = (
       });
       pts.push(...corner(local[0]!, local[1]!, local[2]!));
     }
-    const tint = tints[d]!;
-    const rgb = tint === TintType.Grass || tint === TintType.GrassMasked ? GRASS_TINT : tint === TintType.Foliage ? FOLIAGE_TINT : WHITE;
-    m.quad(pts, [0, 1, 1, 1, 1, 0, 0, 0], layers[d]!, sky, block, d, rgb);
+    const rgb = tintRgb(tints[d]!);
+    // On a grass block's side only the masked part is tinted; the rest is plain dirt.
+    const face = tints[d] === TintType.GrassMasked ? d | VertexFlag.MaskedTint : d;
+    m.quad(pts, [0, 1, 1, 1, 1, 0, 0, 0], layers[d]!, sky, block, face, rgb);
   }
 };
 
@@ -129,24 +144,21 @@ export const addItemEntity = (
   sky: number,
   block: number,
 ): void => {
-  const def = items.get(itemId);
-  if (!def) return;
+  const look = itemLook(blocks, items, layerOf, itemId);
+  if (!look) return;
   const spin = timeSec * 1.2 + seed * 1.7;
   const bob = Math.sin(timeSec * 2 + seed) * 0.05 + 0.08;
   // Bigger piles show more copies, so a stack reads differently from a single item.
   const copies = count >= 32 ? 3 : count >= 8 ? 2 : 1;
-  const blockDef = def.block && !def.texture ? blocks.defs.get(def.block) : undefined;
-  const cube = blockDef ? blocks.cubeModel(blockDef.defaultState) : undefined;
   for (let c = 0; c < copies; c++) {
     const ox = c === 0 ? 0 : (c === 1 ? 0.08 : -0.06);
     const oz = c === 0 ? 0 : (c === 1 ? -0.05 : 0.07);
     const oy = c * 0.06;
-    if (cube && blockDef!.modelType !== 'cross' && blockDef!.modelType !== 'torch') {
-      addBox(m, x + ox, y + bob + oy, z + oz, 0.125, 0.25, spin, cube.layers, cube.tints, sky, block);
+    if (look.cube) {
+      addBox(m, x + ox, y + bob + oy, z + oz, 0.125, 0.25, spin, look.cube.layers, look.cube.tints, sky, block);
     } else {
       // Sprite: a quad facing the camera horizontally, using the item (or plant) texture.
-      const layer = def.texture ? layerOf.get(def.texture) : blockDef ? (blocks.iconLayers[blockDef.defaultState] ?? blocks.quadModel(blockDef.defaultState)?.[0]?.layer) : undefined;
-      if (layer === undefined) continue;
+      const layer = look.layer;
       const s = 0.2;
       const cx = x + ox;
       const cz = z + oz;

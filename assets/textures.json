@@ -1,4 +1,6 @@
 {
+  "particle_dot": {"gen": "plain", "colors": ["#ffffff"]},
+  "shadow_blob": {"gen": "blob", "colors": ["#000000"]},
   "player_skin": {"gen": "mottle", "colors": ["#9c6b48", "#a87652", "#b4825e"], "seed": 1501, "scale": 4, "density": 0.15},
   "player_face": {"gen": "creature_face", "base": "player_skin", "colors": ["#1c2a30", "#f0ece4", "#6a4028"], "seed": 1502, "feature": "kind"},
   "player_tunic": {"gen": "mottle", "colors": ["#8c3f2a", "#994a32", "#a6563c"], "seed": 1503, "scale": 2},

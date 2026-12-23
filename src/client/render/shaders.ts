@@ -18,6 +18,13 @@ out vec3 vTint;
 out float vMask;
 out float vDist;
 flat out int vFace;
+#ifdef FANCY
+uniform mat4 uShadowMatrix;
+out vec3 vShadow;
+out vec3 vWorld;
+out vec3 vEye;
+flat out int vFluid;
+#endif
 void main() {
   int flags = int(aLight.w * 255.0 + 0.5);
   vec3 local = aPos / 256.0;
@@ -38,6 +45,12 @@ void main() {
   vMask = (flags & 8) != 0 ? 1.0 : 0.0;
   vFace = flags & 7;
   vDist = length(p);
+#ifdef FANCY
+  vShadow = (uShadowMatrix * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+  vWorld = world;
+  vEye = p;
+  vFluid = (flags & 32) != 0 ? 1 : 0;
+#endif
 }`;
 
 export const CHUNK_FS = `#version 300 es
@@ -60,6 +73,27 @@ uniform vec2 uFog;        // start, end distance
 uniform float uGamma;
 uniform float uTime;
 uniform float uAnimate;   // 1 for the translucent pass: gentle texture drift on fluids
+uniform float uAo;        // strength of the darkening in corners
+#ifdef FANCY
+uniform highp sampler2DShadow uShadowMap;
+uniform float uShadow;    // strength of cast shadows (0 = none)
+uniform float uWater;     // 1 while drawing water with reflections
+uniform vec3 uZenith;
+in vec3 vShadow;
+in vec3 vWorld;
+in vec3 vEye;
+flat in int vFluid;
+float sunlit() {
+  if (uShadow <= 0.0) return 1.0;
+  vec2 edge = abs(vShadow.xy - 0.5) * 2.0;
+  float inside = 1.0 - smoothstep(0.85, 1.0, max(edge.x, edge.y));
+  if (inside <= 0.0 || vShadow.z > 1.0) return 1.0;
+  vec2 px = 0.75 / vec2(textureSize(uShadowMap, 0));
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) s += texture(uShadowMap, vec3(vShadow.xy + px * vec2(i < 2 ? -1.0 : 1.0, (i & 1) == 0 ? -1.0 : 1.0), vShadow.z));
+  return mix(1.0, s * 0.25, inside);
+}
+#endif
 out vec4 outColor;
 const vec3 NORMALS[6] = vec3[6](vec3(0,-1,0), vec3(0,1,0), vec3(0,0,-1), vec3(0,0,1), vec3(-1,0,0), vec3(1,0,0));
 float curve(float l) { return l / (4.0 - 3.0 * l); }
@@ -84,14 +118,46 @@ void main() {
   float sky = curve(vLight.x) * uSkyLight;
   float blk = curve(vLight.y);
   vec3 skyCol = sky * uAmbient * mix(faceShade, sunShade, 0.55);
+#ifdef FANCY
+  // Faces turned from the sun are in their own shade already.
+  float lit = dot(n, uSunDir) > 0.01 ? sunlit() : 0.6;
+  skyCol *= mix(1.0, 0.55 + 0.45 * lit, uShadow);
+#endif
   vec3 blkCol = blk * vec3(1.0, 0.87, 0.70) * faceShade;
   vec3 light = max(max(skyCol, blkCol), vec3(max(0.028, uGlow * faceShade)));
-  float ao = mix(0.42, 1.0, vLight.z);
+  float ao = mix(1.0, mix(0.42, 1.0, vLight.z), uAo);
   rgb *= light * ao;
+#ifdef FANCY
+  if (uWater > 0.5 && vFluid == 1 && n.y > 0.5 && vLight.y < 0.95) {
+    // Ripples tilt the surface; at a low angle it mirrors the sky, and the sun glitters on it.
+    vec2 w = vWorld.xz;
+    float calm = 14.0 + vDist * 0.9;  // far off they blur into a smooth sheet
+    vec3 rn = normalize(vec3(sin(w.x * 1.7 + w.y * 0.6 + uTime * 1.3) + sin(w.y * 2.3 - uTime * 1.1 + w.x * 1.3), calm, cos(w.y * 1.1 - w.x * 0.8 + uTime * 1.2) + cos(w.x * 2.1 + uTime * 0.9 - w.y * 1.6)));
+    vec3 eye = normalize(vEye);
+    float up = max(dot(-eye, rn), 0.0);
+    float mirror = pow(1.0 - up, 3.0) * curve(vLight.x);
+    vec3 bounce = reflect(eye, rn);
+    rgb = mix(rgb, mix(uFogColor, uZenith, clamp(bounce.y, 0.0, 1.0)), mirror * 0.75);
+    rgb += vec3(1.0, 0.92, 0.75) * pow(max(dot(bounce, uSunDir), 0.0), 180.0) * uSkyLight * curve(vLight.x) * lit;
+    a = mix(a, 1.0, mirror * 0.7);
+  }
+#endif
   float f = clamp((vDist - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);
   rgb = mix(rgb, uFogColor, f * f);
   rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / uGamma));
   outColor = vec4(rgb, a);
+}`;
+
+/** Draws only depth, for the shadow map. Leaves and plants keep their holes. */
+export const SHADOW_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+in vec3 vUVL;
+in float vMask;
+uniform sampler2DArray uTex;
+uniform float uAlphaTest;
+void main() {
+  if (uAlphaTest > 0.0 && vMask < 0.5 && texture(uTex, vUVL).a < uAlphaTest) discard;
 }`;
 
 export const SKY_VS = `#version 300 es
@@ -119,11 +185,20 @@ uniform float uStars;
 uniform float uSunGlow;
 uniform float uGamma;
 uniform float uTime;
+uniform vec4 uCloud;      // height above the eye, drift x and z, cover (0 = no clouds)
+uniform float uDaylight;
 out vec4 outColor;
 float hash(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
   return fract((p.x + p.y) * p.z);
+}
+float cell(vec2 p) { return hash(vec3(p, 7.0)); }
+/** Smooth noise between whole numbers. */
+float smoothCell(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cell(i), cell(i + vec2(1, 0)), f.x), mix(cell(i + vec2(0, 1)), cell(i + vec2(1, 1)), f.x), f.y);
 }
 void main() {
   vec3 ray = normalize(uForward + uRight * vNdc.x * uTan.x + uUp * vNdc.y * uTan.y);
@@ -154,6 +229,19 @@ void main() {
     float s = hash(cell);
     float twinkle = 0.75 + 0.25 * sin(uTime * 1.7 + s * 80.0);
     col += vec3(0.85, 0.9, 1.0) * step(0.9972, s) * uStars * twinkle * clamp(h * 4.0 + 0.3, 0.0, 1.0);
+  }
+  // A flat layer of square-edged clouds, seen from below or above.
+  if (uCloud.w > 0.0 && uCloud.x * h > 0.0) {
+    float t = uCloud.x / h;
+    vec2 p = floor((ray.xz * t + uCloud.yz) / 8.0);
+    float n = smoothCell(p / 9.0) * 0.65 + smoothCell(p / 3.5) * 0.35;
+    float edge = 1.0 - uCloud.w;
+    if (n > edge && t < 1100.0) {
+      float thick = smoothstep(edge, edge + 0.25, n);
+      vec3 cloud = mix(vec3(1.0), vec3(0.8, 0.84, 0.9), thick) * mix(0.1, 1.0, uDaylight);
+      cloud = mix(cloud, uHorizon, 0.25 + uSunGlow * 0.35);
+      col = mix(col, cloud, (0.6 + 0.3 * thick) * (1.0 - smoothstep(350.0, 1100.0, t)));
+    }
   }
   outColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / uGamma)), 1.0);
 }`;

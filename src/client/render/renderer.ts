@@ -18,13 +18,20 @@ import { GameError } from '../../core/errors.ts';
 import { getLogger } from '../../core/log.ts';
 import { VERTEX_BYTES, type LayerMesh, type MeshOutput } from '../mesh/mesher.ts';
 import { boxInFrustum, cameraBasis, frustumPlanes, multiply, perspective, viewRotation } from './mat4.ts';
-import { CHUNK_FS, CHUNK_VS, DECAL_FS, DECAL_VS, LINE_FS, LINE_VS, SKY_FS, SKY_VS } from './shaders.ts';
+import { CHUNK_FS, CHUNK_VS, DECAL_FS, DECAL_VS, LINE_FS, LINE_VS, SHADOW_FS, SKY_FS, SKY_VS } from './shaders.ts';
 import { DECAL_FLOATS, DECAL_TEXTURE, SLOT_H, SLOT_W, type DecalFrame, type DecalUpload } from './decals.ts';
 import type { SkyState } from './sky.ts';
 import { TILE } from './textureGen.ts';
 
 const log = getLogger('render');
 const MAX_QUADS_PER_LAYER = 48_000;
+/** Cast shadows: size of the depth picture, and how far around the camera it reaches. */
+const SHADOW_SIZE = 2048;
+const SHADOW_RADIUS = 60;
+const SHADOW_DEPTH = 180;
+const CLOUD_HEIGHT = 172;
+/** Turns on the parts of the terrain shader that basic graphics do without. */
+const fancy = (source: string): string => source.replace('#version 300 es\n', '#version 300 es\n#define FANCY\n');
 
 export interface FrameState {
   /** Camera position in world space (double precision). */
@@ -43,6 +50,13 @@ export interface FrameState {
   submerged: { color: [number, number, number]; density: number } | null;
   gamma: number;
   reducedMotion: boolean;
+  shadows: boolean;
+  fancyWater: boolean;
+  ambientOcclusion: boolean;
+  /** How much of the sky is clouded, 0 for none. */
+  clouds: number;
+  /** The item in the player's hand, in view space. */
+  hand?: DynamicMesh | null;
   /** World-space selection boxes [minX,minY,minZ,maxX,maxY,maxZ,...] or null. */
   selection: number[] | null;
   /** The world border (a square of half-size radius around x, z), drawn when the camera is near it. */
@@ -137,7 +151,13 @@ class Program {
 export class Renderer {
   readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly chunkProgram: Program;
+  /** The terrain shader without extras: cheaper, and what is left if the full one does not compile. */
+  private readonly basicProgram: Program;
+  private fancyProgram: Program | null = null;
+  private fancyFailed = false;
+  /** Which of the two is drawing this frame. */
+  private chunkProgram: Program;
+  private shadow: { program: Program; texture: WebGLTexture; buffer: WebGLFramebuffer } | null = null;
   private readonly skyProgram: Program;
   private readonly lineProgram: Program;
   private readonly decalProgram: Program;
@@ -149,7 +169,7 @@ export class Renderer {
   private readonly skyVao: WebGLVertexArrayObject;
   private readonly lineVao: WebGLVertexArrayObject;
   private readonly lineVbo: WebGLBuffer;
-  /** Two reusable buffers for per-frame geometry: [0] entities, [1] overlay. */
+  /** Reusable buffers for per-frame geometry: [0] entities, [1] overlay, [2] the hand. */
   private readonly dynamic: LayerBuffers[] = [];
   private readonly sections = new Map<number, SectionMesh>();
   private readonly minY: number;
@@ -180,7 +200,7 @@ export class Renderer {
       log.error('WebGL context lost');
     });
 
-    this.chunkProgram = new Program(gl, 'chunk', CHUNK_VS, CHUNK_FS);
+    this.chunkProgram = this.basicProgram = new Program(gl, 'chunk', CHUNK_VS, CHUNK_FS);
     this.skyProgram = new Program(gl, 'sky', SKY_VS, SKY_FS);
     this.lineProgram = new Program(gl, 'line', LINE_VS, LINE_FS);
 
@@ -217,7 +237,7 @@ export class Renderer {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
     gl.bindVertexArray(null);
-    for (let i = 0; i < 2; i++) this.dynamic.push(this.createLayer());
+    for (let i = 0; i < 3; i++) this.dynamic.push(this.createLayer());
 
     // Decals: a plain 2D texture of per-block images, filled in slot by slot.
     this.decalProgram = new Program(gl, 'decal', DECAL_VS, DECAL_FS);
@@ -241,6 +261,116 @@ export class Renderer {
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 20);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
     gl.bindVertexArray(null);
+  }
+
+  /** True once this device turned out not to manage the full effects. */
+  get limited(): boolean {
+    return this.fancyFailed;
+  }
+
+  /** The full terrain shader and the shadow picture, made when first wanted. Null where they do not work. */
+  private fancyParts(): Program | null {
+    if (this.fancyProgram || this.fancyFailed) return this.fancyProgram;
+    const gl = this.gl;
+    try {
+      const program = new Program(gl, 'chunk-fancy', fancy(CHUNK_VS), fancy(CHUNK_FS));
+      const depth = new Program(gl, 'shadow', CHUNK_VS, SHADOW_FS);
+      const texture = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.activeTexture(gl.TEXTURE0);
+      const buffer = gl.createFramebuffer()!;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+      gl.drawBuffers([gl.NONE]);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (!ok) throw new Error('shadow framebuffer incomplete');
+      this.shadow = { program: depth, texture, buffer };
+      this.fancyProgram = program;
+    } catch (e) {
+      this.fancyFailed = true;
+      log.error('Full graphics effects are not available here; using the basic ones', { message: (e as Error).message });
+    }
+    return this.fancyProgram;
+  }
+
+  /**
+   * Draws the depth of everything near the camera as the sun sees it. Returns the matrix that takes
+   * camera-relative positions into that picture. It moves in whole pixels, so edges do not crawl
+   * while walking.
+   */
+  private drawShadows(frame: FrameState): Float32Array {
+    const gl = this.gl;
+    const s = this.shadow!;
+    // The sun moves in small steps, for the same reason.
+    const raw = frame.sky.sunDir.map((v) => Math.round(v * 200) / 200);
+    const len = Math.hypot(raw[0]!, raw[1]!, raw[2]!);
+    const d = raw.map((v) => v / len);
+    const flat = Math.hypot(d[1]!, d[2]!);
+    const right = [0, d[2]! / flat, -d[1]! / flat];
+    const up = [right[1]! * d[2]! - right[2]! * d[1]!, right[2]! * d[0]!, -right[1]! * d[0]!];
+    const texel = (SHADOW_RADIUS * 2) / SHADOW_SIZE;
+    const snap = (axis: number[]): number => {
+      const at = frame.x * axis[0]! + frame.y * axis[1]! + frame.z * axis[2]!;
+      return Math.round(at / texel) * texel - at;
+    };
+    const m = new Float32Array(16);
+    for (let i = 0; i < 3; i++) {
+      m[i * 4] = right[i]! / SHADOW_RADIUS;
+      m[i * 4 + 1] = up[i]! / SHADOW_RADIUS;
+      m[i * 4 + 2] = -d[i]! / SHADOW_DEPTH;
+    }
+    m[12] = -snap(right) / SHADOW_RADIUS;
+    m[13] = -snap(up) / SHADOW_RADIUS;
+    m[15] = 1;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, s.buffer);
+    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(2.5, 6);
+    const p = s.program;
+    gl.useProgram(p.program);
+    gl.uniformMatrix4fv(p.loc('uViewProj'), false, m);
+    gl.uniform1f(p.loc('uTime'), frame.time);
+    gl.uniform1f(p.loc('uMotion'), frame.reducedMotion ? 0 : 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    gl.uniform1i(p.loc('uTex'), 0);
+    const planes = frustumPlanes(m);
+    for (const layer of [0, 1]) {
+      gl.uniform1f(p.loc('uAlphaTest'), layer === 0 ? 0 : 0.4);
+      for (const mesh of this.sections.values()) {
+        const buffers = mesh.layers[layer];
+        if (!buffers) continue;
+        const ox = mesh.cx * 16 - frame.x, oy = this.minY + mesh.sy * 16 - frame.y, oz = mesh.cz * 16 - frame.z;
+        if (!boxInFrustum(planes, ox, oy, oz, ox + 16, oy + 16, oz + 16)) continue;
+        gl.uniform3f(p.loc('uOffset'), ox, oy, oz);
+        gl.uniform3f(p.loc('uWorldMod'), (((mesh.cx * 16) % 64) + 64) % 64, (mesh.sy * 16) % 64, (((mesh.cz * 16) % 64) + 64) % 64);
+        gl.bindVertexArray(buffers.vao);
+        gl.drawElements(gl.TRIANGLES, buffers.quads * 6, gl.UNSIGNED_INT, 0);
+        this.stats.drawCalls++;
+      }
+    }
+    this.chunkProgram = p;
+    this.drawDynamic(0, frame.entities, frame);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    return m;
   }
 
   /** Copies freshly painted decal images into their slots. */
@@ -442,6 +572,13 @@ export class Renderer {
     const fogEnd = frame.submerged ? frame.submerged.density : frame.renderDistance * 16 - 4;
     const fogStart = frame.submerged ? 0.5 : fogEnd * 0.62;
 
+    // The sun has to be well up: at the horizon shadows would be endless.
+    const sunUp = Math.min(1, Math.max(0, (sky.sunDir[1] - 0.08) / 0.2)) * Math.min(1, Math.max(0, (sky.skyLight - 0.3) / 0.4));
+    const wantShadows = frame.shadows && sunUp > 0 && !frame.submerged;
+    const full = frame.shadows || frame.fancyWater ? this.fancyParts() : null;
+    const shadowMatrix = full && wantShadows ? this.drawShadows(frame) : null;
+    this.chunkProgram = full ?? this.basicProgram;
+
     /* ---- sky ---- */
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -468,6 +605,10 @@ export class Renderer {
       gl.uniform1f(p.loc('uSunGlow'), sky.sunGlow);
       gl.uniform1f(p.loc('uGamma'), frame.gamma);
       gl.uniform1f(p.loc('uTime'), frame.reducedMotion ? 0 : frame.time);
+      const drift = frame.reducedMotion ? 0 : frame.time * 1.6;
+      const wrap = (v: number): number => ((v % 32768) + 32768) % 32768;
+      gl.uniform4f(p.loc('uCloud'), CLOUD_HEIGHT - frame.y, wrap(frame.x + drift), wrap(frame.z), frame.clouds);
+      gl.uniform1f(p.loc('uDaylight'), Math.max(0, (sky.skyLight - 0.22) / 0.78));
       gl.bindVertexArray(this.skyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       stats.drawCalls++;
@@ -509,6 +650,17 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
     gl.uniform1i(p.loc('uTex'), 0);
+    gl.uniform1f(p.loc('uAo'), frame.ambientOcclusion ? 1 : 0);
+    if (full) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadow!.texture);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(p.loc('uShadowMap'), 2);
+      gl.uniform1f(p.loc('uShadow'), shadowMatrix ? sunUp : 0);
+      gl.uniformMatrix4fv(p.loc('uShadowMatrix'), false, shadowMatrix ?? viewProj);
+      gl.uniform3fv(p.loc('uZenith'), sky.zenith);
+      gl.uniform1f(p.loc('uWater'), 0);
+    }
     const uOffset = p.loc('uOffset');
     const uWorldMod = p.loc('uWorldMod');
 
@@ -554,7 +706,9 @@ export class Renderer {
     gl.depthMask(false);
     gl.uniform1f(p.loc('uAlphaTest'), 0.02);
     gl.uniform1f(p.loc('uAnimate'), frame.reducedMotion ? 0 : 1);
+    if (full) gl.uniform1f(p.loc('uWater'), frame.fancyWater && !frame.submerged ? 1 : 0);
     drawLayer(2, true);
+    if (full) gl.uniform1f(p.loc('uWater'), 0);
     gl.uniform1f(p.loc('uAnimate'), 0);
     // Cracks sit on the block surface; a small depth offset keeps them from flickering.
     gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -567,6 +721,16 @@ export class Renderer {
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    if (frame.hand) {
+      // In front of everything, however close the wall is.
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.CULL_FACE);
+      gl.uniformMatrix4fv(p.loc('uViewProj'), false, perspective((65 * Math.PI) / 180, aspect, 0.05, 10));
+      gl.uniform1f(p.loc('uAlphaTest'), 0.4);
+      if (full) gl.uniform1f(p.loc('uShadow'), 0);
+      this.drawDynamic(2, { ...frame.hand, originX: frame.x + frame.hand.originX, originY: frame.y + frame.hand.originY, originZ: frame.z + frame.hand.originZ }, frame);
+      gl.enable(gl.CULL_FACE);
+    }
     gl.bindVertexArray(null);
     return stats;
   }
@@ -671,7 +835,13 @@ export class Renderer {
     }
     gl.deleteVertexArray(this.skyVao);
     gl.deleteVertexArray(this.lineVao);
-    gl.deleteProgram(this.chunkProgram.program);
+    gl.deleteProgram(this.basicProgram.program);
+    if (this.fancyProgram) gl.deleteProgram(this.fancyProgram.program);
+    if (this.shadow) {
+      gl.deleteProgram(this.shadow.program.program);
+      gl.deleteTexture(this.shadow.texture);
+      gl.deleteFramebuffer(this.shadow.buffer);
+    }
     gl.deleteProgram(this.skyProgram.program);
     gl.deleteProgram(this.lineProgram.program);
     gl.deleteProgram(this.decalProgram.program);

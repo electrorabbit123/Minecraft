@@ -1389,6 +1389,11 @@ const GENERATORS: Record<string, Generator> = {
     for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, y === 0 && p[1] ? p[1] : p[0]!);
   },
 
+  /** A round shadow: dark in the middle, fading out. */
+  blob: (t, p) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, p[0]!, Math.round(130 * Math.max(0, 1 - (Math.hypot(x - 7.5, y - 7.5) / 8) ** 2)));
+  },
+
   /** Development marker for content that could not be resolved. Deliberately loud. */
   checker: (t, p) => {
     for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, ((x >> 3) + (y >> 3)) % 2 === 0 ? p[0]! : p[1]!);

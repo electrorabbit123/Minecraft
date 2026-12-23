@@ -11,6 +11,12 @@ import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './input.ts';
 export const SETTINGS_VERSION = 1;
 const STORAGE_KEY = 'loamwright.settings';
 
+export const SHADOW_MODES = ['off', 'simple', 'full'] as const;
+export type ShadowMode = (typeof SHADOW_MODES)[number];
+export const PARTICLE_MODES = ['off', 'few', 'all'] as const;
+export type ParticleMode = (typeof PARTICLE_MODES)[number];
+export const PARTICLE_BUDGET: Record<ParticleMode, number> = { off: 0, few: 150, all: 900 };
+
 export interface Settings {
   version: number;
   playerName: string;
@@ -21,6 +27,12 @@ export interface Settings {
   gamma: number;
   pixelRatio: number;
   anisotropy: number;
+  /** Blobs under creatures, or real shadows cast by the sun. */
+  shadows: ShadowMode;
+  particles: ParticleMode;
+  clouds: boolean;
+  fancyWater: boolean;
+  ambientOcclusion: boolean;
   // Audio: each 0 (silent) to 1
   volume: number;
   effectsVolume: number;
@@ -64,6 +76,11 @@ export const DEFAULT_SETTINGS: Settings = {
   captions: false,
   pixelRatio: 1,
   anisotropy: 1,
+  shadows: 'simple',
+  particles: 'all',
+  clouds: true,
+  fancyWater: true,
+  ambientOcclusion: true,
   sensitivity: 1,
   invertY: false,
   toggleCrouch: false,
@@ -80,6 +97,20 @@ export const DEFAULT_SETTINGS: Settings = {
   lastWorld: '',
   lastServer: '',
 };
+
+/** Everything the graphics quality choice sets. */
+type Graphics = Pick<Settings, 'renderDistance' | 'pixelRatio' | 'anisotropy' | 'shadows' | 'particles' | 'clouds' | 'fancyWater' | 'ambientOcclusion'>;
+export const GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Graphics> = {
+  low: { renderDistance: 5, pixelRatio: 0.75, anisotropy: 1, shadows: 'off', particles: 'few', clouds: false, fancyWater: false, ambientOcclusion: true },
+  medium: { renderDistance: 8, pixelRatio: 1, anisotropy: 1, shadows: 'simple', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
+  high: { renderDistance: 10, pixelRatio: 1, anisotropy: 4, shadows: 'full', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
+  ultra: { renderDistance: 16, pixelRatio: 1, anisotropy: 16, shadows: 'full', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
+};
+export type Preset = keyof typeof GRAPHICS_PRESETS;
+
+/** The preset these settings match, or null if they were chosen one by one. */
+export const presetOf = (s: Settings): Preset | null =>
+  (Object.keys(GRAPHICS_PRESETS) as Preset[]).find((p) => Object.entries(GRAPHICS_PRESETS[p]).every(([k, v]) => s[k as keyof Settings] === v)) ?? null;
 
 /** Allowed range of each numeric setting; also drives the sliders in the settings screen. */
 export const SETTING_RANGES = {
@@ -102,6 +133,7 @@ const num = (v: unknown, key: NumericSetting, fallback: number): number => {
   const r = SETTING_RANGES[key];
   return typeof v === 'number' && Number.isFinite(v) ? clamp(v, r.min, r.max) : fallback;
 };
+const oneOf = <T extends string>(v: unknown, list: readonly T[], fallback: T): T => (list.includes(v as T) ? (v as T) : fallback);
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
 
 /** Builds valid settings from anything (stored JSON, older versions, garbage). */
@@ -117,6 +149,11 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     renderDistance: Math.round(num(r.renderDistance, 'renderDistance', d.renderDistance)),
     fov: num(r.fov, 'fov', d.fov),
     gamma: num(r.gamma, 'gamma', d.gamma),
+    shadows: oneOf(r.shadows, SHADOW_MODES, d.shadows),
+    particles: oneOf(r.particles, PARTICLE_MODES, d.particles),
+    clouds: bool(r.clouds, d.clouds),
+    fancyWater: bool(r.fancyWater, d.fancyWater),
+    ambientOcclusion: bool(r.ambientOcclusion, d.ambientOcclusion),
     volume: num(r.volume, 'volume', d.volume),
     effectsVolume: num(r.effectsVolume, 'effectsVolume', d.effectsVolume),
     ambienceVolume: num(r.ambienceVolume, 'ambienceVolume', d.ambienceVolume),

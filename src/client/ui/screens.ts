@@ -9,7 +9,7 @@ import type { WorldSummary } from '../../server/save/worldStorage.ts';
 import type { LoadStage } from '../game.ts';
 import { t } from '../i18n.ts';
 import { ACTIONS, DEFAULT_BINDINGS, findConflicts, type Action } from '../input.ts';
-import { SETTING_RANGES, type NumericSetting, type Settings } from '../settings.ts';
+import { GRAPHICS_PRESETS, PARTICLE_MODES, SETTING_RANGES, SHADOW_MODES, presetOf, type Preset, type NumericSetting, type Settings } from '../settings.ts';
 import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINE_LENGTH } from '../../items/decor.ts';
 import { advancementProgress, type AdvancementDef } from '../../survival/advancements.ts';
 import { button, confirmDialog, el, field, focusFirst, slider, toggle, trapFocus } from './dom.ts';
@@ -631,12 +631,18 @@ export class Screens {
 
   private settings(): HTMLElement {
     const a = this.actions;
-    const s = a.settings();
+    const s = structuredClone(a.settings());
     const numeric = (key: NumericSetting, labelKey: string, format: (v: number) => string = String, hint?: string): HTMLElement => {
       const sl = slider(s[key], SETTING_RANGES[key], (v) => a.updateSettings({ [key]: v }), format);
       return field(labelKey, sl.root, hint, sl.input);
     };
     const flag = (key: keyof Settings, labelKey: string, hint?: string): HTMLElement => field(labelKey, toggle(s[key] as boolean, (v) => a.updateSettings({ [key]: v })), hint);
+    const choice = <T extends string>(labelKey: string, value: T | null, options: readonly T[], textKey: string, pick: (v: T) => void, hint?: string, id?: string): HTMLElement => {
+      const list = el('select', { id }, ...(value === null ? [el('option', { value: '', text: t(`${textKey}.custom`) })] : []), ...options.map((o) => el('option', { value: o, text: t(`${textKey}.${o}`) })));
+      list.value = value ?? '';
+      list.addEventListener('change', () => list.value && pick(list.value as T));
+      return field(labelKey, list, hint);
+    };
     const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
     const tabs: { key: string; content: () => HTMLElement }[] = [
@@ -646,11 +652,22 @@ export class Screens {
           el(
             'div',
             {},
+            choice('settings.preset', presetOf(a.settings()), Object.keys(GRAPHICS_PRESETS) as Preset[], 'settings.preset', (p) => {
+              a.updateSettings(GRAPHICS_PRESETS[p]);
+              Object.assign(s, a.settings());
+              select(0);
+              body.querySelector<HTMLElement>('#graphics-preset')?.focus();
+            }, 'settings.preset_hint', 'graphics-preset'),
             numeric('renderDistance', 'settings.render_distance', (v) => t('settings.chunks', { count: v }), 'settings.render_distance_hint'),
             numeric('fov', 'settings.fov', (v) => `${v}°`),
             numeric('gamma', 'settings.gamma', (v) => v.toFixed(2)),
             numeric('pixelRatio', 'settings.resolution', percent, 'settings.resolution_hint'),
             numeric('anisotropy', 'settings.anisotropy', (v) => `${v}x`),
+            choice('settings.shadows', a.settings().shadows, SHADOW_MODES, 'settings.shadows', (shadows) => a.updateSettings({ shadows }), 'settings.shadows_hint'),
+            choice('settings.particles', a.settings().particles, PARTICLE_MODES, 'settings.particles', (particles) => a.updateSettings({ particles })),
+            flag('clouds', 'settings.clouds'),
+            flag('fancyWater', 'settings.fancy_water'),
+            flag('ambientOcclusion', 'settings.ambient_occlusion', 'settings.ambient_occlusion_hint'),
           ),
       },
       {

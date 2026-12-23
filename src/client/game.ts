@@ -10,6 +10,8 @@
  * previous and current physics state. Camera smoothing never feeds back into physics.
  */
 import type { WorldMap } from './worldMap.ts';
+import { HAND_ORIGIN, buildHand, resetHand } from './render/hand.ts';
+import { Particles } from './render/particles.ts';
 import { ambienceFor } from './ambience.ts';
 import { hasVoice, type Sounds } from './sounds.ts';
 import { DecalAtlas, type DecorInfo } from './render/decals.ts';
@@ -47,15 +49,15 @@ import { LightEngine } from '../world/light.ts';
 import { World } from '../world/world.ts';
 import type { Input } from './input.ts';
 import { MeshScheduler } from './mesh/meshScheduler.ts';
-import { addBox, addCracks, addItemEntity, DynamicMeshBuilder } from './render/dynamicMesh.ts';
-import { ModelKind } from '../blocks/registry.ts';
+import { addBox, addCracks, addItemEntity, DynamicMeshBuilder, tintRgb } from './render/dynamicMesh.ts';
+import { ModelKind, TintType } from '../blocks/registry.ts';
 import { cameraBasis } from './render/mat4.ts';
 import { ChestTracker } from './render/chests.ts';
 import { addBobber, addCreature, addLine, addProjectile, rayHitsBox } from './render/creatureModel.ts';
 import type { CreatureDef } from '../entities/creatures.ts';
 import { Renderer, type RenderStats } from './render/renderer.ts';
 import { computeFixedSky, computeSky, dayFraction, type Rgb } from './render/sky.ts';
-import type { Settings } from './settings.ts';
+import { PARTICLE_BUDGET, type Settings } from './settings.ts';
 
 const log = getLogger('client');
 const EDIT_REPEAT_MS = 210;
@@ -285,6 +287,21 @@ export class ClientGame {
   readonly sounds: Sounds;
   /** Distance walked since the last footstep, and since the last swimming stroke. */
   private stride = 0;
+  readonly particles = new Particles();
+  /** Which way the camera looks at the player: from their eyes, over their shoulder, or into their face. */
+  view: 'eyes' | 'behind' | 'front' = 'eyes';
+  /** The camera eases after the mouse, for filming. */
+  smoothCamera = false;
+  /** Hidden along with the rest of the interface. */
+  handHidden = false;
+  private lagX = 0;
+  private lagY = 0;
+  private camYaw = 0;
+  /** The player's own body, drawn when the camera is outside it. */
+  private readonly me: ClientCreature;
+  private readonly handMesh = new DynamicMeshBuilder();
+  private handItem: string | null = null;
+  private handSince = 0;
   private digTicks = 0;
   private bossUntil = 0;
   /** Signs and banners the server has told us about, by "x,y,z". */
@@ -303,6 +320,8 @@ export class ClientGame {
     const dim = content.dimensions.get('lw:overworld')!;
     this.dim = dim;
     this.world = new World(content.blocks, dim);
+    this.me = { id: 0, def: content.creatures.get('lw:player')!, x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, yaw: 0, pyaw: 0, updatedAt: 0, rx: 0, ry: 0, rz: 0, walkPhase: 0, walk: 0, hurtAt: -1e9, attackAt: -1e9, loveAt: -1e9, dyingAt: null, baby: false, tamed: false, sleeping: false };
+    this.particles.budget = PARTICLE_BUDGET[settings.particles];
     this.light = new LightEngine(this.world);
     this.renderer = new Renderer(canvas, tiles, dim.minY, settings.anisotropy);
     const cores = navigator.hardwareConcurrency || 4;
@@ -573,7 +592,13 @@ export class ClientGame {
     this.renderer.setAnisotropy(settings.anisotropy);
     this.input.options.toggleCrouch = settings.toggleCrouch;
     this.input.options.toggleSprint = settings.toggleSprint;
+    this.particles.budget = PARTICLE_BUDGET[settings.particles];
     if (distanceChanged) this.endpoint?.send({ t: 'viewDistance', value: settings.renderDistance });
+  }
+
+  /** Eyes, over the shoulder, from the front, and round again. */
+  nextView(): 'eyes' | 'behind' | 'front' {
+    return (this.view = this.view === 'eyes' ? 'behind' : this.view === 'behind' ? 'front' : 'eyes');
   }
 
   say(text: string): void {
@@ -672,11 +697,13 @@ export class ClientGame {
       case 'hurt':
         if (msg.amount > 0) {
           this.sounds.playHere('hurt');
+          this.me.hurtAt = performance.now();
           this.callbacks.onHurt(msg.amount);
         }
         break;
       case 'death':
         this.sounds.playHere('death');
+        this.me.dyingAt = performance.now();
         this.dead = true;
         this.eatingRequested = false;
         this.dig = null;
@@ -725,7 +752,9 @@ export class ClientGame {
             this.heldCells.set(held, u[i + 3]!);
             continue;
           }
-          if (this.world.getState(u[i]!, u[i + 1]!, u[i + 2]!) !== u[i + 3]) this.world.setState(u[i]!, u[i + 1]!, u[i + 2]!, u[i + 3]!);
+          const before = this.world.getState(u[i]!, u[i + 1]!, u[i + 2]!);
+          if (u[i + 3] === this.content.blocks.airState && before !== u[i + 3] && u.length <= 32) this.chips(before, u[i]!, u[i + 1]!, u[i + 2]!, 14);
+          if (before !== u[i + 3]) this.world.setState(u[i]!, u[i + 1]!, u[i + 2]!, u[i + 3]!);
         }
         break;
       }
@@ -836,6 +865,7 @@ export class ClientGame {
           if (msg.died) {
             c.dyingAt = performance.now();
             this.voice(c, 'die');
+            this.puff(14, c.rx, c.ry + c.def.height / 2, c.rz, c.def.width / 2, 1.2, [225, 225, 230], 0.9, 0.12, -1);
           }
           else this.creatures.delete(id);
         }
@@ -845,6 +875,7 @@ export class ClientGame {
         if (c && msg.event === 'hurt') {
           c.hurtAt = performance.now();
           this.voice(c, 'hurt');
+          this.puff(6, c.rx, c.ry + c.def.height * 0.6, c.rz, c.def.width / 2, 2.2, [235, 215, 190], 0.4, 0.05, 9);
         }
         if (c && msg.event === 'attack') c.attackAt = performance.now();
         if (c && msg.event === 'love') c.loveAt = performance.now();
@@ -896,6 +927,8 @@ export class ClientGame {
         break;
       case 'explosion': {
         this.sounds.play('explosion', msg.x, msg.y, msg.z);
+        this.puff(40, msg.x, msg.y, msg.z, 1, 7, [120, 116, 110], 1.4, 0.28, -0.6);
+        this.puff(24, msg.x, msg.y, msg.z, 0.6, 9, [255, 170, 60], 0.5, 0.2, 0, true);
         const d = Math.hypot(msg.x - this.body.x, msg.y - this.body.y, msg.z - this.body.z);
         const strength = Math.max(0, 1 - d / (msg.power * 5));
         if (strength > 0) {
@@ -1012,7 +1045,10 @@ export class ClientGame {
   private moveSounds(wasWet: boolean, fell: number, vy: number, sprinting: boolean): void {
     const b = this.body;
     if (b.flying || this.mode === 'spectate') return;
-    if (b.inWater && !wasWet && vy < -0.2) this.sounds.playHere('splash', Math.min(1, -vy));
+    if (b.inWater && !wasWet && vy < -0.2) {
+      this.sounds.playHere('splash', Math.min(1, -vy));
+      this.puff(24, b.x, Math.floor(b.y) + 1, b.z, 0.35, 3, [170, 205, 245], 0.7, 0.06, 14);
+    }
     this.stride += Math.hypot(b.x - this.prevX, b.z - this.prevZ);
     if (b.inWater) {
       if (this.stride > 1.4) {
@@ -1022,11 +1058,115 @@ export class ClientGame {
       return;
     }
     if (!b.onGround) return;
-    if (fell > 1.2) this.sounds.playHere('land', Math.min(1, fell / 6));
+    if (fell > 1.2) {
+      this.sounds.playHere('land', Math.min(1, fell / 6));
+      this.chips(this.ground(b.x, b.y, b.z), Math.floor(b.x), Math.floor(b.y - 0.05), Math.floor(b.z), Math.min(20, Math.ceil(fell * 3)), 1);
+    }
+    // Running kicks up a little of what is underfoot.
+    if (sprinting && Math.random() < 0.35) this.chips(this.ground(b.x, b.y, b.z), Math.floor(b.x), Math.floor(b.y - 0.05), Math.floor(b.z), 1, 1);
     // Crouching is silent.
     if (this.stride < (sprinting ? 2.1 : 1.7) || b.crouching) return;
     this.stride = 0;
     this.sounds.playHere(`step_${this.content.blocks.defOf(this.ground(b.x, b.y, b.z)).sound}`, 0.6);
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Particles                                                                                 */
+  /* ---------------------------------------------------------------------------------------- */
+
+  private puff(count: number, x: number, y: number, z: number, spread: number, speed: number, rgb: readonly number[], life: number, size: number, gravity: number, glow = false): void {
+    this.particles.burst(count, { x, y, z, spread, speed }, { life, size, layer: this.layerOf.get('particle_dot')!, rgb, gravity, glow });
+  }
+
+  /** Bits of a block: from all of it, or off one face. */
+  private chips(state: number, x: number, y: number, z: number, count: number, face?: number): void {
+    const { blocks } = this.content;
+    if (state === blocks.airState || blocks.fluid[state] === 1) return;
+    const cube = blocks.cubeModel(state);
+    // A grass block crumbles into dirt.
+    const side = cube?.tints[2] === TintType.GrassMasked ? 0 : 2;
+    const layer = cube ? cube.layers[side]! : (blocks.iconLayers[state] ?? blocks.quadModel(state)?.[0]?.layer);
+    if (layer === undefined) return;
+    const look = { life: 0.8, size: 0.06, layer, rgb: tintRgb(cube ? cube.tints[side]! : 0), gravity: 16, chip: true };
+    if (face === undefined) return this.particles.burst(count, { x: x + 0.5, y: y + 0.5, z: z + 0.5, spread: 0.4, speed: 1.8 }, look);
+    const n = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]][face]!;
+    for (let i = 0; i < count; i++) {
+      const at = [x, y, z].map((v, a) => v + 0.5 + (n[a] !== 0 ? n[a]! * 0.56 : Math.random() - 0.5));
+      this.particles.burst(1, { x: at[0]!, y: at[1]!, z: at[2]!, spread: 0, speed: 1.2 }, look);
+    }
+  }
+
+  /** Flames, smoke, drips of light and splashing rain from a random sample of the blocks around. */
+  private emit(dt: number, camX: number, camY: number, camZ: number): void {
+    if (this.particles.budget <= 0) return;
+    const { blocks } = this.content;
+    const R = 12;
+    const tries = Math.min(500, Math.round(dt * 9000));
+    for (let i = 0; i < tries; i++) {
+      const x = Math.floor(camX + (Math.random() * 2 - 1) * R), y = Math.floor(camY + (Math.random() * 2 - 1) * 8), z = Math.floor(camZ + (Math.random() * 2 - 1) * R);
+      const state = this.world.getState(x, y, z);
+      if (blocks.emission[state] === 0) continue;
+      const id = blocks.defOf(state).id;
+      const px = x + 0.5, pz = z + 0.5;
+      if (id === 'lw:torch') {
+        this.puff(1, px, y + 0.72, pz, 0.02, 0.15, [255, 190, 70], 0.5, 0.05, -1, true);
+        this.puff(1, px, y + 0.8, pz, 0.03, 0.2, [70, 68, 66], 1.1, 0.04, -0.8);
+      } else if (id === 'lw:fire') this.puff(2, px, y + 0.7, pz, 0.4, 0.4, [80, 76, 72], 1.4, 0.1, -1.5);
+      else if (id === 'lw:furnace' || id === 'lw:kettle') this.puff(1, px, y + 1.05, pz, 0.2, 0.2, [110, 108, 105], 1.3, 0.07, -0.9);
+      else if (id === 'lw:magma' && this.world.getState(x, y + 1, z) === blocks.airState) this.puff(1, px, y + 1, pz, 0.4, 2.2, [255, 130, 30], 0.9, 0.06, 7, true);
+      else if (id === 'lw:rift') this.puff(1, px, y + 0.5, pz, 0.45, 0.6, [180, 90, 255], 1.2, 0.05, 0, true);
+      else if (id === 'lw:rune_table') this.puff(1, px, y + 1.1, pz, 0.35, 0.3, [130, 200, 255], 1.4, 0.035, -0.4, true);
+    }
+    if (this.rainLevel < 0.1) return;
+    for (let i = 0; i < Math.round(dt * 160 * this.rainLevel); i++) {
+      const x = camX + (Math.random() * 2 - 1) * 9, z = camZ + (Math.random() * 2 - 1) * 9;
+      const chunk = this.world.getChunk(Math.floor(x / 16), Math.floor(z / 16));
+      if (!chunk || this.content.biomes.get(chunk.biomes[((Math.floor(z) & 15) << 4) | (Math.floor(x) & 15)]!).precipitation !== 'rain') continue;
+      const y = this.world.getHeight(Math.floor(x), Math.floor(z)) + 1;
+      if (Math.abs(y - camY) < 10) this.puff(1, x, y + 0.05, z, 0.02, 0.9, [160, 190, 235], 0.3, 0.03, 9);
+    }
+  }
+
+  /** Soft round shadows on the ground under creatures and things. */
+  private buildBlobs(om: DynamicMeshBuilder, camX: number, camZ: number): void {
+    const layer = this.layerOf.get('shadow_blob')!;
+    const { blocks } = this.content;
+    const blob = (x: number, y: number, z: number, r: number): void => {
+      if (Math.abs(x - camX) > 40 || Math.abs(z - camZ) > 40) return;
+      for (let gy = Math.floor(y + 0.05); gy > y - 4; gy--) {
+        const state = this.world.getState(Math.floor(x), gy - 1, Math.floor(z));
+        if (blocks.solid[state] !== 1) continue;
+        const boxes = blocks.collisionBoxes(state);
+        let top = 0;
+        for (let i = 0; i < boxes.length; i += 6) top = Math.max(top, boxes[i + 4]!);
+        const at = gy - 1 + top + 0.01;
+        // Smaller the higher its owner is.
+        const s = r * Math.max(0, 1 - (y - at) / 4);
+        if (s > 0.05) om.quad([x - s, at, z + s, x + s, at, z + s, x + s, at, z - s, x - s, at, z - s], [0, 1, 1, 1, 1, 0, 0, 0], layer, 15, 15, 1, [255, 255, 255]);
+        return;
+      }
+    };
+    for (const c of this.creatures.values()) if (c.dyingAt === null) blob(c.rx, c.ry, c.rz, c.def.width * (c.baby ? 0.4 : 0.75));
+    if (this.view !== 'eyes' && this.mode !== 'spectate') blob(this.me.rx, this.me.ry, this.me.rz, 0.45);
+    for (const e of this.entities.values()) blob(e.x, e.y, e.z, 0.18);
+  }
+
+  /** The held item or the bare arm, unless something else is being shown. */
+  private buildHandMesh(now: number, camX: number, camY: number, camZ: number): void {
+    const m = this.handMesh;
+    resetHand(m);
+    if (this.view !== 'eyes' || this.handHidden || this.dead || this.sleeping || this.mode === 'spectate' || this.eatingItem()) return;
+    const item = this.heldStack()?.item ?? null;
+    if (item !== this.handItem) {
+      this.handItem = item;
+      this.handSince = now;
+    }
+    const still = this.settings.reducedMotion;
+    const swing = clamp((now - this.me.attackAt) / 260, 0, 1);
+    const sway = still ? 0 : this.me.walk;
+    const drawn = this.drawingSince !== null ? 0.12 : 0;
+    const light = this.world.getLight(Math.floor(camX), Math.floor(camY), Math.floor(camZ));
+    buildHand(m, this.content.blocks, this.content.items, this.layerOf, { item, swing: swing < 1 ? swing : 0, lowered: still ? 0 : 1 - clamp((now - this.handSince) / 180, 0, 1), swayX: Math.sin(this.me.walkPhase) * 0.02 * sway - drawn, swayY: -Math.abs(Math.cos(this.me.walkPhase)) * 0.025 * sway + drawn }, light);
   }
 
   private nextAmbientAt = 0;
@@ -1083,6 +1223,7 @@ export class ClientGame {
     const pickPressed = input.consumePress('pick_block', now);
     const hit = this.target;
     if (this.mode === 'spectate' || this.dead) return;
+    if (attackPressed) this.me.attackAt = now;
     if (attackPressed && this.targetCreature) {
       this.endpoint?.send({ t: 'attack', id: this.targetCreature.id });
       return;
@@ -1157,6 +1298,7 @@ export class ClientGame {
         this.nextEditAt = now + EDIT_REPEAT_MS;
         // Predict, then ask. If the server disagrees it sends the true state back.
         this.blockSound('break', hit.state);
+        this.chips(hit.state, hit.x, hit.y, hit.z, 24);
         this.world.setState(hit.x, hit.y, hit.z, blocks.airState);
         this.endpoint?.send({ t: 'break', x: hit.x, y: hit.y, z: hit.z });
         return;
@@ -1193,6 +1335,7 @@ export class ClientGame {
     }
     this.world.setState(result.x, result.y, result.z, result.state);
     this.blockSound('place', result.state);
+    this.me.attackAt = now;
     this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
   }
 
@@ -1219,13 +1362,18 @@ export class ClientGame {
       this.endpoint?.send({ t: 'dig', x: hit.x, y: hit.y, z: hit.z, action: 'start' });
     }
     const d = this.dig;
-    if (this.digTicks++ % 4 === 0) this.blockSound('dig', state);
+    if (this.digTicks++ % 4 === 0) {
+      this.blockSound('dig', state);
+      this.chips(state, hit.x, hit.y, hit.z, 2, hit.face);
+      this.me.attackAt = performance.now();
+    }
     if (!Number.isFinite(d.needed)) return;
     // Conditions can change mid-dig (jumping, entering water); re-evaluate each tick.
     d.needed = breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround, speedMultiplier: this.attributes.mining_speed ?? 1 });
     d.ticks++;
     if (d.ticks >= d.needed) {
       this.blockSound('break', state);
+      this.chips(state, d.x, d.y, d.z, 24);
       this.world.setState(d.x, d.y, d.z, blocks.airState);
       this.endpoint?.send({ t: 'break', x: d.x, y: d.y, z: d.z });
       this.dig = null;
@@ -1305,6 +1453,7 @@ export class ClientGame {
     for (const c of [...this.world.allChunks()]) this.unloadChunk(c.cx, c.cz);
     this.creatures.clear();
     this.entities.clear();
+    this.particles.clear();
     this.projectiles.clear();
     this.decor.clear();
     this.decals.prune(this.decor);
@@ -1404,6 +1553,7 @@ export class ClientGame {
   respawn(): void {
     if (!this.dead) return;
     this.dead = false;
+    this.me.dyingAt = null;
     this.endpoint?.send({ t: 'respawn' });
   }
 
@@ -1450,6 +1600,18 @@ export class ClientGame {
     }
   }
 
+  /** Keeps the player's own figure where the player is. */
+  private moveSelf(x: number, y: number, z: number): void {
+    const m = this.me;
+    m.x = m.px = x;
+    m.y = m.py = y;
+    m.z = m.pz = z;
+    m.yaw = m.pyaw = this.body.yaw;
+    m.held = this.heldStack()?.item ?? null;
+    m.crouching = this.body.crouching;
+    m.sleeping = this.sleeping !== null;
+  }
+
   private readonly frame = (now: number): void => {
     if (!this.running) return;
     this.rafId = requestAnimationFrame(this.frame);
@@ -1462,8 +1624,17 @@ export class ClientGame {
     const look = this.input.takeLook();
     if (look.x !== 0 || look.y !== 0) {
       const s = 0.0023 * this.settings.sensitivity;
-      this.body.yaw += look.x * s;
-      this.body.pitch = clamp(this.body.pitch + look.y * s * (this.settings.invertY ? 1 : -1), -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
+      this.lagX += look.x * s;
+      this.lagY += look.y * s;
+    }
+    if (this.lagX !== 0 || this.lagY !== 0) {
+      // At once, or a part of the way each frame for a gliding camera.
+      const k = this.smoothCamera ? 1 - Math.exp(-dt / 260) : 1;
+      const mx = this.lagX * k, my = this.lagY * k;
+      this.lagX = Math.abs(this.lagX - mx) < 1e-4 ? 0 : this.lagX - mx;
+      this.lagY = Math.abs(this.lagY - my) < 1e-4 ? 0 : this.lagY - my;
+      this.body.yaw += mx;
+      this.body.pitch = clamp(this.body.pitch + my * (this.settings.invertY ? 1 : -1), -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
     }
 
     this.accumulator += dt;
@@ -1489,12 +1660,29 @@ export class ClientGame {
     }
     // A blast nearby shakes the view for a moment.
     const shake = now < this.shakeUntil ? this.shakePower * ((this.shakeUntil - now) / 450) : 0;
-    const camX = (ridingCam ? ridingCam.x : camXBase) + (shake ? (Math.random() - 0.5) * shake : 0);
-    const camZ = (ridingCam ? ridingCam.z : camZBase) + (shake ? (Math.random() - 0.5) * shake : 0);
+    let camX = (ridingCam ? ridingCam.x : camXBase) + (shake ? (Math.random() - 0.5) * shake : 0);
+    let camZ = (ridingCam ? ridingCam.z : camZBase) + (shake ? (Math.random() - 0.5) * shake : 0);
     if (shake) camY += (Math.random() - 0.5) * shake;
 
     this.updateLoadStage();
     if (this.stage === 'ready') this.interact(now, camX, camY, camZ);
+    // Reaching and digging go by the eyes; the camera may step back from them.
+    this.moveSelf(camX, camY - lerp(this.prevEye, this.curEye, alpha), camZ);
+    let camPitch = this.body.pitch;
+    this.camYaw = this.body.yaw;
+    if (this.view !== 'eyes') {
+      if (this.view === 'front') {
+        this.camYaw += Math.PI;
+        camPitch = -camPitch;
+      }
+      const f = lookVector(this.camYaw, camPitch);
+      // Back until something solid is in the way.
+      let back = 0;
+      while (back < 4 && this.content.blocks.solid[this.world.getState(Math.floor(camX - f.x * (back + 0.3)), Math.floor(camY - f.y * (back + 0.3)), Math.floor(camZ - f.z * (back + 0.3)))] !== 1) back += 0.1;
+      camX -= f.x * back;
+      camY -= f.y * back;
+      camZ -= f.z * back;
+    }
     this.scheduler.update(camX, camY, camZ);
     this.paintMap();
     this.callbacks.onView?.(this.body.yaw);
@@ -1572,8 +1760,8 @@ export class ClientGame {
       x: camX,
       y: camY,
       z: camZ,
-      yaw: this.body.yaw,
-      pitch: this.body.pitch,
+      yaw: this.camYaw,
+      pitch: camPitch,
       fovDegrees: this.settings.fov + sprinting,
       renderDistance: this.settings.renderDistance,
       time: now / 1000,
@@ -1581,6 +1769,11 @@ export class ClientGame {
       submerged,
       gamma: this.settings.gamma,
       reducedMotion: this.settings.reducedMotion,
+      shadows: this.settings.shadows === 'full',
+      fancyWater: this.settings.fancyWater,
+      ambientOcclusion: this.settings.ambientOcclusion,
+      clouds: this.settings.clouds && this.dim.sky.mode !== 'fixed' ? 0.42 + 0.33 * this.rainLevel : 0,
+      hand: this.handMesh.quads > 0 ? { data: this.handMesh.data, quads: this.handMesh.quads, originX: HAND_ORIGIN, originY: HAND_ORIGIN, originZ: HAND_ORIGIN } : null,
       selection,
       border: this.border,
       entities: this.entityMesh.quads > 0 ? this.dynamicOf(this.entityMesh) : null,
@@ -1637,9 +1830,10 @@ export class ClientGame {
   /** Creatures: positions blended between server updates, walk cycle from actual movement. */
   private buildCreatures(em: DynamicMeshBuilder, camX: number, camY: number, camZ: number, now: number, dt: number): void {
     const time = this.settings.reducedMotion ? 0 : now / 1000;
-    for (const [id, c] of this.creatures) {
+    for (const c of [...this.creatures.values(), this.me]) {
+      const self = c === this.me;
       if (c.dyingAt !== null && now - c.dyingAt > DEATH_MS) {
-        this.creatures.delete(id);
+        this.creatures.delete(c.id);
         continue;
       }
       // `now` is when the frame began, which can be before the latest update arrived: never go below 0.
@@ -1657,7 +1851,7 @@ export class ClientGame {
       c.walk += (Math.min(1, speed / 2.5) - c.walk) * Math.min(1, dt * 10);
       c.walkPhase += moved * 4.5;
       c.stride = (c.stride ?? 0) + moved;
-      if (c.stride > 1.7) {
+      if (!self && c.stride > 1.7) {
         c.stride = 0;
         if (c.dyingAt === null && !c.crouching && c.def.category !== 'vehicle') this.sounds.play(`step_${this.content.blocks.defOf(this.ground(x, y, z)).sound}`, x, y, z);
       }
@@ -1667,6 +1861,7 @@ export class ClientGame {
       c.ry = y;
       c.rz = z;
       if (Math.abs(x - camX) > 100 || Math.abs(z - camZ) > 100) continue;
+      if (self && (this.view === 'eyes' || this.mode === 'spectate')) continue;
       const light = this.world.getLight(Math.floor(x), Math.floor(y + c.def.height * 0.5), Math.floor(z));
       const dying = c.dyingAt === null ? 0 : clamp((now - c.dyingAt) / (DEATH_MS * 0.6), 0, 1);
       const swing = now - c.attackAt < 350 ? Math.sin(((now - c.attackAt) / 350) * Math.PI) : 0;
@@ -1677,7 +1872,7 @@ export class ClientGame {
         // In the right hand, a little in front of the body.
         const cos = Math.cos(yaw), sin = Math.sin(yaw);
         const hx = 0.36, hz = -0.3 - swing * 0.25;
-        addItemEntity(em, this.content.blocks, this.content.items, this.layerOf, c.held, 1, x + hx * cos - hz * sin, y + 0.55 + swing * 0.35, z + hx * sin + hz * cos, 0, 0, cameraBasis(this.body.yaw, 0).right, light >> 4, block);
+        addItemEntity(em, this.content.blocks, this.content.items, this.layerOf, c.held, 1, x + hx * cos - hz * sin, y + 0.55 + swing * 0.35, z + hx * sin + hz * cos, 0, 0, cameraBasis(this.camYaw, 0).right, light >> 4, block);
       }
     }
     // Projectiles: a thin shaft pointing along its flight.
@@ -1703,7 +1898,7 @@ export class ClientGame {
         // A bite pulls the float under for a moment.
         const by = pr.kind === 'bobber_bite' ? y - 0.18 : y + Math.sin(now / 400) * 0.02;
         addBobber(em, pr.x, by, pr.z, bl, light >> 4, light & 15);
-        const look = cameraBasis(this.body.yaw, 0).right;
+        const look = cameraBasis(this.camYaw, 0).right;
         addLine(em, camX + look[0]! * 0.35, camY - 0.45, camZ + look[2]! * 0.35, pr.x, by + 0.12, pr.z, line, light >> 4, light & 15);
         continue;
       }
@@ -1720,7 +1915,7 @@ export class ClientGame {
     const rainLayer = this.layerOf.get('weather_rain');
     const snowLayer = this.layerOf.get('weather_snow');
     if (rainLayer === undefined || snowLayer === undefined) return;
-    const right = cameraBasis(this.body.yaw, 0).right;
+    const right = cameraBasis(this.camYaw, 0).right;
     const time = now / 1000;
     const R = 10;
     const cx = Math.floor(camX);
@@ -1772,7 +1967,7 @@ export class ClientGame {
     const { blocks, items } = this.content;
     const em = this.entityMesh;
     em.reset(camX, camY, camZ);
-    const right = cameraBasis(this.body.yaw, 0).right;
+    const right = cameraBasis(this.camYaw, 0).right;
     const time = this.settings.reducedMotion ? 0 : now / 1000;
     for (const [id, e] of this.entities) {
       // Server positions arrive each tick; blend from the previous one over one tick.
@@ -1790,9 +1985,16 @@ export class ClientGame {
     this.buildSlides(em, now);
     this.chests.update(dt, this.settings.reducedMotion);
     this.buildWeather(em, camX, camY, camZ, now);
+    this.emit(dt, camX, camY, camZ);
+    this.particles.update(dt, (x, y, z) => blocks.solid[this.world.getState(Math.floor(x), Math.floor(y), Math.floor(z))] === 1);
+    const basis = cameraBasis(this.camYaw, this.view === 'front' ? -this.body.pitch : this.body.pitch);
+    this.particles.build(em, basis.right, basis.up, (x, y, z) => this.world.getLight(Math.floor(x), Math.floor(y), Math.floor(z)));
+    this.buildHandMesh(now, camX, camY, camZ);
     this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));
     const om = this.overlayMesh;
     om.reset(camX, camY, camZ);
+    // Real shadows cover the same ground; where the device cannot do them, these stand in.
+    if (this.settings.shadows === 'simple' || (this.settings.shadows === 'full' && this.renderer.limited)) this.buildBlobs(om, camX, camZ);
     const dig = this.digProgress();
     if (dig) {
       const layer = this.layerOf.get(`crack_${dig.stage}`);
