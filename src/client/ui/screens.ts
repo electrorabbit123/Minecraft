@@ -649,9 +649,21 @@ export class Screens {
             numeric('renderDistance', 'settings.render_distance', (v) => t('settings.chunks', { count: v }), 'settings.render_distance_hint'),
             numeric('fov', 'settings.fov', (v) => `${v}°`),
             numeric('gamma', 'settings.gamma', (v) => v.toFixed(2)),
-            numeric('volume', 'settings.volume', percent),
             numeric('pixelRatio', 'settings.resolution', percent, 'settings.resolution_hint'),
             numeric('anisotropy', 'settings.anisotropy', (v) => `${v}x`),
+          ),
+      },
+      {
+        key: 'settings.tab.audio',
+        content: () =>
+          el(
+            'div',
+            {},
+            numeric('volume', 'settings.volume', percent),
+            numeric('effectsVolume', 'settings.volume_effects', percent),
+            numeric('ambienceVolume', 'settings.volume_ambience', percent),
+            numeric('musicVolume', 'settings.volume_music', percent),
+            flag('captions', 'settings.captions', 'settings.captions_hint'),
           ),
       },
       {
@@ -720,6 +732,7 @@ export class Screens {
             'div',
             {},
             numeric('textScale', 'settings.text_scale', percent),
+            flag('captions', 'settings.captions', 'settings.captions_hint'),
             flag('highContrast', 'settings.high_contrast', 'settings.high_contrast_hint'),
             flag('reducedMotion', 'settings.reduced_motion', 'settings.reduced_motion_hint'),
           ),

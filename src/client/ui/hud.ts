@@ -154,6 +154,7 @@ export class Hud {
   private readonly coords: HTMLElement;
   private readonly notices: HTMLElement;
   private readonly prompt: HTMLElement;
+  private readonly captions: HTMLElement;
   private readonly goal: HTMLElement;
   private readonly compass: HTMLElement;
   private compassStamp = '';
@@ -193,6 +194,7 @@ export class Hud {
     this.compass = el('div', { class: 'compass', 'aria-hidden': 'true', hidden: true });
     this.goal = el('div', { class: 'goal', role: 'status', hidden: true });
     this.prompt = el('div', { class: 'prompt', role: 'status' });
+    this.captions = el('div', { class: 'captions' });
     this.debug = el('pre', { class: 'debug', hidden: true });
     this.armor = el('div', { class: 'armor-bar', role: 'meter', hidden: true });
     this.hearts = el('div', { class: 'stat-row hearts', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '20' });
@@ -214,7 +216,7 @@ export class Hud {
     this.hurtFlash = el('div', { class: 'hurt-flash', 'aria-hidden': 'true' });
     this.effectsEl = el('ul', { class: 'effects', 'aria-label': t('hud.effects'), hidden: true });
     this.bossBars = el('div', { class: 'boss-bars' });
-    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.compass, this.goal, this.prompt, this.itemName, this.vitalsEl, this.hotbar, this.debug);
+    this.root = el('div', { class: 'hud', hidden: true }, this.hurtFlash, this.usingEl, this.crosshair, this.eatBar, this.coords, this.effectsEl, this.bossBars, this.notices, this.compass, this.goal, this.prompt, this.captions, this.itemName, this.vitalsEl, this.hotbar, this.debug);
     parent.append(this.root);
   }
 
@@ -474,6 +476,21 @@ export class Hud {
     this.notices.append(item);
     while (this.notices.childElementCount > 5) this.notices.firstElementChild?.remove();
     setTimeout(() => item.remove(), level === 'error' ? 14000 : 6500);
+  }
+
+  /** Describes a sound in words. The same words again only stay longer. */
+  caption(text: string, side: 'left' | 'right' | 'here'): void {
+    let line = [...this.captions.children].find((c) => c.querySelector('span')?.textContent === text) as HTMLElement | undefined;
+    if (!line) {
+      line = el('p', {}, el('b'), el('span', { text }), el('b'));
+      this.captions.append(line);
+      while (this.captions.childElementCount > 6) this.captions.firstElementChild!.remove();
+    }
+    line.firstElementChild!.textContent = side === 'left' ? '◀' : '';
+    line.lastElementChild!.textContent = side === 'right' ? '▶' : '';
+    clearTimeout(Number(line.dataset.timer));
+    const shown = line;
+    line.dataset.timer = String(setTimeout(() => shown.remove(), 3000));
   }
 
   /** The tutorial's current goal, or null for none. */

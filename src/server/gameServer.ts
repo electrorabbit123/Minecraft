@@ -1392,6 +1392,7 @@ export class GameServer {
       player.dig = null;
       player.editTokens--;
       this.setBlock(x, y, z, blocks.airState, player);
+      this.blockSound('break', state, x, y, z, player);
       player.stats.addFor('mined', blocks.defOf(state).id);
       const def = blocks.defOf(state);
       for (const drop of this.content.loot.blockDrops(state, { random: this.random, tool: held, enchantments: { silk_touch: runeLevel(held, 'gentle'), ore_bonus: runeLevel(held, 'bounty') } }, canHarvest(items, def, held))) {
@@ -1405,6 +1406,7 @@ export class GameServer {
     // Build mode: instant, no drops, nothing consumed.
     player.editTokens--;
     this.setBlock(x, y, z, blocks.airState, player);
+    this.blockSound('break', state, x, y, z, player);
   }
 
   private isSubmerged(player: ServerPlayer): boolean {
@@ -2025,6 +2027,7 @@ export class GameServer {
     }
     player.editTokens--;
     this.setBlock(result.x, result.y, result.z, result.state, player);
+    this.blockSound('place', result.state, result.x, result.y, result.z, player);
     if (def.blockEntity === 'banner' || def.blockEntity === 'sign') {
       const be = this.blockEntities.ensureFor(result.x, result.y, result.z);
       if (be?.type === 'banner' && held.data?.banner) be.design = sanitizeBanner(held.data.banner);
@@ -2059,6 +2062,7 @@ export class GameServer {
     player.editTokens--;
     this.setBlock(x, y, z, lower, player);
     this.setBlock(x, y + 1, z, upper, player);
+    this.blockSound('place', lower, x, y, z);
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', blocks.defOf(lower).id);
     if (isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);
@@ -2285,11 +2289,16 @@ export class GameServer {
   }
 
   /** Tells players near a place to play a sound there. */
-  playSound(name: string, x: number, y: number, z: number): void {
+  playSound(name: string, x: number, y: number, z: number, except?: ServerPlayer): void {
     for (const p of this.players) {
-      if (p.phase !== 'playing') continue;
+      if (p.phase !== 'playing' || p === except) continue;
       if (Math.abs(p.x - x) <= 24 && Math.abs(p.y - y) <= 24 && Math.abs(p.z - z) <= 24) p.endpoint.send({ t: 'sound', name, x, y, z });
     }
+  }
+
+  /** The sound of a block being broken or placed. Whoever did it already heard it from their own game. */
+  private blockSound(what: 'break' | 'place', state: number, x: number, y: number, z: number, except?: ServerPlayer): void {
+    this.playSound(`${what}_${this.content.blocks.defOf(state).sound}`, x + 0.5, y + 0.5, z + 0.5, except);
   }
 
   /** Opens or closes a door (both halves) or a trapdoor. */
@@ -2323,6 +2332,7 @@ export class GameServer {
     player.editTokens--;
     this.setBlock(x, y, z, foot, player);
     this.setBlock(h.x, h.y, h.z, head, player);
+    this.blockSound('place', foot, x, y, z);
     player.stats.add('blocks_placed');
     player.stats.addFor('placed', 'lw:bed');
     if (isMortal(player.mode)) this.itemSystem.setHeld(player, held.count > 1 ? { ...held, count: held.count - 1 } : null);

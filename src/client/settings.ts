@@ -19,10 +19,15 @@ export interface Settings {
   renderDistance: number;
   fov: number;
   gamma: number;
-  /** Sound volume, 0 (silent) to 1. */
-  volume: number;
   pixelRatio: number;
   anisotropy: number;
+  // Audio: each 0 (silent) to 1
+  volume: number;
+  effectsVolume: number;
+  ambienceVolume: number;
+  musicVolume: number;
+  /** Written descriptions of sounds. */
+  captions: boolean;
   // Controls
   sensitivity: number;
   invertY: boolean;
@@ -53,6 +58,10 @@ export const DEFAULT_SETTINGS: Settings = {
   fov: 75,
   gamma: 1.0,
   volume: 0.7,
+  effectsVolume: 1,
+  ambienceVolume: 0.7,
+  musicVolume: 0.5,
+  captions: false,
   pixelRatio: 1,
   anisotropy: 1,
   sensitivity: 1,
@@ -78,6 +87,9 @@ export const SETTING_RANGES = {
   fov: { min: 50, max: 110, step: 1 },
   gamma: { min: 0.7, max: 1.6, step: 0.05 },
   volume: { min: 0, max: 1, step: 0.05 },
+  effectsVolume: { min: 0, max: 1, step: 0.05 },
+  ambienceVolume: { min: 0, max: 1, step: 0.05 },
+  musicVolume: { min: 0, max: 1, step: 0.05 },
   pixelRatio: { min: 0.5, max: 2, step: 0.25 },
   anisotropy: { min: 1, max: 16, step: 1 },
   sensitivity: { min: 0.2, max: 3, step: 0.05 },
@@ -106,6 +118,10 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     fov: num(r.fov, 'fov', d.fov),
     gamma: num(r.gamma, 'gamma', d.gamma),
     volume: num(r.volume, 'volume', d.volume),
+    effectsVolume: num(r.effectsVolume, 'effectsVolume', d.effectsVolume),
+    ambienceVolume: num(r.ambienceVolume, 'ambienceVolume', d.ambienceVolume),
+    musicVolume: num(r.musicVolume, 'musicVolume', d.musicVolume),
+    captions: bool(r.captions, d.captions),
     pixelRatio: num(r.pixelRatio, 'pixelRatio', d.pixelRatio),
     anisotropy: num(r.anisotropy, 'anisotropy', d.anisotropy),
     sensitivity: num(r.sensitivity, 'sensitivity', d.sensitivity),

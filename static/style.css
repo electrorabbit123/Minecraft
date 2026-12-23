@@ -503,3 +503,10 @@ img.runed { filter: drop-shadow(0 0 3px #6fd8e8); }
 
 .chat-log { pointer-events: auto; margin: 0 0.75rem 0.4rem; max-height: 40vh; overflow-y: auto; background: rgba(0, 0, 0, 0.55); border-radius: var(--radius); }
 .chat-log p { margin: 0; padding: 0.15rem 0.7rem; overflow-wrap: anywhere; }
+
+/* Descriptions of sounds, with an arrow on the side they come from. */
+.captions { position: absolute; right: 0.6rem; bottom: 7rem; display: grid; gap: 0.15rem; min-width: 11rem; }
+.captions p { display: flex; justify-content: space-between; gap: 0.6rem; margin: 0; padding: 0.15rem 0.5rem; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 0.95rem; }
+.captions b { min-width: 1em; }
+.captions span { flex: 1; text-align: center; }
+.touch .hud .captions { right: 50%; transform: translateX(50%); bottom: 8.5rem; }

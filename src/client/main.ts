@@ -26,6 +26,8 @@ import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
 import { TouchControls, wantsTouchControls } from './touch.ts';
 import { loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
 import { BlockIcons, Hud, itemNameKey } from './ui/hud.ts';
+import { captionFor } from './captions.ts';
+import { Sounds } from './sounds.ts';
 import { Screens, type AppActions, type ScreenName } from './ui/screens.ts';
 
 declare const __DEV__: boolean;
@@ -76,6 +78,7 @@ class App {
   private hudHidden = false;
   /** What was said this session, oldest first. */
   private chatLines: string[] = [];
+  private readonly sounds = new Sounds();
   private quitting = false;
 
   constructor() {
@@ -142,6 +145,13 @@ class App {
     this.screens = new Screens(this.uiRoot, this.actions());
     this.screens.onChange = (active) => this.onScreenChange(active);
     this.applySettings();
+    this.sounds.onHeard = (name, side) => {
+      const text = this.settings.captions ? captionFor(name) : null;
+      if (text) this.hud.caption(text, side);
+    };
+    this.uiRoot.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('button')) this.sounds.playHere('ui_click');
+    });
 
     // Rebinding captures the next key or mouse button before anything else sees it.
     // This capturing listener is the single owner of Escape while a menu is open, so one key
@@ -220,7 +230,10 @@ class App {
       if (document.hidden && this.game?.isReady && !this.screens.active) this.screens.show('pause');
     });
 
-    setInterval(() => this.refreshHud(), 100);
+    setInterval(() => {
+      this.refreshHud();
+      if (!this.game) this.sounds.updateMusic('title');
+    }, 100);
     setInterval(() => void this.game?.map?.save(), 15_000);
     this.screens.show('title');
     document.getElementById('boot')?.remove();
@@ -367,6 +380,7 @@ class App {
     root.classList.toggle('high-contrast', s.highContrast);
     root.classList.toggle('reduced-motion', s.reducedMotion);
     this.input.setBindings(s.bindings);
+    this.sounds.setVolumes(s);
     this.refreshGoal();
     this.input.options.toggleCrouch = s.toggleCrouch;
     this.input.options.toggleSprint = s.toggleSprint;
@@ -402,7 +416,7 @@ class App {
     const urls = resolveWorkerUrls();
     let game: ClientGame;
     try {
-      game = new ClientGame(this.canvas, this.content, this.tiles, this.layerOf, this.settings, this.input, urls, {
+      game = new ClientGame(this.canvas, this.content, this.tiles, this.layerOf, this.settings, this.input, this.sounds, urls, {
         onView: (yaw) => this.refreshCompass(yaw),
         onBossBar: (bar) => this.hud.updateBossBar(bar),
         // Off to another dimension: its terrain loads behind the loading screen.
@@ -522,6 +536,7 @@ class App {
       await game.map?.save();
       const result = await game.stop();
       this.game = null;
+      this.sounds.setLoops({});
       if (!result.ok) {
         // Never pretend a save succeeded.
         this.screens.show('error', { title: t('error.save_incomplete'), detail: t('error.save_incomplete_detail', { count: result.failed }) });

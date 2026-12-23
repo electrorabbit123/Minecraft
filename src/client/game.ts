@@ -10,7 +10,8 @@
  * previous and current physics state. Camera smoothing never feeds back into physics.
  */
 import type { WorldMap } from './worldMap.ts';
-import { Sounds } from './sounds.ts';
+import { ambienceFor } from './ambience.ts';
+import { hasVoice, type Sounds } from './sounds.ts';
 import { DecalAtlas, type DecorInfo } from './render/decals.ts';
 
 /** How long a block takes to slide out of a piston. */
@@ -33,7 +34,7 @@ import { AABB, clamp, lerp } from '../core/math.ts';
 import { resolvePlacement } from '../blocks/placement.ts';
 import type { DimensionDef, GameContent } from '../content/content.ts';
 import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
-import { SURVIVAL, type Difficulty } from '../survival/vitals.ts';
+import { SURVIVAL, levelOf, type Difficulty } from '../survival/vitals.ts';
 import { breakTicks } from '../items/mining.ts';
 import { connectSocket } from '../net/socket.ts';
 import { PortEndpoint } from '../net/transport.ts';
@@ -104,6 +105,8 @@ export interface ClientCreature {
   name?: string;
   held?: string | null;
   crouching?: boolean;
+  /** Distance moved since its last footstep. */
+  stride?: number;
 }
 
 /** Reach for hitting creatures in survival. */
@@ -279,18 +282,22 @@ export class ClientGame {
   corrections = 0;
   private renderStats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
 
-  readonly sounds = new Sounds();
+  readonly sounds: Sounds;
+  /** Distance walked since the last footstep, and since the last swimming stroke. */
+  private stride = 0;
+  private digTicks = 0;
+  private bossUntil = 0;
   /** Signs and banners the server has told us about, by "x,y,z". */
   readonly decor = new Map<string, DecorInfo>();
   private readonly decals = new DecalAtlas();
 
-  constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, urls: WorkerUrls, callbacks: GameCallbacks, remote = false) {
+  constructor(canvas: HTMLCanvasElement, content: GameContent, tiles: readonly Uint8ClampedArray[], layerOf: ReadonlyMap<string, number>, settings: Settings, input: Input, sounds: Sounds, urls: WorkerUrls, callbacks: GameCallbacks, remote = false) {
     this.remote = remote;
     this.canvas = canvas;
     this.layerOf = layerOf;
     this.content = content;
     this.settings = settings;
-    this.sounds.setVolume(settings.volume);
+    this.sounds = sounds;
     this.input = input;
     this.callbacks = callbacks;
     const dim = content.dimensions.get('lw:overworld')!;
@@ -563,7 +570,6 @@ export class ClientGame {
   applySettings(settings: Settings): void {
     const distanceChanged = settings.renderDistance !== this.settings.renderDistance;
     this.settings = settings;
-    this.sounds.setVolume(settings.volume);
     this.renderer.setAnisotropy(settings.anisotropy);
     this.input.options.toggleCrouch = settings.toggleCrouch;
     this.input.options.toggleSprint = settings.toggleSprint;
@@ -639,6 +645,7 @@ export class ClientGame {
         break;
       }
       case 'vitals':
+        if (this.vitals && levelOf(msg.xp).level > levelOf(this.vitals.xp).level) this.sounds.playHere('level');
         this.vitals = msg;
         break;
       case 'effects': {
@@ -663,15 +670,20 @@ export class ClientGame {
         this.callbacks.onStats(msg.values);
         break;
       case 'hurt':
-        if (msg.amount > 0) this.callbacks.onHurt(msg.amount);
+        if (msg.amount > 0) {
+          this.sounds.playHere('hurt');
+          this.callbacks.onHurt(msg.amount);
+        }
         break;
       case 'death':
+        this.sounds.playHere('death');
         this.dead = true;
         this.eatingRequested = false;
         this.dig = null;
         this.callbacks.onDeath(msg.cause, msg.level, msg.by);
         break;
       case 'chestLid':
+        this.sounds.play(msg.open ? 'chest_open' : 'chest_close', msg.x + 0.5, msg.y + 0.5, msg.z + 0.5);
         this.chests.setOpen(msg.x, msg.y, msg.z, msg.open);
         break;
       case 'unload':
@@ -684,6 +696,7 @@ export class ClientGame {
         this.border = { x: msg.x, z: msg.z, radius: msg.radius };
         break;
       case 'bossBar':
+        this.bossUntil = msg.visible ? Infinity : 0;
         this.callbacks.onBossBar?.(msg);
         break;
       case 'piston': {
@@ -779,7 +792,12 @@ export class ClientGame {
         }
         break;
       case 'entityRemove':
-        for (const id of msg.ids) this.entities.delete(id);
+        for (const id of msg.ids) {
+          const e = this.entities.get(id);
+          // Gone from beside the player: into their pockets.
+          if (e && Math.hypot(e.x - this.body.x, e.y - this.body.y - 0.5, e.z - this.body.z) < 2) this.sounds.playHere('pickup', 0.6);
+          this.entities.delete(id);
+        }
         break;
       case 'creatureSpawn': {
         const def = this.content.creatures.get(msg.kind);
@@ -815,13 +833,19 @@ export class ClientGame {
         for (const id of msg.ids) {
           const c = this.creatures.get(id);
           if (!c) continue;
-          if (msg.died) c.dyingAt = performance.now();
+          if (msg.died) {
+            c.dyingAt = performance.now();
+            this.voice(c, 'die');
+          }
           else this.creatures.delete(id);
         }
         break;
       case 'creatureEvent': {
         const c = this.creatures.get(msg.id);
-        if (c && msg.event === 'hurt') c.hurtAt = performance.now();
+        if (c && msg.event === 'hurt') {
+          c.hurtAt = performance.now();
+          this.voice(c, 'hurt');
+        }
         if (c && msg.event === 'attack') c.attackAt = performance.now();
         if (c && msg.event === 'love') c.loveAt = performance.now();
         if (c && msg.event === 'grown') c.baby = false;
@@ -832,11 +856,19 @@ export class ClientGame {
       case 'projectiles': {
         const d = msg.data;
         const now = performance.now();
-        for (let i = 0, k = 0; i + 6 < d.length; i += 7, k++) this.projectiles.set(d[i]!, { kind: msg.kinds[k] ?? 'thorn', x: d[i + 1]!, y: d[i + 2]!, z: d[i + 3]!, vx: d[i + 4]!, vy: d[i + 5]!, vz: d[i + 6]!, at: now });
+        for (let i = 0, k = 0; i + 6 < d.length; i += 7, k++) {
+          const kind = msg.kinds[k];
+          if (!this.projectiles.has(d[i]!) && kind !== 'bobber') this.sounds.play(kind === 'keg' ? 'fuse' : 'shoot', d[i + 1]!, d[i + 2]!, d[i + 3]!);
+          this.projectiles.set(d[i]!, { kind: msg.kinds[k] ?? 'thorn', x: d[i + 1]!, y: d[i + 2]!, z: d[i + 3]!, vx: d[i + 4]!, vy: d[i + 5]!, vz: d[i + 6]!, at: now });
+        }
         break;
       }
       case 'projectileRemove':
-        for (const id of msg.ids) this.projectiles.delete(id);
+        for (const id of msg.ids) {
+          const pr = this.projectiles.get(id);
+          if (pr?.kind === 'arrow' || pr?.kind === 'thorn') this.sounds.play('arrow_hit', pr.x, pr.y, pr.z);
+          this.projectiles.delete(id);
+        }
         break;
       case 'riding':
         this.riding = msg.id === null ? null : { id: msg.id, seat: msg.seat };
@@ -860,9 +892,10 @@ export class ClientGame {
         break;
       case 'sound':
         if (msg.name === 'eat' && Math.hypot(msg.x - this.body.x, msg.z - this.body.z) < 0.5) this.lastBiteAt = performance.now();
-        this.sounds.play(msg.name, msg.x, msg.y, msg.z, this.body.x, this.body.y + 1.6, this.body.z, this.body.yaw);
+        this.sounds.play(msg.name, msg.x, msg.y, msg.z);
         break;
       case 'explosion': {
+        this.sounds.play('explosion', msg.x, msg.y, msg.z);
         const d = Math.hypot(msg.x - this.body.x, msg.y - this.body.y, msg.z - this.body.z);
         const strength = Math.max(0, 1 - d / (msg.power * 5));
         if (strength > 0) {
@@ -940,8 +973,10 @@ export class ClientGame {
     } else if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
       // A buffered press counts as a jump even if the key was released before this tick ran.
       const jump = input.consumePress('jump', performance.now()) || input.isDown('jump');
+      const wet = body.inWater, fell = body.fallDistance, falling = body.vy;
       stepPlayer(body, { forward, strafe, jump, sprint: sprinting, crouch: input.isDown('crouch'), using }, this.world, this.content.blocks, cfg, this.mode);
       this.keepInsideBorder();
+      this.moveSounds(wet, fell, falling, sprinting);
     }
     this.curEye = eyeHeight(body, cfg);
 
@@ -952,6 +987,63 @@ export class ClientGame {
       this.ticksSinceSend = 0;
       this.endpoint?.send({ t: 'move', seq: ++this.seq, ack: this.positionId, x: body.x, y: body.y, z: body.z, yaw: body.yaw, pitch: body.pitch, onGround: body.onGround, flags });
     }
+  }
+
+  /* ---------------------------------------------------------------------------------------- */
+  /* Sounds                                                                                    */
+  /* ---------------------------------------------------------------------------------------- */
+
+  /** A sound of the player's own work on a block. */
+  private blockSound(what: 'dig' | 'break' | 'place', state: number): void {
+    this.sounds.playHere(`${what}_${this.content.blocks.defOf(state).sound}`, 0.7);
+  }
+
+  private voice(c: ClientCreature, what: 'call' | 'hurt' | 'die'): void {
+    if (hasVoice(c.def.id)) this.sounds.play(`${what}:${c.def.id}`, c.rx, c.ry + c.def.height * 0.8, c.rz);
+    else if (c.name) this.sounds.play(what === 'die' ? 'death' : 'hurt', c.rx, c.ry + 1.5, c.rz);
+  }
+
+  /** The block a foot at this height stands on. */
+  private ground(x: number, y: number, z: number): number {
+    return this.world.getState(Math.floor(x), Math.floor(y - 0.05), Math.floor(z));
+  }
+
+  /** Footsteps, landings and splashes of the player's own body. */
+  private moveSounds(wasWet: boolean, fell: number, vy: number, sprinting: boolean): void {
+    const b = this.body;
+    if (b.flying || this.mode === 'spectate') return;
+    if (b.inWater && !wasWet && vy < -0.2) this.sounds.playHere('splash', Math.min(1, -vy));
+    this.stride += Math.hypot(b.x - this.prevX, b.z - this.prevZ);
+    if (b.inWater) {
+      if (this.stride > 1.4) {
+        this.stride = 0;
+        this.sounds.playHere('swim', 0.5);
+      }
+      return;
+    }
+    if (!b.onGround) return;
+    if (fell > 1.2) this.sounds.playHere('land', Math.min(1, fell / 6));
+    // Crouching is silent.
+    if (this.stride < (sprinting ? 2.1 : 1.7) || b.crouching) return;
+    this.stride = 0;
+    this.sounds.playHere(`step_${this.content.blocks.defOf(this.ground(b.x, b.y, b.z)).sound}`, 0.6);
+  }
+
+  private nextAmbientAt = 0;
+  private ambienceAt = 0;
+
+  /** Background sounds and music for where the player is. */
+  private updateAmbience(now: number, x: number, y: number, z: number, submerged: boolean): void {
+    this.sounds.listen(x, y, z, this.body.yaw, submerged);
+    if (now < this.ambienceAt) return;
+    this.ambienceAt = now + 250;
+    const day = dayFraction(this.dayTime, this.dayLength);
+    const a = ambienceFor({ dimension: this.dim.id, sky: this.world.getLight(Math.floor(x), Math.floor(y), Math.floor(z)) >> 4, day, rain: this.rainLevel, y, submerged, boss: now < this.bossUntil });
+    this.sounds.setLoops(a.loops);
+    this.sounds.updateMusic(a.mood);
+    if (now < this.nextAmbientAt) return;
+    if (this.nextAmbientAt > 0 && a.now.length > 0) this.sounds.playHere(a.now[Math.floor(Math.random() * a.now.length)]!, 0.4 + Math.random() * 0.6, 'ambience', Math.random() * 2 - 1);
+    this.nextAmbientAt = now + a.every * 1000 * (0.4 + Math.random() * 1.2);
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -1064,6 +1156,7 @@ export class ClientGame {
       if (wantBreak) {
         this.nextEditAt = now + EDIT_REPEAT_MS;
         // Predict, then ask. If the server disagrees it sends the true state back.
+        this.blockSound('break', hit.state);
         this.world.setState(hit.x, hit.y, hit.z, blocks.airState);
         this.endpoint?.send({ t: 'break', x: hit.x, y: hit.y, z: hit.z });
         return;
@@ -1099,6 +1192,7 @@ export class ClientGame {
       }
     }
     this.world.setState(result.x, result.y, result.z, result.state);
+    this.blockSound('place', result.state);
     this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
   }
 
@@ -1125,11 +1219,13 @@ export class ClientGame {
       this.endpoint?.send({ t: 'dig', x: hit.x, y: hit.y, z: hit.z, action: 'start' });
     }
     const d = this.dig;
+    if (this.digTicks++ % 4 === 0) this.blockSound('dig', state);
     if (!Number.isFinite(d.needed)) return;
     // Conditions can change mid-dig (jumping, entering water); re-evaluate each tick.
     d.needed = breakTicks(blocks, items, state, this.heldStack(), { submerged: this.body.eyesInWater, onGround: this.body.onGround, speedMultiplier: this.attributes.mining_speed ?? 1 });
     d.ticks++;
     if (d.ticks >= d.needed) {
+      this.blockSound('break', state);
       this.world.setState(d.x, d.y, d.z, blocks.airState);
       this.endpoint?.send({ t: 'break', x: d.x, y: d.y, z: d.z });
       this.dig = null;
@@ -1436,6 +1532,8 @@ export class ClientGame {
       }
     }
 
+    this.updateAmbience(now, camX, camY, camZ, submerged !== null && this.content.blocks.fluid[eyeState] === 1);
+
     const hit = this.target;
     let selection: number[] | null = null;
     if (hit && this.stage === 'ready') {
@@ -1525,6 +1623,8 @@ export class ClientGame {
       if (now >= this.nextFlashAt) {
         this.flashUntil = now + 140;
         this.nextFlashAt = now + 4000 + Math.random() * 14000;
+        // The sound of it arrives later.
+        setTimeout(() => this.running && this.sounds.playHere('thunder', 0.5 + Math.random() * 0.5, 'ambience', Math.random() * 1.4 - 0.7), 500 + Math.random() * 2000);
       }
       if (now < this.flashUntil) {
         const f = this.settings.reducedMotion ? 0.25 : 0.7;
@@ -1556,6 +1656,12 @@ export class ClientGame {
       const speed = dt > 0 ? moved / dt : 0;
       c.walk += (Math.min(1, speed / 2.5) - c.walk) * Math.min(1, dt * 10);
       c.walkPhase += moved * 4.5;
+      c.stride = (c.stride ?? 0) + moved;
+      if (c.stride > 1.7) {
+        c.stride = 0;
+        if (c.dyingAt === null && !c.crouching && c.def.category !== 'vehicle') this.sounds.play(`step_${this.content.blocks.defOf(this.ground(x, y, z)).sound}`, x, y, z);
+      }
+      if (c.dyingAt === null && !c.sleeping && !c.name && Math.random() < dt / 14) this.voice(c, 'call');
       const airborne = Math.abs(y - c.ry) > 0.004 && dt > 0;
       c.rx = x;
       c.ry = y;
