@@ -18,7 +18,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -469,6 +469,8 @@ export interface OutlineMsg {
   t: 'outline';
   box: number[];
   seconds: number;
+  /** The player's editing selection: stays until replaced; an empty box ends it. */
+  selection?: boolean;
 }
 /** A sign's text or a banner's design at a block (or neither: it is gone). */
 export interface DecorMsg {

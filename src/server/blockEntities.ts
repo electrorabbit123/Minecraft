@@ -227,40 +227,70 @@ export class BlockEntities {
         continue;
       }
       const be = this.create(rec.type, x, y, z);
-      if (!be) continue;
-      const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
-      for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
-      // Structure chests arrive with a loot table instead of contents: roll it once, scattered
-      // over the slots, and from then on they are ordinary chests.
-      if (typeof rec.data.loot === 'string' && !be.container.slots.some(Boolean) && this.rollLoot) {
-        const seed = typeof rec.data.lootSeed === 'number' ? rec.data.lootSeed : x * 31 + z;
-        const stacks = this.rollLoot(rec.data.loot, seed);
-        const free: number[] = be.container.slots.map((_, i) => i);
-        let r = seed >>> 0;
-        for (const st of stacks) {
-          if (free.length === 0) break;
-          r = (Math.imul(r, 1103515245) + 12345) >>> 0;
-          const i = free.splice(r % free.length, 1)[0]!;
-          be.container.slots[i] = st;
-        }
-        this.markDirty(be);
-      }
-      if (be.type === 'sign') {
-        be.lines = sanitizeSignLines(rec.data.lines);
-        be.color = typeof rec.data.color === 'string' && rec.data.color in DYE_COLOURS ? rec.data.color : 'black';
-      }
-      if (be.type === 'banner') be.design = sanitizeBanner(rec.data.design);
-      if ('cooldown' in be) be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
-      if (isMachine(be)) {
-        const st = rec.data.state as Partial<MachineState> | undefined;
-        const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
-        be.lit = this.blocks.getProperty(chunk.getState(x & 15, y, z & 15), 'lit') === 'true';
-        if (st) be.state = { burnLeft: n(st.burnLeft), burnTotal: n(st.burnTotal), progress: n(st.progress), progressTotal: n(st.progressTotal), storedXp: n(st.storedXp) };
-        // Resume work after a restart.
-        this.active.add(posKey(x, y, z));
-      }
+      if (be) this.load(be, rec, chunk.getState(x & 15, y, z & 15));
     }
     chunk.blockEntities.clear();
+  }
+
+  /** What is stored at a block, in the form chunks save it. */
+  read(x: number, y: number, z: number): BlockEntityRecord | null {
+    const be = this.get(x, y, z);
+    return be ? this.serialize(be) : null;
+  }
+
+  /** Forgets what is stored at a block without spilling it. */
+  drop(x: number, y: number, z: number): void {
+    const key = posKey(x, y, z);
+    const be = this.live.get(key);
+    if (!be) return;
+    this.live.delete(key);
+    this.active.delete(key);
+    this.onRemoved?.(be);
+  }
+
+  /** Puts stored contents back into the block that is there now. Ignored if they do not belong to it. */
+  write(x: number, y: number, z: number, rec: BlockEntityRecord): BlockEntity | null {
+    const be = this.ensureFor(x, y, z);
+    if (!be || be.type !== rec.type) return null;
+    this.load(be, rec, this.world.getState(x, y, z));
+    this.markDirty(be);
+    this.onChanged?.(be);
+    return be;
+  }
+
+  private load(be: BlockEntity, rec: BlockEntityRecord, state: number): void {
+    const { x, y, z } = be;
+    const slots = Array.isArray(rec.data.slots) ? rec.data.slots : [];
+    for (let i = 0; i < be.container.size; i++) be.container.slots[i] = slots[i] == null ? null : this.items.sanitize(slots[i]);
+    // Structure chests arrive with a loot table instead of contents: roll it once, scattered
+    // over the slots, and from then on they are ordinary chests.
+    if (typeof rec.data.loot === 'string' && !be.container.slots.some(Boolean) && this.rollLoot) {
+      const seed = typeof rec.data.lootSeed === 'number' ? rec.data.lootSeed : x * 31 + z;
+      const stacks = this.rollLoot(rec.data.loot, seed);
+      const free: number[] = be.container.slots.map((_, i) => i);
+      let r = seed >>> 0;
+      for (const st of stacks) {
+        if (free.length === 0) break;
+        r = (Math.imul(r, 1103515245) + 12345) >>> 0;
+        const i = free.splice(r % free.length, 1)[0]!;
+        be.container.slots[i] = st;
+      }
+      this.markDirty(be);
+    }
+    if (be.type === 'sign') {
+      be.lines = sanitizeSignLines(rec.data.lines);
+      be.color = typeof rec.data.color === 'string' && rec.data.color in DYE_COLOURS ? rec.data.color : 'black';
+    }
+    if (be.type === 'banner') be.design = sanitizeBanner(rec.data.design);
+    if ('cooldown' in be) be.cooldown = typeof rec.data.cooldown === 'number' && rec.data.cooldown >= 0 ? Math.min(8, Math.floor(rec.data.cooldown)) : 0;
+    if (isMachine(be)) {
+      const st = rec.data.state as Partial<MachineState> | undefined;
+      const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+      be.lit = this.blocks.getProperty(state, 'lit') === 'true';
+      if (st) be.state = { burnLeft: n(st.burnLeft), burnTotal: n(st.burnTotal), progress: n(st.progress), progressTotal: n(st.progressTotal), storedXp: n(st.storedXp) };
+      // Resume work after a restart.
+      this.active.add(posKey(x, y, z));
+    }
   }
 
   /** Every live block entity (for systems that sweep their own kind, like hoppers). */

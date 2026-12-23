@@ -37,7 +37,7 @@ import {
   type ServerMessage,
 } from '../net/protocol.ts';
 import type { Endpoint } from '../net/transport.ts';
-import { isSpaceFree } from '../physics/collision.ts';
+import { isSpaceFree, raycastBlocks } from '../physics/collision.ts';
 import { isMortal, type GameMode } from '../physics/player.ts';
 
 /** Argument names accepted by /gamemode, mapped to the internal mode ids. */
@@ -55,7 +55,7 @@ import { ExplosionSystem, blastDamage } from './explosions.ts';
 import { SignalSystem } from './signals.ts';
 import { DYE_COLOURS, sanitizeBanner, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { Machines } from './machines.ts';
-import { rotateXZ, rotatedSize, type Placement, type StructureLayer } from '../gen/structures.ts';
+import { rotateXZ, resolveTemplates, rotatedSize, type Placement, type RawTemplate, type StructureLayer, type Template } from '../gen/structures.ts';
 import { Hoppers } from './hoppers.ts';
 import { Trading } from './trading.ts';
 import { BossSystem, type BossArena, type BossPlayer } from './bossSystem.ts';
@@ -77,6 +77,7 @@ import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets
 import { CommandRegistry, PermissionLevel, type CommandContext } from './commands.ts';
 import type { AccessList } from './access.ts';
 import { backupIfDue } from './save/archive.ts';
+import { WorldEditor, boxOf, templateOf, turnCells, volumeOf, type Cell, type EditWorld } from './editor.ts';
 import { playerIdOf, registerAdminCommands, type AdminHost } from './adminCommands.ts';
 import type { KeyValueStore } from './save/store.ts';
 import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type WorldMeta } from './save/worldStorage.ts';
@@ -106,6 +107,7 @@ const NEIGHBOUR_UPDATE_BUDGET = 4096;
 const DIFFICULTY_DAMAGE: Record<Difficulty, number> = { peaceful: 0.5, easy: 0.6, normal: 1, hard: 1.5 };
 /** Most blocks one /fill may change. */
 const FILL_LIMIT = 32768;
+const MAX_SAVED_STRUCTURES = 100;
 /** Ticks everyone must have been in bed before the night passes. */
 /** Ticks after arriving in a dimension before a portal will take you again. */
 const PORTAL_COOLDOWN_TICKS = 100;
@@ -314,6 +316,9 @@ export class GameServer {
   /** True when the world was found with its session flag still set (previous run did not shut down cleanly). */
   readonly recoveredFromCrash: boolean;
   readonly trading: Trading;
+  private readonly editor = new WorldEditor();
+  /** Structures saved in this world with /structure save. */
+  private readonly structures = new Map<string, Template>();
   /** Gameplay randomness (drops, scatter). Seeded from the world, separate from generation streams. */
   readonly random: Random;
 
@@ -797,6 +802,13 @@ export class GameServer {
       meta.lastPlayedAt = Date.now();
       await storage.saveMeta(meta);
       const server = new GameServer(content, storage, meta, makeSource, { ...DEFAULT_SERVER_CONFIG, ...config }, recovered);
+      for (const [name, raw] of await storage.loadStructures()) {
+        try {
+          server.structures.set(name, resolveTemplates({ templates: { [name]: raw as RawTemplate }, sets: [] }, content.blocks).get(name)!);
+        } catch (e) {
+          log.error('A saved structure does not fit this version of the game', { name, error: describeError(e) });
+        }
+      }
       log.info('World opened', { world: meta.id, seed: '[hidden]', generationVersion: meta.generationVersion, worldTime: meta.worldTime });
       return server;
     } catch (e) {
@@ -833,6 +845,7 @@ export class GameServer {
     }
     this.creatures.forgetPlayer(player.id);
     if (player.phase === 'closed') return;
+    this.editor.forget(player.id);
     const wasPlaying = player.phase === 'playing' || player.phase === 'spawning';
     player.phase = 'closed';
     const i = this.allPlayers.indexOf(player);
@@ -2120,6 +2133,7 @@ export class GameServer {
    * /structure preview <template> [x y z] outlines where it would go, without building
    */
   private structureCommand(ctx: CommandContext<ServerPlayer>, action: string, name: string, ax?: number, ay?: number, az?: number): void {
+    if (action === 'save' || action === 'delete' || action === 'list') return this.savedStructureCommand(ctx, action, name);
     const layer = this.structureLayer();
     if (!layer) return ctx.reply({ level: 'error', key: 'command.structure.none' });
     const p = ctx.caller;
@@ -2129,8 +2143,8 @@ export class GameServer {
       const y = found.pieces[0]?.y ?? found.y;
       return ctx.reply({ level: 'info', key: 'command.structure.located', params: { name: found.id, x: found.cx, y, z: found.cz, distance: Math.round(Math.hypot(found.cx - p.x, found.cz - p.z)) } });
     }
-    if (name === 'village' && action === 'place') return this.placeVillage(ctx, layer, ax ?? p.x, az ?? p.z);
-    const template = layer.templates.get(name.includes(':') ? name.split(':')[1]! : name);
+    if (name === 'village' && action === 'place') return void this.undoable(p, () => this.placeVillage(ctx, layer, ax ?? p.x, az ?? p.z));
+    const template = this.structures.get(name) ?? layer.templates.get(name.includes(':') ? name.split(':')[1]! : name);
     if (!template || (action !== 'place' && action !== 'preview')) return ctx.reply({ level: 'error', key: 'command.structure.unknown', params: { name: name.slice(0, 40) } });
     // Facing the caller: rotate so the template's front (its north side) points back at them.
     const look = dirFromYaw(p.yaw);
@@ -2147,19 +2161,21 @@ export class GameServer {
     const category = chunk ? this.content.biomes.get(chunk.biomes[((z0 & 15) << 4) | (x0 & 15)]!).category : 'temperate';
     const piece = { template, x: x0, y: y0, z: z0, rot, seed: (Math.random() * 0x7fffffff) | 0 };
     let placed = 0;
-    for (const c of layer.pieceCells(piece, category)) {
-      if (!this.world.inYRange(c.y) || !this.world.isLoaded(c.x, c.z)) continue;
-      this.setBlock(c.x, c.y, c.z, c.state, p);
-      placed++;
-      if (c.loot) {
-        const be = this.blockEntities.ensureFor(c.x, c.y, c.z);
-        if (be?.type === 'chest' && this.blockEntities.rollLoot) {
-          const stacks = this.blockEntities.rollLoot(c.loot, piece.seed ^ (c.x * 31 + c.z));
-          stacks.slice(0, be.container.size).forEach((st, i) => (be.container.slots[i * 3 % be.container.size] = st));
-          be.container.markChanged();
+    this.undoable(p, () => {
+      for (const c of layer.pieceCells(piece, category)) {
+        if (!this.world.inYRange(c.y) || !this.world.isLoaded(c.x, c.z)) continue;
+        this.setBlock(c.x, c.y, c.z, c.state, p);
+        placed++;
+        if (c.loot) {
+          const be = this.blockEntities.ensureFor(c.x, c.y, c.z);
+          if (be?.type === 'chest' && this.blockEntities.rollLoot) {
+            const stacks = this.blockEntities.rollLoot(c.loot, piece.seed ^ (c.x * 31 + c.z));
+            stacks.slice(0, be.container.size).forEach((st, i) => (be.container.slots[i * 3 % be.container.size] = st));
+            be.container.markChanged();
+          }
         }
       }
-    }
+    });
     ctx.reply({ level: 'info', key: 'command.structure.placed', params: { name: template.id, count: placed } });
   }
 
@@ -2354,11 +2370,148 @@ export class GameServer {
    */
   setBlock(x: number, y: number, z: number, state: number, editor: ServerPlayer | null = null): boolean {
     this.currentEditor = editor;
+    if (this.editor.active && this.world.isLoaded(x, z) && this.world.inYRange(y)) {
+      this.editor.touch(this.editWorld(), x, y, z);
+      // Kept for undo, so not spilled on the ground.
+      if (this.world.getState(x, y, z) !== state) this.blockEntities.drop(x, y, z);
+    }
     try {
       return this.world.setState(x, y, z, state);
     } finally {
       this.currentEditor = null;
     }
+  }
+
+  /** The current dimension as the editor sees it. */
+  private editWorld(editor: ServerPlayer | null = this.currentEditor): EditWorld {
+    return {
+      dim: this.dimension.id,
+      read: (x, y, z) => ({ x, y, z, state: this.world.getState(x, y, z), data: this.blockEntities.read(x, y, z) }),
+      write: (c) => this.putCell(c, editor),
+    };
+  }
+
+  private putCell(c: Cell, editor: ServerPlayer | null): void {
+    if (!this.world.isLoaded(c.x, c.z) || !this.world.inYRange(c.y)) return;
+    this.setBlock(c.x, c.y, c.z, c.state, editor);
+    const be = c.data && this.blockEntities.write(c.x, c.y, c.z, c.data);
+    if (be && (be.type === 'sign' || be.type === 'banner')) this.sendDecor(c.x, c.y, c.z, be);
+  }
+
+  /** Runs a command's block changes so that /edit undo can take them back. */
+  private undoable(player: ServerPlayer, edit: () => void): number {
+    return this.editor.change(this.editor.session(player.id), this.editWorld(player), edit);
+  }
+
+  /** The block a player looks at (up to 100 away), or the one they stand in. */
+  private pointedAt(p: ServerPlayer): { x: number; y: number; z: number } {
+    const look = lookVector(p.yaw, p.pitch);
+    const hit = raycastBlocks(this.world, this.content.blocks, p.x, p.y + this.content.physics.player.eyeHeight, p.z, look.x, look.y, look.z, 100);
+    return hit ? { x: hit.x, y: hit.y, z: hit.z } : { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+  }
+
+  /** A block typed by a player, as a state; null (after telling them) if there is none. */
+  private typedState(ctx: CommandContext<ServerPlayer>, raw: string): number | null {
+    const full = raw.includes(':') ? raw : `lw:${raw}`;
+    const def = this.content.blocks.defs.get(full.split('[')[0]!);
+    const state = !def || def.tags.has('dev') ? -1 : full.includes('[') ? this.content.blocks.parseState(full) : def.defaultState;
+    if (state >= 0) return state;
+    ctx.reply({ level: 'error', key: 'command.fill.unknown', params: { block: raw.slice(0, 40) } });
+    return null;
+  }
+
+  private editCommand(ctx: CommandContext<ServerPlayer>, action: string, a: Record<string, string | number>): void {
+    const p = ctx.caller;
+    const s = this.editor.session(p.id);
+    const say = (key: string, params?: Record<string, string | number>): void => ctx.reply({ level: 'info', key, params });
+    const no = (key: string, params?: Record<string, string | number>): void => ctx.reply({ level: 'error', key, params });
+    const { blocks } = this.content;
+    if (action === 'clear') {
+      s.a = s.b = null;
+      p.endpoint.send({ t: 'outline', box: [], seconds: 0, selection: true });
+      return say('command.edit.cleared');
+    }
+    if (action === 'pos1' || action === 'pos2') {
+      const at = a.x === undefined ? this.pointedAt(p) : { x: Math.floor(a.x as number), y: Math.floor(a.y as number), z: Math.floor(a.z as number) };
+      if (s.dim !== p.dim) s.a = s.b = null;
+      s.dim = p.dim;
+      s[action === 'pos1' ? 'a' : 'b'] = at;
+      const b = boxOf(s.a ?? at, s.b ?? at);
+      p.endpoint.send({ t: 'outline', box: [b.x0, b.y0, b.z0, b.x1 + 1, b.y1 + 1, b.z1 + 1], seconds: 0, selection: true });
+      return say('command.edit.corner', { n: action === 'pos1' ? 1 : 2, ...at, count: volumeOf(b) });
+    }
+    if (action === 'undo' || action === 'redo') {
+      const n = this.editor.step(s, this.editWorld(p), action);
+      return n === null ? no(action === 'undo' ? 'command.edit.nothing_undo' : 'command.edit.nothing_redo') : say(action === 'undo' ? 'command.edit.undone' : 'command.edit.redone', { count: n });
+    }
+    const feet = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+    if (action === 'paste' || action === 'rotate') {
+      if (!s.clipboard) return no('command.edit.nothing_copied');
+      if (action === 'rotate') {
+        s.clipboard = turnCells(blocks, s.clipboard);
+        return say('command.edit.rotated');
+      }
+      const placed = s.clipboard.map((c) => ({ ...c, x: c.x + feet.x, y: c.y + feet.y, z: c.z + feet.z }));
+      const count = this.undoable(p, () => {
+        for (const c of placed) this.putCell(c, p);
+        for (const c of placed) if (this.world.getState(c.x, c.y, c.z) !== c.state) this.putCell(c, p);
+      });
+      return say('command.edit.pasted', { count });
+    }
+    const box = s.box(p.dim);
+    if (!box) return no('command.edit.no_selection');
+    const volume = volumeOf(box);
+    if (volume > FILL_LIMIT) return no('command.fill.too_big', { volume, limit: FILL_LIMIT });
+    const each = (visit: (x: number, y: number, z: number) => void): void => {
+      for (let y = box.y0; y <= box.y1; y++) for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0; x <= box.x1; x++) if (this.world.isLoaded(x, z) && this.world.inYRange(y)) visit(x, y, z);
+    };
+    if (action === 'copy') {
+      const cells: Cell[] = [];
+      const world = this.editWorld(p);
+      each((x, y, z) => void cells.push({ ...world.read(x, y, z), x: x - feet.x, y: y - feet.y, z: z - feet.z }));
+      s.clipboard = cells;
+      return say('command.edit.copied', { count: cells.length });
+    }
+    const to = this.typedState(ctx, String(a.block));
+    if (to === null) return;
+    const from = action === 'replace' ? this.typedState(ctx, String(a.from)) : null;
+    if (action === 'replace' && from === null) return;
+    // A block named without properties stands for all of its states.
+    const any = !String(a.from ?? '').includes('[');
+    let count = 0;
+    this.undoable(p, () =>
+      each((x, y, z) => {
+        if (action === 'walls' && x !== box.x0 && x !== box.x1 && z !== box.z0 && z !== box.z1) return;
+        const now = this.world.getState(x, y, z);
+        if (from !== null && now !== from && !(any && blocks.blockIndex[now] === blocks.blockIndex[from])) return;
+        if (this.setBlock(x, y, z, to, p)) count++;
+      }),
+    );
+    say('command.fill.done', { count });
+  }
+
+  /** Saves the selection as a structure of this world, lists them, or removes one. */
+  private savedStructureCommand(ctx: CommandContext<ServerPlayer>, action: string, name: string): void {
+    const p = ctx.caller;
+    if (action === 'list') return ctx.reply({ level: 'info', key: 'command.structure.list', params: { names: [...(this.structureLayer()?.templates.keys() ?? []), ...this.structures.keys()].join(', ') } });
+    const failed = (e: unknown): void => {
+      log.error('Saving a structure failed', { name, error: describeError(e) });
+      ctx.reply({ level: 'error', key: 'command.structure.save_failed', params: { name } });
+    };
+    if (action === 'delete') {
+      if (!this.structures.delete(name)) return ctx.reply({ level: 'error', key: 'command.structure.not_saved', params: { name: name.slice(0, 40) } });
+      this.storage.saveStructure(name, null).then(() => ctx.reply({ level: 'info', key: 'command.structure.deleted', params: { name } }), failed);
+      return;
+    }
+    if (!/^[a-z0-9_-]{1,32}$/.test(name) || name === 'village' || this.structureLayer()?.templates.has(name)) return ctx.reply({ level: 'error', key: 'command.structure.bad_name' });
+    if (!this.structures.has(name) && this.structures.size >= MAX_SAVED_STRUCTURES) return ctx.reply({ level: 'error', key: 'command.structure.too_many', params: { limit: MAX_SAVED_STRUCTURES } });
+    const box = this.editor.session(p.id).box(p.dim);
+    if (!box) return ctx.reply({ level: 'error', key: 'command.edit.no_selection' });
+    const volume = volumeOf(box);
+    if (volume > FILL_LIMIT) return ctx.reply({ level: 'error', key: 'command.fill.too_big', params: { volume, limit: FILL_LIMIT } });
+    const raw = templateOf(this.content.blocks, box, (x, y, z) => this.world.getState(x, y, z));
+    this.structures.set(name, resolveTemplates({ templates: { [name]: raw }, sets: [] }, this.content.blocks).get(name)!);
+    this.storage.saveStructure(name, raw).then(() => ctx.reply({ level: 'info', key: 'command.structure.saved', params: { name, count: volume } }), failed);
   }
 
   private handleBlockChange(x: number, y: number, z: number, oldState: number, newState: number): void {
@@ -2369,8 +2522,8 @@ export class GameServer {
     this.signals.onBlockChange(x, y, z, oldState, newState);
     this.machines.onBlockChange(x, y, z, oldState, newState);
     this.blockUpdates.push(x, y, z, newState);
-    // A removed container spills its contents into the world.
-    for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
+    // A removed container spills its contents into the world, unless undo keeps them.
+    for (const s of this.blockEntities.onBlockChanged(x, y, z, oldState, newState)) if (!this.editor.active) this.itemEntities.spawnAtBlock(s, x, y, z, this.random);
     // New signs and banners, however they appeared, are announced to clients.
     const decorType = this.content.blocks.defOf(newState).blockEntity;
     if ((decorType === 'sign' || decorType === 'banner') && this.content.blocks.defOf(oldState).blockEntity !== decorType) {
@@ -3074,8 +3227,39 @@ export class GameServer {
       help: 'command.structure.help',
       forms: [
         {
-          args: [{ name: 'action', type: 'word' }, { name: 'name', type: 'word' }, { name: 'x', type: 'coord', axis: 'x', optional: true }, { name: 'y', type: 'coord', axis: 'y', optional: true }, { name: 'z', type: 'coord', axis: 'z', optional: true }],
+          args: [{ name: 'action', type: 'enum', values: ['list'] }],
+          run: (ctx) => this.structureCommand(ctx, 'list', ''),
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['save', 'delete'] }, { name: 'name', type: 'word' }],
+          run: (ctx, a) => this.structureCommand(ctx, String(a.action), String(a.name).toLowerCase()),
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['locate', 'place', 'preview'] }, { name: 'name', type: 'word' }, { name: 'x', type: 'coord', axis: 'x', optional: true }, { name: 'y', type: 'coord', axis: 'y', optional: true }, { name: 'z', type: 'coord', axis: 'z', optional: true }],
           run: (ctx, a) => this.structureCommand(ctx, String(a.action), String(a.name), a.x as number | undefined, a.y as number | undefined, a.z as number | undefined),
+        },
+      ],
+    });
+    this.commands.register({
+      name: 'edit',
+      permission: PermissionLevel.Operator,
+      help: 'command.edit.help',
+      forms: [
+        {
+          args: [{ name: 'action', type: 'enum', values: ['pos1', 'pos2', 'copy', 'paste', 'rotate', 'undo', 'redo', 'clear'] }],
+          run: (ctx, a) => this.editCommand(ctx, String(a.action), {}),
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['pos1', 'pos2'] }, { name: 'x', type: 'coord', axis: 'x' }, { name: 'y', type: 'coord', axis: 'y' }, { name: 'z', type: 'coord', axis: 'z' }],
+          run: (ctx, a) => this.editCommand(ctx, String(a.action), a),
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['set', 'walls'] }, { name: 'block', type: 'blockstate' }],
+          run: (ctx, a) => this.editCommand(ctx, String(a.action), a),
+        },
+        {
+          args: [{ name: 'action', type: 'enum', values: ['replace'] }, { name: 'from', type: 'blockstate' }, { name: 'block', type: 'blockstate' }],
+          run: (ctx, a) => this.editCommand(ctx, 'replace', a),
         },
       ],
     });
@@ -3091,12 +3275,8 @@ export class GameServer {
             { name: 'block', type: 'blockstate' },
           ],
           run: (ctx, a) => {
-            const raw = String(a.block);
-            const full = raw.includes(':') ? raw : `lw:${raw}`;
-            const id = full.split('[')[0]!;
-            const def = this.content.blocks.defs.get(id);
-            if (!def || def.tags.has('dev')) return ctx.reply({ level: 'error', key: 'command.fill.unknown', params: { block: raw.slice(0, 40) } });
-            const fillState = full.includes('[') ? this.content.blocks.parseState(full) : def.defaultState;
+            const fillState = this.typedState(ctx, String(a.block));
+            if (fillState === null) return;
             const f = (v: unknown): number => Math.floor(v as number);
             const [x1, x2] = [f(a.x1), f(a.x2)].sort((p, q) => p - q) as [number, number];
             const [y1, y2] = [f(a.y1), f(a.y2)].sort((p, q) => p - q) as [number, number];
@@ -3104,10 +3284,12 @@ export class GameServer {
             const volume = (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1);
             if (volume > FILL_LIMIT) return ctx.reply({ level: 'error', key: 'command.fill.too_big', params: { volume, limit: FILL_LIMIT } });
             let changed = 0;
-            for (let y = y1; y <= y2; y++) for (let z = z1; z <= z2; z++) for (let x = x1; x <= x2; x++) {
-              if (!this.world.isLoaded(x, z) || !this.world.inYRange(y)) continue;
-              if (this.setBlock(x, y, z, fillState, ctx.caller)) changed++;
-            }
+            this.undoable(ctx.caller, () => {
+              for (let y = y1; y <= y2; y++) for (let z = z1; z <= z2; z++) for (let x = x1; x <= x2; x++) {
+                if (!this.world.isLoaded(x, z) || !this.world.inYRange(y)) continue;
+                if (this.setBlock(x, y, z, fillState, ctx.caller)) changed++;
+              }
+            });
             ctx.reply({ level: 'info', key: 'command.fill.done', params: { count: changed } });
           },
         },

@@ -937,7 +937,8 @@ export class ClientGame {
         break;
       }
       case 'outline':
-        this.outlines.push({ box: msg.box, until: performance.now() + msg.seconds * 1000 });
+        if (msg.selection) this.selected = msg.box;
+        else this.outlines.push({ box: msg.box, until: performance.now() + msg.seconds * 1000 });
         break;
       case 'sound':
         if (msg.name === 'eat' && Math.hypot(msg.x - this.body.x, msg.z - this.body.z) < 0.5) this.lastBiteAt = performance.now();
@@ -1488,6 +1489,7 @@ export class ClientGame {
     this.decor.clear();
     this.decals.prune(this.decor);
     this.outlines = [];
+    this.selected = [];
     this.dim = def;
     this.toPaint.clear();
     this.paintedFrom = '';
@@ -1559,6 +1561,8 @@ export class ClientGame {
   }
 
   /** Boxes the server asked to outline (structure previews), with when they disappear. */
+  /** The box selected with /edit, or empty. */
+  private selected: number[] = [];
   private outlines: { box: number[]; until: number }[] = [];
 
   /** When the server last said this player took a bite (for the eating animation). */
@@ -1764,6 +1768,7 @@ export class ClientGame {
       this.outlines = this.outlines.filter((o) => o.until > now);
       for (const o of this.outlines) (selection ??= []).push(...o.box);
     }
+    if (this.selected.length > 0) (selection ??= []).push(...this.selected);
     // Nothing is drawn behind the loading screen: the time goes to building the world instead.
     if (this.stage !== 'ready') return;
     const sprinting = this.body.state === 1 && !this.settings.reducedMotion ? 4 : 0;

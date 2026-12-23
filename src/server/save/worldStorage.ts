@@ -5,6 +5,7 @@
  *   meta                         world metadata (seed, versions, time, spawn, session flag)
  *   players/<playerId>           per-player data, saved independently of chunks
  *   dim/<dimension>/r.<rx>.<rz>  region blob: up to 16x16 chunk records
+ *   structures/<name>            structure templates saved with /structure save
  *   quarantine/...               damaged records moved aside for inspection, never deleted silently
  *
  * Every record is framed: magic, format version, CRC-32 of the payload, payload length, then the
@@ -29,8 +30,8 @@ const MAGIC_REGION = 0x4752574c; // "LWRG"
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 const REGION_CACHE_LIMIT = 24;
 
-export type RecordKind = 'meta' | 'player' | 'chunk';
-const KIND_CODE: Record<RecordKind, number> = { meta: 1, player: 2, chunk: 3 };
+export type RecordKind = 'meta' | 'player' | 'chunk' | 'structure';
+const KIND_CODE: Record<RecordKind, number> = { meta: 1, player: 2, chunk: 3, structure: 4 };
 
 export type WeatherKind = 'clear' | 'rain' | 'thunder';
 const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'rain', 'thunder'];
@@ -414,6 +415,29 @@ export class WorldStorage {
   savePlayer(record: PlayerRecord): Promise<void> {
     const json = encodeJson(record);
     return this.inOrder(async () => this.store.putMany([[`${this.prefix}players/${record.id}`, await frameRecord('player', json)]]));
+  }
+
+  /* --------------------------------------- structures -------------------------------------- */
+
+  /** Every structure saved in this world, by name. A damaged one is reported and skipped. */
+  async loadStructures(): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>();
+    const folder = `${this.prefix}structures/`;
+    for (const key of await this.store.list(folder)) {
+      try {
+        out.set(key.slice(folder.length), decodeJson((await unframeRecord((await this.store.get(key))!, 'structure')).payload, 'structure'));
+      } catch (e) {
+        log.error('A saved structure could not be read', { key, error: e });
+      }
+    }
+    return out;
+  }
+
+  /** Stores a structure, or with null removes it. */
+  async saveStructure(name: string, template: object | null): Promise<void> {
+    const key = `${this.prefix}structures/${name}`;
+    if (template) await this.store.putMany([[key, await frameRecord('structure', encodeJson(template))]]);
+    else await this.store.delete([key]);
   }
 
   /* ------------------------------------------ chunks --------------------------------------- */
