@@ -50,6 +50,8 @@ export interface FrameState {
   submerged: { color: [number, number, number]; density: number } | null;
   gamma: number;
   reducedMotion: boolean;
+  /** Draws the outline of the targeted block in a colour that stands out. */
+  highContrast: boolean;
   shadows: boolean;
   fancyWater: boolean;
   ambientOcclusion: boolean;
@@ -753,7 +755,8 @@ export class Renderer {
     gl.useProgram(p.program);
     gl.uniformMatrix4fv(p.loc('uViewProj'), false, viewProj);
     gl.uniform3f(p.loc('uOffset'), ox - frame.x, oy - frame.y, oz - frame.z);
-    gl.uniform4f(p.loc('uColor'), 0.04, 0.04, 0.05, 0.85);
+    if (frame.highContrast) gl.uniform4f(p.loc('uColor'), 1, 0.9, 0.1, 1);
+    else gl.uniform4f(p.loc('uColor'), 0.04, 0.04, 0.05, 0.85);
     gl.bindVertexArray(this.lineVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);

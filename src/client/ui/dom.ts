@@ -37,7 +37,10 @@ let fieldCounter = 0;
 export const field = (labelKey: string, control: HTMLElement, descriptionKey?: string, labelled: HTMLElement = control): HTMLElement => {
   const id = labelled.id || `f${++fieldCounter}`;
   labelled.id = id;
-  const row = el('div', { class: 'field' }, el('label', { for: id, text: t(labelKey) }), control);
+  const label = el('label', { for: id, id: `${id}-l`, text: t(labelKey) });
+  const row = el('div', { class: 'field' }, label, control);
+  // A group of buttons is not something a <label> can point at.
+  if (labelled.getAttribute('role') === 'radiogroup') labelled.setAttribute('aria-labelledby', label.id);
   if (descriptionKey) {
     const desc = el('p', { class: 'hint', id: `${id}-d`, text: t(descriptionKey) });
     labelled.setAttribute('aria-describedby', desc.id);
@@ -53,6 +56,8 @@ export interface Slider {
 
 export const slider = (value: number, range: { min: number; max: number; step: number }, onInput: (v: number) => void, format: (v: number) => string = String): Slider => {
   const out = el('output', { text: format(value) });
+  // How much of the track is filled.
+  const fill = (v: number): void => input.style.setProperty('--fill', `${((v - range.min) / (range.max - range.min)) * 100}%`);
   const input = el('input', {
     type: 'range',
     min: range.min,
@@ -62,11 +67,13 @@ export const slider = (value: number, range: { min: number; max: number; step: n
     oninput: () => {
       const v = Number(input.value);
       out.textContent = format(v);
+      fill(v);
       input.setAttribute('aria-valuetext', format(v));
       onInput(v);
     },
   });
   input.setAttribute('aria-valuetext', format(value));
+  fill(value);
   return { root: el('div', { class: 'slider' }, input, out), input };
 };
 
@@ -76,7 +83,32 @@ export const toggle = (value: boolean, onChange: (v: boolean) => void): HTMLInpu
   return input;
 };
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** One choice out of a few, all in view. `value` null when none of them applies. */
+export const segmented = <T extends string>(value: T | null, options: readonly { value: T; label: string }[], onPick: (v: T) => void): HTMLElement => {
+  const root = el('div', { class: 'segmented', role: 'radiogroup' });
+  const buttons = options.map((o, i) =>
+    el('button', { type: 'button', role: 'radio', text: o.label, 'data-value': o.value, onclick: () => {
+      mark(o.value);
+      onPick(o.value);
+    }, onkeydown: (e: Event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[(e as KeyboardEvent).key];
+      if (!step) return;
+      e.preventDefault();
+      const next = buttons[(i + step + buttons.length) % buttons.length]!;
+      next.focus();
+      next.click();
+    } }),
+  );
+  const mark = (v: T | null): void => buttons.forEach((b, i) => {
+    b.setAttribute('aria-checked', String(options[i]!.value === v));
+    b.tabIndex = options[i]!.value === v || (v === null && i === 0) ? 0 : -1;
+  });
+  mark(value);
+  root.append(...buttons);
+  return root;
+};
+
+export const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export const focusFirst = (root: HTMLElement): void => {
   const target = root.querySelector<HTMLElement>('[autofocus]') ?? root.querySelector<HTMLElement>(FOCUSABLE);

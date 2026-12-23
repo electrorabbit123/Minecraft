@@ -27,6 +27,8 @@ export const ACTIONS = [
   'toggle_hud',
   'camera',
   'smooth_camera',
+  'hotbar_prev',
+  'hotbar_next',
   'hotbar_1',
   'hotbar_2',
   'hotbar_3',
@@ -42,7 +44,7 @@ export type Action = (typeof ACTIONS)[number];
 /** The input code an on-screen touch button uses for an action (never rebindable). */
 export const touchCode = (action: Action): string => `Touch_${action}`;
 
-/** A binding is a KeyboardEvent.code, or "Mouse0".."Mouse4". */
+/** A binding is a KeyboardEvent.code, "Mouse0".."Mouse4", or "Pad0".."Pad15" on a controller. */
 export type Bindings = Record<Action, string[]>;
 
 export const DEFAULT_BINDINGS: Bindings = {
@@ -50,22 +52,24 @@ export const DEFAULT_BINDINGS: Bindings = {
   move_back: ['KeyS', 'ArrowDown'],
   move_left: ['KeyA', 'ArrowLeft'],
   move_right: ['KeyD', 'ArrowRight'],
-  jump: ['Space'],
-  crouch: ['ShiftLeft'],
-  sprint: ['ControlLeft'],
-  attack: ['Mouse0'],
-  use: ['Mouse2'],
-  pick_block: ['Mouse1'],
-  drop: ['KeyQ'],
-  inventory: ['KeyE'],
-  map: ['KeyM'],
-  pause: ['Escape'],
+  jump: ['Space', 'Pad0'],
+  crouch: ['ShiftLeft', 'Pad1'],
+  sprint: ['ControlLeft', 'Pad10'],
+  attack: ['Mouse0', 'Pad7'],
+  use: ['Mouse2', 'Pad6'],
+  pick_block: ['Mouse1', 'Pad2'],
+  drop: ['KeyQ', 'Pad13'],
+  inventory: ['KeyE', 'Pad3'],
+  map: ['KeyM', 'Pad8'],
+  pause: ['Escape', 'Pad9'],
   debug_overlay: ['F3'],
   circuit_overlay: ['F6'],
   command: ['Slash', 'KeyT'],
   toggle_hud: ['F1'],
-  camera: ['KeyV'],
+  camera: ['KeyV', 'Pad12'],
   smooth_camera: ['F8'],
+  hotbar_prev: ['Pad4'],
+  hotbar_next: ['Pad5'],
   hotbar_1: ['Digit1'],
   hotbar_2: ['Digit2'],
   hotbar_3: ['Digit3'],
@@ -77,17 +81,22 @@ export const DEFAULT_BINDINGS: Bindings = {
   hotbar_9: ['Digit9'],
 };
 
+export const isPad = (code: string): boolean => code.startsWith('Pad');
+
+/** The bindings of an action after giving it a new one: it replaces those of the same device only. */
+export const rebound = (codes: readonly string[], code: string): string[] => [...codes.filter((c) => isPad(c) !== isPad(code)), code];
+
 /** Actions that may share a binding without it being a conflict (none by default). */
 const isAction = (v: unknown): v is Action => typeof v === 'string' && (ACTIONS as readonly string[]).includes(v);
 
-/** Merges stored bindings over the defaults, dropping anything malformed. */
-export const sanitizeBindings = (stored: unknown): Bindings => {
+/** Merges stored bindings over the defaults, dropping anything malformed. `beforePads`: stored when there were no controllers, so their buttons are added. */
+export const sanitizeBindings = (stored: unknown, beforePads = false): Bindings => {
   const out = structuredClone(DEFAULT_BINDINGS);
   if (typeof stored !== 'object' || stored === null) return out;
   for (const [action, codes] of Object.entries(stored as Record<string, unknown>)) {
     if (!isAction(action) || !Array.isArray(codes)) continue;
     const clean = codes.filter((c): c is string => typeof c === 'string' && /^[A-Za-z0-9]{1,24}$/.test(c)).slice(0, 4);
-    out[action] = clean;
+    out[action] = beforePads ? [...clean, ...DEFAULT_BINDINGS[action].filter(isPad)] : clean;
   }
   return out;
 };
@@ -103,6 +112,8 @@ export interface InputOptions {
   /** When true, crouch and sprint latch on press instead of needing to be held. */
   toggleCrouch: boolean;
   toggleSprint: boolean;
+  /** Same for digging and attacking. */
+  toggleAttack: boolean;
   /** Milliseconds a press stays "fresh" so slightly early presses still register. */
   bufferMs: number;
   /** Two presses of the same action within this many milliseconds count as a double tap. */
@@ -119,7 +130,7 @@ export class Input {
   private readonly lastDownAt = new Map<Action, number>();
   private readonly doubleTaps = new Set<Action>();
   private readonly heldCodes = new Set<string>();
-  options: InputOptions = { toggleCrouch: false, toggleSprint: false, bufferMs: 150, doubleTapMs: 350 };
+  options: InputOptions = { toggleCrouch: false, toggleSprint: false, toggleAttack: false, bufferMs: 150, doubleTapMs: 350 };
   /**
    * Duration of the last rendered frame. Presses are sampled once per frame, so the freshness
    * window stretches with it; otherwise slow frames would swallow clicks.
@@ -129,6 +140,9 @@ export class Input {
   private lookX = 0;
   private lookY = 0;
   private wheel = 0;
+  /** Controller stick: right and forward, each -1..1. */
+  private stickX = 0;
+  private stickY = 0;
   /** While false (menus open), gameplay actions are not produced. */
   enabled = false;
   /** Fires once per action press, including while disabled (so "pause" can close menus). */
@@ -160,7 +174,7 @@ export class Input {
     if (this.heldCodes.has(code)) return true;
     this.heldCodes.add(code);
     for (const action of actions) {
-      const toggle = (action === 'crouch' && this.options.toggleCrouch) || (action === 'sprint' && this.options.toggleSprint);
+      const toggle = (action === 'crouch' && this.options.toggleCrouch) || (action === 'sprint' && this.options.toggleSprint) || (action === 'attack' && this.options.toggleAttack);
       if (toggle) {
         if (this.latched.has(action)) this.latched.delete(action);
         else this.latched.add(action);
@@ -224,6 +238,23 @@ export class Input {
   /** True once after the action was pressed twice in quick succession. */
   consumeDoubleTap(action: Action): boolean {
     return this.doubleTaps.delete(action) && this.enabled;
+  }
+
+  setStick(right: number, forward: number): void {
+    this.stickX = right;
+    this.stickY = forward;
+  }
+
+  /** Movement asked for by keys and stick together: right and forward, each -1..1. */
+  move(): { right: number; forward: number } {
+    const d = (a: Action, b: Action): number => (this.isDown(a) ? 1 : 0) - (this.isDown(b) ? 1 : 0);
+    const on = this.enabled ? 1 : 0;
+    const clip = (v: number): number => Math.max(-1, Math.min(1, v));
+    return { right: clip(d('move_right', 'move_left') + this.stickX * on), forward: clip(d('move_forward', 'move_back') + this.stickY * on) };
+  }
+
+  actionsOf(code: string): readonly Action[] {
+    return this.byCode.get(code) ?? [];
   }
 
   addLook(dx: number, dy: number): void {

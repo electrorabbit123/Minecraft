@@ -35,12 +35,12 @@ import { getLogger, logHub } from '../core/log.ts';
 import { AABB, clamp, lerp } from '../core/math.ts';
 import { resolvePlacement } from '../blocks/placement.ts';
 import type { DimensionDef, GameContent } from '../content/content.ts';
-import { MoveFlag, PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
+import { MoveFlag, PROTOCOL_VERSION, type CommandInfo, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
 import { SURVIVAL, levelOf, type Difficulty } from '../survival/vitals.ts';
 import { breakTicks } from '../items/mining.ts';
 import { connectSocket } from '../net/socket.ts';
 import { PortEndpoint } from '../net/transport.ts';
-import { raycastBlocks, type RayHit } from '../physics/collision.ts';
+import { isSpaceFree, raycastBlocks, type RayHit } from '../physics/collision.ts';
 import type { PhysicsConfig } from '../physics/config.ts';
 import { isMortal, MOVE_STATE_NAMES, bodyBox, createBody, eyeHeight, stepPlayer, type GameMode, type PlayerBody } from '../physics/player.ts';
 import type { HostRequest, HostResponse } from '../server/hostWorker.ts';
@@ -122,6 +122,10 @@ export interface GameCallbacks {
   onLoadProgress(stage: LoadStage, done: number, total: number): void;
   onNotice(level: 'info' | 'warn' | 'error', key: string, params?: Record<string, string | number>): void;
   onChat(from: string, text: string, whisper: boolean): void;
+  /** The commands this player may use have arrived. */
+  onCommands(): void;
+  /** Something shook the ground, 0..1. */
+  onShake?(strength: number): void;
   /** The player's inventory or hotbar selection changed. */
   onInventoryChange(): void;
   /** A window opened, changed (msg) or closed (null). */
@@ -591,6 +595,7 @@ export class ClientGame {
     this.settings = settings;
     this.renderer.setAnisotropy(settings.anisotropy);
     this.input.options.toggleCrouch = settings.toggleCrouch;
+    this.input.options.toggleAttack = settings.toggleAttack;
     this.input.options.toggleSprint = settings.toggleSprint;
     this.particles.budget = PARTICLE_BUDGET[settings.particles];
     if (distanceChanged) this.endpoint?.send({ t: 'viewDistance', value: settings.renderDistance });
@@ -599,6 +604,13 @@ export class ClientGame {
   /** Eyes, over the shoulder, from the front, and round again. */
   nextView(): 'eyes' | 'behind' | 'front' {
     return (this.view = this.view === 'eyes' ? 'behind' : this.view === 'behind' ? 'front' : 'eyes');
+  }
+
+  /** Commands this player may use, as last told. */
+  commands: readonly CommandInfo[] = [];
+
+  requestCommands(): void {
+    this.endpoint?.send({ t: 'requestCommands' });
   }
 
   say(text: string): void {
@@ -783,6 +795,10 @@ export class ClientGame {
       case 'notice':
         this.callbacks.onNotice(msg.level, msg.key, msg.params);
         break;
+      case 'commands':
+        this.commands = msg.list;
+        this.callbacks.onCommands();
+        break;
       case 'chat':
         this.callbacks.onChat(msg.from, msg.text, msg.whisper === true);
         break;
@@ -933,7 +949,8 @@ export class ClientGame {
         const strength = Math.max(0, 1 - d / (msg.power * 5));
         if (strength > 0) {
           this.shakeUntil = performance.now() + 450;
-          this.shakePower = this.settings.reducedMotion ? 0 : strength * 0.25;
+          this.shakePower = this.settings.reducedMotion || this.settings.reducedFlashes ? 0 : strength * 0.25;
+          this.callbacks.onShake?.(strength);
         }
         break;
       }
@@ -979,16 +996,15 @@ export class ClientGame {
     const input = this.input;
     // Double-tap jump toggles flight in build mode.
     if (input.consumeDoubleTap('jump') && this.mode === 'build') body.flying = !body.flying;
-    const forward = (input.isDown('move_forward') ? 1 : 0) - (input.isDown('move_back') ? 1 : 0);
+    const { forward, right: strafe } = input.move();
     // Double-tapping forward starts a sprint that lasts until forward is let go (or the player
     // crouches); the sprint key still works too.
     if (input.consumeDoubleTap('move_forward')) this.tapSprint = true;
-    if (!input.isDown('move_forward') || input.isDown('crouch')) this.tapSprint = false;
+    if (forward <= 0 || input.isDown('crouch')) this.tapSprint = false;
     // Eating or drawing a bow slows the player right down and stops any sprint.
     const using = this.eatingRequested;
     if (using) this.tapSprint = false;
     const sprinting = this.canSprint() && !using && (input.isDown('sprint') || this.tapSprint);
-    const strafe = (input.isDown('move_right') ? 1 : 0) - (input.isDown('move_left') ? 1 : 0);
     // Never simulate into terrain that has not arrived yet.
     // In bed (or dead) the body stays where it is; riding, it sits on the mount and steers it.
     if (this.riding) {
@@ -1005,7 +1021,7 @@ export class ClientGame {
       body.vx = body.vy = body.vz = 0;
     } else if (this.world.isLoaded(Math.floor(body.x), Math.floor(body.z))) {
       // A buffered press counts as a jump even if the key was released before this tick ran.
-      const jump = input.consumePress('jump', performance.now()) || input.isDown('jump');
+      const jump = input.consumePress('jump', performance.now()) || input.isDown('jump') || (this.settings.autoJump && this.stepAhead(forward, strafe));
       const wet = body.inWater, fell = body.fallDistance, falling = body.vy;
       stepPlayer(body, { forward, strafe, jump, sprint: sprinting, crouch: input.isDown('crouch'), using }, this.world, this.content.blocks, cfg, this.mode);
       this.keepInsideBorder();
@@ -1039,6 +1055,18 @@ export class ClientGame {
   /** The block a foot at this height stands on. */
   private ground(x: number, y: number, z: number): number {
     return this.world.getState(Math.floor(x), Math.floor(y - 0.05), Math.floor(z));
+  }
+
+  /** Walking into something one block high with room on top: time for a hop. */
+  private stepAhead(forward: number, right: number): boolean {
+    const b = this.body;
+    const len = Math.hypot(forward, right);
+    if (!b.onGround || b.flying || b.crouching || len < 0.4) return false;
+    const { blocks, physics } = this.content;
+    const dx = ((forward * Math.sin(b.yaw) + right * Math.cos(b.yaw)) / len) * 0.35;
+    const dz = ((-forward * Math.cos(b.yaw) + right * Math.sin(b.yaw)) / len) * 0.35;
+    const free = (x: number, y: number, z: number): boolean => isSpaceFree(this.world, blocks, bodyBox({ ...b, x: b.x + x, y: b.y + y, z: b.z + z }, physics));
+    return !free(dx, physics.player.stepHeight + 0.01, dz) && free(0, 1.05, 0) && free(dx, 1.05, dz);
   }
 
   /** Footsteps, landings and splashes of the player's own body. */
@@ -1214,7 +1242,7 @@ export class ClientGame {
     const input = this.input;
 
     for (let i = 0; i < 9; i++) if (input.consumePress(`hotbar_${i + 1}` as 'hotbar_1', now)) this.selectSlot(i);
-    const wheel = input.takeWheel();
+    const wheel = input.takeWheel() + (input.consumePress('hotbar_next', now) ? 1 : 0) - (input.consumePress('hotbar_prev', now) ? 1 : 0);
     if (wheel !== 0) this.selectSlot((((this.selectedSlot + wheel) % 9) + 9) % 9);
     if (input.consumePress('drop', now) && this.mode !== 'spectate') this.endpoint?.send({ t: 'dropHeld', all: input.isDown('sprint') });
 
@@ -1769,6 +1797,7 @@ export class ClientGame {
       submerged,
       gamma: this.settings.gamma,
       reducedMotion: this.settings.reducedMotion,
+      highContrast: this.settings.highContrast,
       shadows: this.settings.shadows === 'full',
       fancyWater: this.settings.fancyWater,
       ambientOcclusion: this.settings.ambientOcclusion,
@@ -1819,7 +1848,7 @@ export class ClientGame {
         // The sound of it arrives later.
         setTimeout(() => this.running && this.sounds.playHere('thunder', 0.5 + Math.random() * 0.5, 'ambience', Math.random() * 1.4 - 0.7), 500 + Math.random() * 2000);
       }
-      if (now < this.flashUntil) {
+      if (now < this.flashUntil && !this.settings.reducedFlashes) {
         const f = this.settings.reducedMotion ? 0.25 : 0.7;
         sky.skyLight = lerp(sky.skyLight, 1, f);
         for (const c of [sky.zenith, sky.horizon, sky.fog]) for (let i = 0; i < 3; i++) c[i] = lerp(c[i]!, 0.9, f);

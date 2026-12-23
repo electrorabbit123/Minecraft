@@ -31,7 +31,7 @@ Known limitations
 - Frame rate in this build container is 10-30 fps because it renders on the CPU (SwiftShader);
   it has not yet been measured on real GPU hardware. The 60 fps target is not yet verified.
 - No survival yet (health, hunger, inventory, crafting are M2/M3). Build and spectate modes only.
-- No clouds, held-item view, audio, particles, or third-person camera yet (M11).
+- Clouds, the held item, audio, particles and outside cameras came with M11.
 - Stairs, fences, doors and other shaped blocks: added in M5.
 
 ## M2 Items, inventory, crafting: done except where noted
@@ -407,5 +407,21 @@ Known limitations
 - Limits: browsers cannot search a network, so servers are joined by address. Players all look alike,
   and their armor is not drawn. Speed is judged horizontally only; climbing and falling are not.
 
-## M11-M12: not started
+## M11 Presentation and accessibility: done
+- Slice A: sounds for blocks (by material), creatures, movement, weather and machines; steady and
+  occasional background sounds by place, hour and weather; music composed while playing, by mood;
+  four volumes; captions with direction. Everything is synthesized: there are no audio files.
+- Slice B: a particle pool with a budget; clouds; sun shadows (one 2048 shadow map, 60 blocks around)
+  or soft blobs; water reflections; ambient occlusion switch; quality presets; a fallback to the basic
+  terrain shader where the full one does not compile; the held item and arm; cameras behind and in
+  front; a smooth camera.
+- Slice C: controllers in the game and in every menu, with rebinding, prompts (Xbox or PlayStation
+  names) and vibration; color vision help, no-flashes, toggle to dig, jumping by itself; first run
+  follows the system's reduced-motion and contrast preferences.
+- Menus restyled after shadcn/ui, ported to plain DOM and CSS (its components need React). The command
+  line suggests commands and arguments from a list the server sends (protocol 9).
+- Limits: typing with a controller needs a keyboard (or the console's own). Only English texts exist.
+  Your own shadow is not cast in first person.
+
+## M12: not started
 See docs/PLAN.md.

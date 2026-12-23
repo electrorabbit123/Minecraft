@@ -6,13 +6,18 @@
 import type { GameMode } from '../../physics/player.ts';
 import { DIFFICULTIES, type Difficulty } from '../../survival/vitals.ts';
 import type { WorldSummary } from '../../server/save/worldStorage.ts';
+import { COLOR_VISION, type ColorVision } from '../colorVision.ts';
+import type { Vocabulary } from '../completions.ts';
+import { padLabel } from '../gamepad.ts';
+import { commandBar } from './commandBar.ts';
+import type { CommandInfo } from '../../net/protocol.ts';
 import type { LoadStage } from '../game.ts';
 import { t } from '../i18n.ts';
-import { ACTIONS, DEFAULT_BINDINGS, findConflicts, type Action } from '../input.ts';
+import { ACTIONS, DEFAULT_BINDINGS, findConflicts, isPad, rebound, type Action } from '../input.ts';
 import { GRAPHICS_PRESETS, PARTICLE_MODES, SETTING_RANGES, SHADOW_MODES, presetOf, type Preset, type NumericSetting, type Settings } from '../settings.ts';
 import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINE_LENGTH } from '../../items/decor.ts';
 import { advancementProgress, type AdvancementDef } from '../../survival/advancements.ts';
-import { button, confirmDialog, el, field, focusFirst, slider, toggle, trapFocus } from './dom.ts';
+import { button, confirmDialog, el, field, focusFirst, segmented, slider, toggle, trapFocus } from './dom.ts';
 
 export interface PlaceableBlock {
   id: string;
@@ -44,6 +49,10 @@ export interface AppActions {
   sendCommand(text: string): void;
   /** Says something to everyone. */
   say(text: string): void;
+  commandList(): readonly CommandInfo[];
+  /** Names that can follow a command: items, creatures, players. */
+  vocabulary(): Vocabulary;
+  nextCamera(): void;
   chatLines(): readonly string[];
   lastWorld(): string;
   version(): string;
@@ -87,7 +96,8 @@ export type ScreenName = 'title' | 'worlds' | 'create' | 'join' | 'settings' | '
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept', 'trades'] as const;
 
-const formatCode = (code: string): string => {
+export const formatCode = (code: string): string => {
+  if (code.startsWith('Pad')) return padLabel(code);
   if (code.startsWith('Mouse')) return t(`input.mouse.${code.slice(5)}`);
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
@@ -545,8 +555,12 @@ export class Screens {
       button('map.title', () => this.open('map'), { id: 'btn-pause-map' }),
       button('pause.stats', () => this.actions.openStats(), { id: 'btn-pause-stats' }),
       button('title.settings', () => this.open('settings'), { id: 'btn-pause-settings' }),
+      button('action.camera', () => {
+        this.actions.nextCamera();
+        this.actions.resume();
+      }, { id: 'btn-pause-camera' }),
       this.actions.isRemote() ? null : button('pause.save', () => this.actions.saveNow()),
-      button(this.actions.isRemote() ? 'pause.leave' : 'pause.quit', () => this.actions.quitToTitle(), { id: 'btn-quit' }),
+      button(this.actions.isRemote() ? 'pause.leave' : 'pause.quit', () => this.actions.quitToTitle(), { id: 'btn-quit', variant: 'danger' }),
     );
   }
 
@@ -575,27 +589,24 @@ export class Screens {
   }
 
   private command(start: string): HTMLElement {
-    const input = el('input', { type: 'text', maxLength: 255, autofocus: true, autocomplete: 'off', spellcheck: false, 'aria-label': t('command.label'), placeholder: t('chat.hint'), value: start });
-    const form = el(
-      'form',
-      {
-        class: 'command-line',
-        onsubmit: (e: Event) => {
-          e.preventDefault();
-          const text = input.value.trim();
-          if (text.startsWith('/')) {
-            if (text.length > 1) this.actions.sendCommand(text);
-          } else if (text) this.actions.say(text);
-          this.clear();
-          this.actions.resume();
-        },
+    const bar = commandBar(start, {
+      commands: () => this.actions.commandList(),
+      vocabulary: () => this.actions.vocabulary(),
+      chatLines: () => this.actions.chatLines(),
+      send: (text) => {
+        if (text.startsWith('/')) {
+          if (text.length > 1) this.actions.sendCommand(text);
+        } else if (text) this.actions.say(text);
+        this.clear();
+        this.actions.resume();
       },
-      input,
-    );
-    const log = el('div', { class: 'chat-log' }, ...this.actions.chatLines().map((line) => el('p', { text: line })));
-    requestAnimationFrame(() => (log.scrollTop = log.scrollHeight));
-    return el('div', { 'aria-label': t('command.label') }, log, form);
+    });
+    this.refreshCommands = bar.refresh;
+    return el('div', { 'aria-label': t('command.label') }, bar.root);
   }
+
+  /** Call when the list of commands has arrived. */
+  refreshCommands: () => void = () => {};
 
   private palette(): HTMLElement {
     const all = this.actions.placeableBlocks();
@@ -638,12 +649,15 @@ export class Screens {
     };
     const flag = (key: keyof Settings, labelKey: string, hint?: string): HTMLElement => field(labelKey, toggle(s[key] as boolean, (v) => a.updateSettings({ [key]: v })), hint);
     const choice = <T extends string>(labelKey: string, value: T | null, options: readonly T[], textKey: string, pick: (v: T) => void, hint?: string, id?: string): HTMLElement => {
-      const list = el('select', { id }, ...(value === null ? [el('option', { value: '', text: t(`${textKey}.custom`) })] : []), ...options.map((o) => el('option', { value: o, text: t(`${textKey}.${o}`) })));
-      list.value = value ?? '';
-      list.addEventListener('change', () => list.value && pick(list.value as T));
-      return field(labelKey, list, hint);
+      const row = segmented(value, options.map((o) => ({ value: o, label: t(`${textKey}.${o}`) })), pick);
+      if (id) row.id = id;
+      return field(labelKey, row, hint);
     };
+    const group = (titleKey: string, ...fields: HTMLElement[]): HTMLElement => el('fieldset', { class: 'field-group' }, el('legend', { text: t(titleKey) }), ...fields);
     const percent = (v: number): string => `${Math.round(v * 100)}%`;
+
+    const colorVision = el('select', { onchange: () => a.updateSettings({ colorVision: colorVision.value as ColorVision }) }, ...COLOR_VISION.map((c) => el('option', { value: c, text: t(`settings.color_vision.${c}`) })));
+    colorVision.value = s.colorVision;
 
     const tabs: { key: string; content: () => HTMLElement }[] = [
       {
@@ -652,22 +666,27 @@ export class Screens {
           el(
             'div',
             {},
-            choice('settings.preset', presetOf(a.settings()), Object.keys(GRAPHICS_PRESETS) as Preset[], 'settings.preset', (p) => {
-              a.updateSettings(GRAPHICS_PRESETS[p]);
-              Object.assign(s, a.settings());
-              select(0);
-              body.querySelector<HTMLElement>('#graphics-preset')?.focus();
-            }, 'settings.preset_hint', 'graphics-preset'),
-            numeric('renderDistance', 'settings.render_distance', (v) => t('settings.chunks', { count: v }), 'settings.render_distance_hint'),
-            numeric('fov', 'settings.fov', (v) => `${v}°`),
-            numeric('gamma', 'settings.gamma', (v) => v.toFixed(2)),
-            numeric('pixelRatio', 'settings.resolution', percent, 'settings.resolution_hint'),
-            numeric('anisotropy', 'settings.anisotropy', (v) => `${v}x`),
-            choice('settings.shadows', a.settings().shadows, SHADOW_MODES, 'settings.shadows', (shadows) => a.updateSettings({ shadows }), 'settings.shadows_hint'),
-            choice('settings.particles', a.settings().particles, PARTICLE_MODES, 'settings.particles', (particles) => a.updateSettings({ particles })),
-            flag('clouds', 'settings.clouds'),
-            flag('fancyWater', 'settings.fancy_water'),
-            flag('ambientOcclusion', 'settings.ambient_occlusion', 'settings.ambient_occlusion_hint'),
+            group(
+              'settings.group.quality',
+              choice('settings.preset', presetOf(a.settings()), Object.keys(GRAPHICS_PRESETS) as Preset[], 'settings.preset', (p) => {
+                a.updateSettings(GRAPHICS_PRESETS[p]);
+                Object.assign(s, a.settings());
+                select(0);
+                body.querySelector<HTMLElement>('#graphics-preset [aria-checked="true"]')?.focus();
+              }, 'settings.preset_hint', 'graphics-preset'),
+              numeric('renderDistance', 'settings.render_distance', (v) => t('settings.chunks', { count: v }), 'settings.render_distance_hint'),
+              numeric('pixelRatio', 'settings.resolution', percent, 'settings.resolution_hint'),
+              numeric('anisotropy', 'settings.anisotropy', (v) => `${v}x`),
+            ),
+            group(
+              'settings.group.effects',
+              choice('settings.shadows', a.settings().shadows, SHADOW_MODES, 'settings.shadows', (shadows) => a.updateSettings({ shadows }), 'settings.shadows_hint'),
+              choice('settings.particles', a.settings().particles, PARTICLE_MODES, 'settings.particles', (particles) => a.updateSettings({ particles })),
+              flag('clouds', 'settings.clouds'),
+              flag('fancyWater', 'settings.fancy_water'),
+              flag('ambientOcclusion', 'settings.ambient_occlusion', 'settings.ambient_occlusion_hint'),
+            ),
+            group('settings.group.view', numeric('fov', 'settings.fov', (v) => `${v}°`), numeric('gamma', 'settings.gamma', (v) => v.toFixed(2))),
           ),
       },
       {
@@ -676,11 +695,8 @@ export class Screens {
           el(
             'div',
             {},
-            numeric('volume', 'settings.volume', percent),
-            numeric('effectsVolume', 'settings.volume_effects', percent),
-            numeric('ambienceVolume', 'settings.volume_ambience', percent),
-            numeric('musicVolume', 'settings.volume_music', percent),
-            flag('captions', 'settings.captions', 'settings.captions_hint'),
+            group('settings.group.volume', numeric('volume', 'settings.volume', percent), numeric('effectsVolume', 'settings.volume_effects', percent), numeric('ambienceVolume', 'settings.volume_ambience', percent), numeric('musicVolume', 'settings.volume_music', percent)),
+            group('settings.group.captions', flag('captions', 'settings.captions', 'settings.captions_hint')),
           ),
       },
       {
@@ -698,12 +714,12 @@ export class Screens {
                 const rebind = button('settings.rebind', () => {
                   rebind.textContent = t('settings.press_key');
                   void a.captureBinding().then((code) => {
-                    if (code) a.updateSettings({ bindings: { ...a.settings().bindings, [action]: [code] } });
+                    if (code) a.updateSettings({ bindings: { ...a.settings().bindings, [action]: rebound(a.settings().bindings[action], code) } });
                     render();
                   });
                 });
                 rebind.setAttribute('aria-label', t('settings.rebind_label', { action: t(`action.${action}`) }));
-                return el('div', { class: 'binding' }, el('span', { text: t(`action.${action}`) }), el('kbd', { text: current.length > 0 ? current.map(formatCode).join(' / ') : t('settings.unbound') }), rebind);
+                return el('div', { class: 'binding' }, el('span', { text: t(`action.${action}`) }), el('span', { class: 'keys' }, ...(current.length > 0 ? current.map((c) => el('kbd', { class: isPad(c) ? 'pad-key' : '', text: formatCode(c) })) : [el('span', { class: 'hint', text: t('settings.unbound') })])), rebind);
               }),
             );
           };
@@ -711,13 +727,16 @@ export class Screens {
           return el(
             'div',
             {},
-            numeric('sensitivity', 'settings.sensitivity', percent),
-            flag('invertY', 'settings.invert_y'),
-            flag('toggleCrouch', 'settings.toggle_crouch', 'settings.toggle_hint'),
-            flag('toggleSprint', 'settings.toggle_sprint'),
-            el('h2', { text: t('settings.bindings') }),
-            warning,
-            list,
+            group('settings.group.look', numeric('sensitivity', 'settings.sensitivity', percent), flag('invertY', 'settings.invert_y')),
+            group('settings.group.controller', numeric('padSensitivity', 'settings.pad_sensitivity', percent), flag('vibration', 'settings.vibration')),
+            group(
+              'settings.group.movement',
+              flag('toggleCrouch', 'settings.toggle_crouch', 'settings.toggle_hint'),
+              flag('toggleSprint', 'settings.toggle_sprint'),
+              flag('toggleAttack', 'settings.toggle_attack'),
+              flag('autoJump', 'settings.auto_jump', 'settings.auto_jump_hint'),
+            ),
+            group('settings.bindings', warning, list),
             button('settings.reset_controls', () => {
               void confirmDialog(this.host, 'settings.reset_title', 'settings.reset_body', 'settings.reset_confirm').then((ok) => {
                 if (!ok) return;
@@ -734,12 +753,8 @@ export class Screens {
           el(
             'div',
             {},
-            field('settings.player_name', el('input', { type: 'text', maxLength: 24, value: s.playerName, onchange: (e: Event) => a.updateSettings({ playerName: (e.target as HTMLInputElement).value }) }), 'settings.player_name_hint'),
-            numeric('uiScale', 'settings.ui_scale', percent),
-            flag('showCoordinates', 'settings.show_coordinates'),
-            flag('hudCrosshair', 'settings.show_crosshair'),
-            flag('hudHotbar', 'settings.show_hotbar'),
-            flag('tutorialHints', 'settings.tutorial_hints'),
+            group('settings.group.you', field('settings.player_name', el('input', { type: 'text', maxLength: 24, value: s.playerName, onchange: (e: Event) => a.updateSettings({ playerName: (e.target as HTMLInputElement).value }) }), 'settings.player_name_hint')),
+            group('settings.group.screen', numeric('uiScale', 'settings.ui_scale', percent), flag('showCoordinates', 'settings.show_coordinates'), flag('hudCrosshair', 'settings.show_crosshair'), flag('hudHotbar', 'settings.show_hotbar'), flag('tutorialHints', 'settings.tutorial_hints')),
           ),
       },
       {
@@ -748,10 +763,14 @@ export class Screens {
           el(
             'div',
             {},
-            numeric('textScale', 'settings.text_scale', percent),
-            flag('captions', 'settings.captions', 'settings.captions_hint'),
-            flag('highContrast', 'settings.high_contrast', 'settings.high_contrast_hint'),
-            flag('reducedMotion', 'settings.reduced_motion', 'settings.reduced_motion_hint'),
+            group(
+              'settings.group.seeing',
+              numeric('textScale', 'settings.text_scale', percent),
+              flag('highContrast', 'settings.high_contrast', 'settings.high_contrast_hint'),
+              field('settings.color_vision', colorVision, 'settings.color_vision_hint'),
+            ),
+            group('settings.group.hearing', flag('captions', 'settings.captions', 'settings.captions_hint')),
+            group('settings.group.comfort', flag('reducedMotion', 'settings.reduced_motion', 'settings.reduced_motion_hint'), flag('reducedFlashes', 'settings.reduced_flashes', 'settings.reduced_flashes_hint')),
           ),
       },
     ];
@@ -778,6 +797,6 @@ export class Screens {
       tablist.append(b);
     });
     select(0);
-    return this.panel('settings.title', tablist, body, button('ui.done', () => this.back(), { variant: 'primary' }));
+    return this.panel('settings.title', el('p', { class: 'hint', text: t('settings.description') }), el('div', { class: 'settings-body' }, tablist, body), el('div', { class: 'row end' }, button('ui.done', () => this.back(), { variant: 'primary', id: 'btn-settings-done' })));
   }
 }

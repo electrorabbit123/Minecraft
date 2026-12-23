@@ -155,6 +155,7 @@ export class Hud {
   private readonly notices: HTMLElement;
   private readonly prompt: HTMLElement;
   private readonly captions: HTMLElement;
+  private readonly padHints: HTMLElement;
   private readonly goal: HTMLElement;
   private readonly compass: HTMLElement;
   private compassStamp = '';
@@ -188,13 +189,15 @@ export class Hud {
     this.items = items;
     this.crosshair = el('div', { class: 'crosshair', 'aria-hidden': 'true' });
     this.hotbar = el('div', { class: 'hotbar', role: 'listbox', 'aria-label': t('hud.hotbar') });
-    this.itemName = el('div', { class: 'item-name', 'aria-hidden': 'true' });
+    this.itemName = el('div', { class: 'item-name', 'aria-live': 'polite' });
     this.coords = el('div', { class: 'coords' });
     this.notices = el('div', { class: 'notices', role: 'log', 'aria-live': 'polite' });
     this.compass = el('div', { class: 'compass', 'aria-hidden': 'true', hidden: true });
     this.goal = el('div', { class: 'goal', role: 'status', hidden: true });
     this.prompt = el('div', { class: 'prompt', role: 'status' });
     this.captions = el('div', { class: 'captions' });
+    this.padHints = el('div', { class: 'pad-hints', hidden: true });
+    parent.append(this.padHints);
     this.debug = el('pre', { class: 'debug', hidden: true });
     this.armor = el('div', { class: 'armor-bar', role: 'meter', hidden: true });
     this.hearts = el('div', { class: 'stat-row hearts', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '20' });
@@ -476,6 +479,15 @@ export class Hud {
     this.notices.append(item);
     while (this.notices.childElementCount > 5) this.notices.firstElementChild?.remove();
     setTimeout(() => item.remove(), level === 'error' ? 14000 : 6500);
+  }
+
+  /** What the controller's buttons do right now, along the bottom edge; empty for none. */
+  setPadHints(hints: readonly { button: string; text: string }[]): void {
+    const stamp = JSON.stringify(hints);
+    if (stamp === this.padHints.dataset.stamp) return;
+    this.padHints.dataset.stamp = stamp;
+    this.padHints.hidden = hints.length === 0;
+    this.padHints.replaceChildren(...hints.map((h) => el('span', {}, el('kbd', { class: 'pad-key', text: h.button }), ` ${h.text}`)));
   }
 
   /** Describes a sound in words. The same words again only stay longer. */

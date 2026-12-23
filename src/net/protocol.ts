@@ -18,7 +18,7 @@ import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -80,6 +80,10 @@ export interface CommandMsg {
 export interface SayMsg {
   t: 'say';
   text: string;
+}
+/** Asks which commands this player may use. */
+export interface RequestCommandsMsg {
+  t: 'requestCommands';
 }
 export interface PingMsg {
   t: 'ping';
@@ -200,6 +204,7 @@ export type ClientMessage =
   | ViewDistanceMsg
   | CommandMsg
   | SayMsg
+  | RequestCommandsMsg
   | PingMsg
   | DigMsg
   | SelectMsg
@@ -331,6 +336,17 @@ export interface ChatMsg {
   text: string;
   /** Only for this player. */
   whisper?: boolean;
+}
+/** A command as the player types it: one list of arguments per way of writing it. */
+export interface CommandInfo {
+  name: string;
+  /** Localization key. */
+  help: string;
+  forms: { name: string; type: string; optional?: boolean; values?: readonly string[] }[][];
+}
+export interface CommandsMsg {
+  t: 'commands';
+  list: CommandInfo[];
 }
 export interface ServerStatsMsg {
   t: 'stats';
@@ -666,6 +682,7 @@ export type ServerMessage =
   | ModeMsg
   | NoticeMsg
   | ChatMsg
+  | CommandsMsg
   | ServerStatsMsg
   | PongMsg;
 
@@ -763,7 +780,8 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'dismount':
       return { t: 'dismount' };
     case 'requestStats':
-      return { t: 'requestStats' };
+    case 'requestCommands':
+      return { t: raw.t };
     case 'closeWindow':
       if (!isInt(raw.window, 0, 1e9)) return null;
       return { t: 'closeWindow', window: raw.window };

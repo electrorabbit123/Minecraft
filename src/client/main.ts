@@ -20,12 +20,15 @@ import { InventoryView } from './ui/inventoryScreen.ts';
 import { installPixelIcons } from './ui/pixelIcons.ts';
 import { setLanguage, t } from './i18n.ts';
 import { nextTutorial, type AdvancementDef } from '../survival/advancements.ts';
-import { Input, type Action } from './input.ts';
+import { Input, isPad, type Action } from './input.ts';
 import { buildTextureLayers } from './render/atlas.ts';
 import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
 import { TouchControls, wantsTouchControls } from './touch.ts';
 import { loadSettings, GRAPHICS_PRESETS, sanitizeSettings, saveSettings, type Settings } from './settings.ts';
 import { BlockIcons, Hud, itemNameKey } from './ui/hud.ts';
+import { applyColorVision } from './colorVision.ts';
+import { Gamepads, padLabel, type PadMenu } from './gamepad.ts';
+import { moveFocus } from './ui/focusNav.ts';
 import { captionFor } from './captions.ts';
 import { Sounds } from './sounds.ts';
 import { Screens, type AppActions, type ScreenName } from './ui/screens.ts';
@@ -80,6 +83,7 @@ class App {
   private chatLines: string[] = [];
   private readonly sounds = new Sounds();
   private quitting = false;
+  private pads: Gamepads | null = null;
 
   constructor() {
     this.canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -89,14 +93,9 @@ class App {
     this.touchMode = wantsTouchControls();
     if (this.touchMode) {
       document.documentElement.classList.add('touch');
-      let saved = false;
-      try {
-        saved = !!storage()?.getItem('loamwright.settings');
-      } catch {
-        saved = false;
-      }
-      if (!saved) this.settings = sanitizeSettings({ ...this.settings, ...GRAPHICS_PRESETS.low });
+      if (!this.hasSavedSettings()) this.settings = sanitizeSettings({ ...this.settings, ...GRAPHICS_PRESETS.low });
     }
+    if (!this.hasSavedSettings()) this.settings = { ...this.settings, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, highContrast: matchMedia('(prefers-contrast: more)').matches };
     setLanguage(this.settings.language);
     document.documentElement.lang = this.settings.language;
 
@@ -153,6 +152,31 @@ class App {
       if ((e.target as Element).closest('button')) this.sounds.playHere('ui_click');
     });
 
+    this.pads = new Gamepads(this.input, {
+      inMenu: () => !this.input.enabled,
+      menu: (what) => this.padMenu(what),
+      scroll: (dx, dy) => {
+        const map = this.uiRoot.querySelector<HTMLElement>('.screen-map .map-canvas');
+        if (map) {
+          if (Math.abs(dx) + Math.abs(dy) > 4) map.dispatchEvent(new KeyboardEvent('keydown', { key: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : dy > 0 ? 'ArrowDown' : 'ArrowUp' }));
+          return;
+        }
+        let n = document.activeElement as HTMLElement | null;
+        while (n && n !== this.uiRoot && !(n.scrollHeight > n.clientHeight + 4 && getComputedStyle(n).overflowY !== 'visible')) n = n.parentElement;
+        n?.scrollBy(0, dy);
+      },
+      capture: (code) => {
+        if (!this.capture) return false;
+        this.finishCapture(code);
+        return true;
+      },
+      onActive: (active) => {
+        document.documentElement.classList.toggle('pad', active);
+        this.refreshPrompt();
+      },
+    });
+    this.applySettings();
+
     // Rebinding captures the next key or mouse button before anything else sees it.
     // This capturing listener is the single owner of Escape while a menu is open, so one key
     // press can never both open and close a screen.
@@ -164,7 +188,7 @@ class App {
           e.preventDefault();
           e.stopImmediatePropagation();
           this.finishCapture(e.code === 'Escape' ? null : e.code);
-        } else if (e.key === 'Escape' && this.screens.active) {
+        } else if (e.key === 'Escape' && this.screens.active && !this.uiRoot.querySelector('.overlay')) {
           e.preventDefault();
           e.stopImmediatePropagation();
           this.screens.escape();
@@ -232,11 +256,74 @@ class App {
 
     setInterval(() => {
       this.refreshHud();
+      this.hud.setPadHints(this.padHints());
       if (!this.game) this.sounds.updateMusic('title');
     }, 100);
     setInterval(() => void this.game?.map?.save(), 15_000);
     this.screens.show('title');
     document.getElementById('boot')?.remove();
+  }
+
+  private hasSavedSettings(): boolean {
+    try {
+      return !!storage()?.getItem('loamwright.settings');
+    } catch {
+      return false;
+    }
+  }
+
+  /** A controller button pressed in a menu. */
+  private padMenu(what: PadMenu): void {
+    const root = this.uiRoot.querySelector<HTMLElement>('.overlay') ?? [...this.uiRoot.querySelectorAll<HTMLElement>('.screen')].find((s) => !s.hidden);
+    if (!root) return;
+    const focused = document.activeElement as HTMLElement | null;
+    const key = (code: string, name = code, shiftKey = false): void => void focused?.dispatchEvent(new KeyboardEvent('keydown', { code, key: name, shiftKey, bubbles: true, cancelable: true }));
+    const slot = focused?.classList.contains('inv-slot') === true;
+    if (what === 'up' || what === 'down' || what === 'left' || what === 'right') moveFocus(root, what);
+    else if (what === 'choose') slot ? key('Enter') : focused?.click();
+    else if (what === 'half') slot && key('Space', ' ');
+    else if (what === 'quick') slot && key('Enter', 'Enter', true);
+    else if (what === 'back' || what === 'resume') {
+      if (root.classList.contains('overlay')) root.querySelector('button')?.click();
+      else if (what === 'back' || this.screens.active === 'pause') this.screens.escape();
+    } else {
+      const map = root.querySelector<HTMLElement>('.map-canvas');
+      if (map) return void map.dispatchEvent(new KeyboardEvent('keydown', { key: what === 'next' ? '+' : '-' }));
+      const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+      const at = tabs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+      const next = tabs[at + (what === 'next' ? 1 : -1)];
+      next?.click();
+      next?.focus();
+    }
+  }
+
+  /** What the controller's buttons do here. */
+  private padHints(): { button: string; text: string }[] {
+    if (!this.pads?.active) return [];
+    const hint = (code: string, key: string): { button: string; text: string } => ({ button: padLabel(code), text: t(key) });
+    const screen = this.screens.active;
+    if (screen === 'loading') return [];
+    if (screen) {
+      const out = [hint('Pad0', 'pad.select')];
+      if (screen !== 'title' && screen !== 'death' && screen !== 'error') out.push(hint('Pad1', 'pad.back'));
+      if (screen === 'window') out.push(hint('Pad2', 'pad.half'), hint('Pad3', 'pad.quick'));
+      if (screen === 'settings') out.push({ button: `${padLabel('Pad4')} ${padLabel('Pad5')}`, text: t('pad.tabs') });
+      if (screen === 'map') out.push({ button: `${padLabel('Pad4')} ${padLabel('Pad5')}`, text: t('pad.zoom') });
+      return out;
+    }
+    const game = this.game;
+    if (!game?.isReady) return [];
+    const bound = (action: Action): string | undefined => this.settings.bindings[action].find(isPad);
+    const out: { button: string; text: string }[] = [];
+    const add = (action: Action, key: string): void => {
+      const code = bound(action);
+      if (code) out.push(hint(code, key));
+    };
+    if (game.targetCreature) add('attack', 'pad.attack');
+    if (game.targetCreature && !game.targetCreature.name) add('use', 'pad.use');
+    const block = !game.targetCreature && game.target ? this.content.blocks.defOf(game.target.state) : null;
+    if (block?.interaction || block?.blockEntity) add('use', 'pad.use');
+    return out;
   }
 
   /** Phone or tablet: on-screen controls instead of pointer lock. */
@@ -355,6 +442,13 @@ class App {
       sendCommand: (text) => this.game?.sendCommand(text),
       say: (text) => this.game?.say(text),
       chatLines: () => this.chatLines,
+      commandList: () => this.game?.commands ?? [],
+      vocabulary: () => {
+        const short = (defs: Iterable<{ id: string }>): string[] => [...defs].map((d) => d.id.replace(/^lw:/, '')).sort();
+        const players = [this.settings.playerName, ...[...(this.game?.creatures.values() ?? [])].flatMap((c) => c.name ?? [])];
+        return { item: short(this.content.items.defs.values()), creature: short(this.content.creatures.defs.values()).filter((c) => c !== 'player'), block: short(this.content.blocks.defs.values()), id: short(this.content.dimensions.values()), player: players, name: [] };
+      },
+      nextCamera: () => this.game?.nextView(),
       lastWorld: () => this.settings.lastWorld,
       inventoryRoot: () => this.inventoryView.root,
       closeWindow: () => {
@@ -383,6 +477,13 @@ class App {
     this.sounds.setVolumes(s);
     this.refreshGoal();
     this.input.options.toggleCrouch = s.toggleCrouch;
+    this.input.options.toggleAttack = s.toggleAttack;
+    root.classList.toggle('reduced-flashes', s.reducedFlashes);
+    applyColorVision(s.colorVision);
+    if (this.pads) {
+      this.pads.sensitivity = s.padSensitivity;
+      this.pads.vibration = s.vibration;
+    }
     this.input.options.toggleSprint = s.toggleSprint;
     this.hud.setGroups({ crosshair: s.hudCrosshair, hotbar: s.hudHotbar, coordinates: s.showCoordinates });
     this.game?.applySettings(s);
@@ -433,6 +534,7 @@ class App {
             this.screens.clear();
             this.hud.setVisible(true);
             this.game?.requestStats();
+            this.game?.requestCommands();
             this.lockPointer();
           }
         },
@@ -464,7 +566,12 @@ class App {
           this.hud.notice('info', t('notice.mode', { mode: t(`mode.${mode}`) }));
           this.refreshGoal();
         },
-        onHurt: () => this.hud.flashHurt(),
+        onHurt: () => {
+          this.hud.flashHurt();
+          this.pads?.rumble(0.5, 140);
+        },
+        onShake: (strength) => this.pads?.rumble(strength, 350),
+        onCommands: () => this.screens.refreshCommands(),
         onSleep: (sleeping, morning) => {
           if (sleeping) {
             this.screens.show('sleep');
@@ -548,6 +655,7 @@ class App {
 
   private onScreenChange(active: ScreenName | null): void {
     const playing = active === null && !!this.game?.isReady;
+    document.documentElement.classList.toggle('in-world', this.game !== null);
     this.input.enabled = playing;
     this.touch?.setVisible(playing);
     if (!playing) {
@@ -558,7 +666,7 @@ class App {
   }
 
   private refreshPrompt(): void {
-    const needsClick = !this.touchMode && !!this.game?.isReady && !this.screens.active && document.pointerLockElement !== this.canvas;
+    const needsClick = !this.touchMode && !this.pads?.active && !!this.game?.isReady && !this.screens.active && document.pointerLockElement !== this.canvas;
     this.hud.setPrompt(needsClick ? t('hud.click_to_play') : null);
   }
 
@@ -603,7 +711,10 @@ class App {
       else if (isMortal(game.mode)) game.openInventory();
     }
     else if (action === 'map' && game.map) this.screens.show('map');
-    else if (action === 'command') this.screens.show('command', this.input.lastCode === 'Slash' ? '/' : '');
+    else if (action === 'command') {
+      game.requestCommands();
+      this.screens.show('command', this.input.lastCode === 'Slash' ? '/' : '');
+    }
   }
 
   /** Turns the compass strip while one is carried. */

@@ -79,7 +79,8 @@ export class InventoryView {
     this.tooltip = el('div', { class: 'item-tooltip', role: 'tooltip', hidden: true });
     this.gauges = el('div', { class: 'gauges', hidden: true });
     this.root = el('div', { class: 'inventory', 'aria-label': t('inventory.title') });
-    this.root.addEventListener('mousemove', (e) => this.moveCursor(e.clientX, e.clientY));
+    // Browsers repeat the last position when the layout changes; only real movement counts.
+    this.root.addEventListener('mousemove', (e) => (e.movementX !== 0 || e.movementY !== 0) && this.moveCursor(e.clientX, e.clientY));
     this.root.addEventListener('mousedown', (e) => {
       // Clicking outside every panel throws the held stack.
       if (e.target === this.root && this.msg?.cursor) this.actions.op('dropCursor', -1, 0, 0, e.button === 0);
@@ -333,6 +334,12 @@ export class InventoryView {
 
   private hover(slot: number): void {
     this.hovered = slot;
+    // Without a pointer the held stack follows the focus.
+    const focused = this.slotEls.get(slot);
+    if (focused && document.activeElement === focused && !focused.matches(':hover')) {
+      const r = focused.getBoundingClientRect();
+      this.moveCursor(r.right - 6, r.bottom - 6);
+    }
     this.renderTooltip();
   }
 

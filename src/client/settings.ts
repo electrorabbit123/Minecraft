@@ -6,9 +6,10 @@
  * game into a broken state; bad fields silently fall back to their defaults.
  */
 import { clamp } from '../core/math.ts';
+import { COLOR_VISION, type ColorVision } from './colorVision.ts';
 import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './input.ts';
 
-export const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 2;
 const STORAGE_KEY = 'loamwright.settings';
 
 export const SHADOW_MODES = ['off', 'simple', 'full'] as const;
@@ -45,6 +46,12 @@ export interface Settings {
   invertY: boolean;
   toggleCrouch: boolean;
   toggleSprint: boolean;
+  toggleAttack: boolean;
+  /** Hop up single blocks while walking. */
+  autoJump: boolean;
+  /** Turning speed of a controller's stick. */
+  padSensitivity: number;
+  vibration: boolean;
   bindings: Bindings;
   // Interface
   uiScale: number;
@@ -55,6 +62,9 @@ export interface Settings {
   // Accessibility
   highContrast: boolean;
   reducedMotion: boolean;
+  /** No lightning flashes, screen shake or red flash when hurt. */
+  reducedFlashes: boolean;
+  colorVision: ColorVision;
   textScale: number;
   /** Last world opened, offered as "Continue". */
   lastWorld: string;
@@ -85,6 +95,10 @@ export const DEFAULT_SETTINGS: Settings = {
   invertY: false,
   toggleCrouch: false,
   toggleSprint: false,
+  toggleAttack: false,
+  autoJump: false,
+  padSensitivity: 1,
+  vibration: true,
   bindings: DEFAULT_BINDINGS,
   uiScale: 1,
   showCoordinates: true,
@@ -93,6 +107,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tutorialHints: true,
   highContrast: false,
   reducedMotion: false,
+  reducedFlashes: false,
+  colorVision: 'off',
   textScale: 1,
   lastWorld: '',
   lastServer: '',
@@ -124,6 +140,7 @@ export const SETTING_RANGES = {
   pixelRatio: { min: 0.5, max: 2, step: 0.25 },
   anisotropy: { min: 1, max: 16, step: 1 },
   sensitivity: { min: 0.2, max: 3, step: 0.05 },
+  padSensitivity: { min: 0.2, max: 3, step: 0.05 },
   uiScale: { min: 0.75, max: 1.5, step: 0.05 },
   textScale: { min: 0.85, max: 1.6, step: 0.05 },
 } as const;
@@ -165,7 +182,11 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     invertY: bool(r.invertY, d.invertY),
     toggleCrouch: bool(r.toggleCrouch, d.toggleCrouch),
     toggleSprint: bool(r.toggleSprint, d.toggleSprint),
-    bindings: sanitizeBindings(r.bindings),
+    toggleAttack: bool(r.toggleAttack, d.toggleAttack),
+    autoJump: bool(r.autoJump, d.autoJump),
+    padSensitivity: num(r.padSensitivity, 'padSensitivity', d.padSensitivity),
+    vibration: bool(r.vibration, d.vibration),
+    bindings: sanitizeBindings(r.bindings, r.version === 1),
     uiScale: num(r.uiScale, 'uiScale', d.uiScale),
     showCoordinates: bool(r.showCoordinates, d.showCoordinates),
     hudCrosshair: bool(r.hudCrosshair, d.hudCrosshair),
@@ -173,6 +194,8 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     tutorialHints: bool(r.tutorialHints, d.tutorialHints),
     highContrast: bool(r.highContrast, d.highContrast),
     reducedMotion: bool(r.reducedMotion, d.reducedMotion),
+    reducedFlashes: bool(r.reducedFlashes, d.reducedFlashes),
+    colorVision: oneOf(r.colorVision, COLOR_VISION, d.colorVision),
     textScale: num(r.textScale, 'textScale', d.textScale),
     lastWorld: typeof r.lastWorld === 'string' && /^[a-z0-9_-]{0,48}$/.test(r.lastWorld) ? r.lastWorld : '',
     lastServer: typeof r.lastServer === 'string' ? r.lastServer.slice(0, 200) : '',

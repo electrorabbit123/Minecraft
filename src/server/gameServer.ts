@@ -85,6 +85,8 @@ const log = getLogger('server');
 const BUILD_STARTER = ['lw:grass_block', 'lw:dirt', 'lw:stone', 'lw:cobble', 'lw:alder_planks', 'lw:alder_log', 'lw:glass', 'lw:torch', 'lw:stone_slab'];
 const MAX_MESSAGES_PER_TICK = 96;
 const MAX_VIOLATIONS = 200;
+/** Commands that say "only on a dedicated server" anywhere else, so they are not suggested there. */
+const DEDICATED_ONLY = ['allowlist', 'ban', 'banip', 'kick', 'pardon', 'role'];
 /** The creature definition other players are drawn with, and how far away they are shown. */
 const PLAYER_KIND = 'lw:player';
 const PLAYER_VIEW_RANGE = 100;
@@ -931,6 +933,9 @@ export class GameServer {
         break;
       case 'leaveBed':
         if (player.sleeping) this.wake(player, false);
+        break;
+      case 'requestCommands':
+        player.endpoint.send({ t: 'commands', list: this.commands.describe(this.permissionOf(player)).filter((c) => this.config.access || !DEDICATED_ONLY.includes(c.name)) });
         break;
       case 'requestStats':
         player.endpoint.send({ t: 'playerStats', values: player.stats.serialize() });

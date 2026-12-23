@@ -6,6 +6,7 @@
  * the server for every invocation, never by hiding UI on the client.
  */
 import { WORLD_LIMIT } from '../core/coords.ts';
+import type { CommandInfo } from '../net/protocol.ts';
 
 export const PermissionLevel = { Player: 0, Moderator: 1, Operator: 2, Developer: 3 } as const;
 export type PermissionLevelValue = (typeof PermissionLevel)[keyof typeof PermissionLevel];
@@ -92,6 +93,14 @@ export class CommandRegistry<Caller> {
 
   names(): string[] {
     return [...this.commands.keys()].sort();
+  }
+
+  /** Every command this permission allows, as the client's command line needs it. */
+  describe(permission: number): CommandInfo[] {
+    return this.names()
+      .map((n) => this.commands.get(n)!)
+      .filter((d) => d.permission <= permission)
+      .map((d) => ({ name: d.name, help: d.help, forms: d.forms.map((f) => f.args.map((a) => ({ name: a.name, type: a.type, ...(a.optional ? { optional: true } : {}), ...(a.type === 'enum' ? { values: a.values } : {}) }))) }));
   }
 
   /** Command names and enum values that complete the given partial input, for autocomplete. */
