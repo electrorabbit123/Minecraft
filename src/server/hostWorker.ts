@@ -58,6 +58,7 @@ scope.onmessage = (ev) => {
         let pool: WorkerGenPool | null = null;
         server = await GameServer.open(await store(), req.worldId, content, (seedText, dimension) =>
           req.genPorts.length > 0 ? (pool ??= new WorkerGenPool(req.genPorts, seedText)).source(dimension) : new InlineChunkSource(content, dimension, parseSeed(seedText)),
+          { backups: true },
         );
         server.connect(new PortEndpoint<ServerMessage, never>(req.gamePort));
         stopTicking = startTicking(server, content.physics.ticksPerSecond);

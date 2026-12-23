@@ -13,6 +13,7 @@ import { PLAYER_ARMOR_START } from '../items/inventory.ts';
 import { armorTotals } from '../items/items.ts';
 import { isMortal, type GameMode } from '../physics/player.ts';
 import { IdbStore } from '../server/save/idbStore.ts';
+import { listBackups, makeBackup, packWorld, restoreBackup, unpackWorld } from '../server/save/archive.ts';
 import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStorage.ts';
 import { serverUrl } from '../net/socket.ts';
 import { ClientGame, type WorkerUrls } from './game.ts';
@@ -83,6 +84,8 @@ class App {
   private chatLines: string[] = [];
   private readonly sounds = new Sounds();
   private quitting = false;
+  /** The canvas can never draw again; only a fresh page can. */
+  private graphicsLost = false;
   private pads: Gamepads | null = null;
 
   constructor() {
@@ -407,6 +410,32 @@ class App {
         await deleteWorld(await this.getStore(), id);
         if (this.settings.lastWorld === id) this.updateSettings({ lastWorld: '' });
       },
+      downloadWorld: async (id, name) => {
+        const store = await this.getStore();
+        const release = await store.lock(`worlds/${id}`);
+        try {
+          const url = URL.createObjectURL(new Blob([(await packWorld(store, id)) as BlobPart], { type: 'application/octet-stream' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'World'}.lwworld`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        } finally {
+          await release();
+        }
+      },
+      importWorld: async (file) => (await unpackWorld(await this.getStore(), new Uint8Array(await file.arrayBuffer()))).name,
+      listBackups: async (id) => listBackups(await this.getStore(), id),
+      backupWorld: async (id) => {
+        const store = await this.getStore();
+        const release = await store.lock(`worlds/${id}`);
+        try {
+          await makeBackup(store, id);
+        } finally {
+          await release();
+        }
+      },
+      restoreBackup: async (id, at) => (await restoreBackup(await this.getStore(), id, at, (name) => t('worlds.restored_name', { name: name.slice(0, 40), date: new Date(at).toLocaleDateString() }))).name,
       renameWorld: async (id, name) => {
         const ws = new WorldStorage(await this.getStore(), id);
         await ws.acquire();
@@ -600,7 +629,10 @@ class App {
           this.screens.show('death', { cause, level, creature: by ? (this.content.creatures.get(by) ? t(`creature.${by.replace(':', '.')}`) : by) : '' });
           if (document.pointerLockElement) document.exitPointerLock();
         },
-        onFatal: (key, detail) => this.fail(t(key), detail),
+        onFatal: (key, detail) => {
+          if (key === 'error.graphics_lost') this.graphicsLost = true;
+          this.fail(t(key), detail);
+        },
       }, server !== undefined);
     } catch (e) {
       this.fail(t('error.start_failed'), String(describeError(e).message ?? e));
@@ -650,6 +682,7 @@ class App {
         return;
       }
     }
+    if (this.graphicsLost) return location.reload();
     this.screens.show('title');
   }
 

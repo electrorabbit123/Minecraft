@@ -76,6 +76,7 @@ import type { ChunkSource } from './chunkSource.ts';
 import { ChunkStreamer, DEFAULT_BUDGETS, type StreamTarget, type StreamerBudgets } from './chunkStreamer.ts';
 import { CommandRegistry, PermissionLevel, type CommandContext } from './commands.ts';
 import type { AccessList } from './access.ts';
+import { backupIfDue } from './save/archive.ts';
 import { playerIdOf, registerAdminCommands, type AdminHost } from './adminCommands.ts';
 import type { KeyValueStore } from './save/store.ts';
 import { SAVE_FORMAT_VERSION, WorldStorage, makeWorldId, type PlayerRecord, type WorldMeta } from './save/worldStorage.ts';
@@ -133,6 +134,8 @@ export interface ServerConfig {
   access: AccessList | null;
   /** Whether players can hurt each other. */
   pvp: boolean;
+  /** Keeps dated copies of the world, made when it is opened. */
+  backups: boolean;
   /** Receives every audit entry, to keep them (dedicated servers). */
   onAudit: ((entry: AuditEntry) => void) | null;
 }
@@ -153,6 +156,7 @@ export const DEFAULT_SERVER_CONFIG: ServerConfig = {
   maxPlayers: 8,
   access: null,
   pvp: true,
+  backups: false,
   onAudit: null,
 };
 
@@ -788,6 +792,7 @@ export class GameServer {
       }
       const recovered = meta.sessionOpen;
       if (recovered) log.warn('World was not shut down cleanly last time; loading the last saved state', { world: meta.id });
+      if (config.backups) await backupIfDue(store, worldId, recovered);
       meta.sessionOpen = true;
       meta.lastPlayedAt = Date.now();
       await storage.saveMeta(meta);

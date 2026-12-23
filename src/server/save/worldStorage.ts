@@ -571,7 +571,7 @@ export const deleteWorld = async (store: KeyValueStore, worldId: string): Promis
   if (!isValidWorldId(worldId)) throw saveError('Invalid world id', 'save.invalid_world_id');
   const release = await store.lock(`worlds/${worldId}`);
   try {
-    await store.delete(await store.list(`worlds/${worldId}/`));
+    await store.delete([...(await store.list(`worlds/${worldId}/`)), ...(await store.list(`backups/${worldId}/`))]);
   } finally {
     await release();
   }

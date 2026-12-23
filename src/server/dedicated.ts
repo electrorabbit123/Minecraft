@@ -2,7 +2,7 @@
  * Dedicated headless server: hosts one world for players who connect over WebSocket, and serves
  * the built game itself over HTTP on the same port, so friends on the network only need a link.
  *
- *   node src/server/dedicated.ts [--config loamwright-server.json]
+ *   node src/server/dedicated.ts [--config loamwright-server.json] [--import MyWorld.lwworld]
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -30,6 +30,7 @@ import { CONSOLE, registerAdminCommands, type AdminCaller } from './adminCommand
 import { WorkerGenPool } from './chunkSource.ts';
 import { CommandRegistry, PermissionLevel } from './commands.ts';
 import { GameServer, type AuditEntry } from './gameServer.ts';
+import { unpackWorld } from './save/archive.ts';
 import { FsStore } from './save/fsStore.ts';
 import { listWorlds } from './save/worldStorage.ts';
 import { DIST, staticFiles } from './staticFiles.ts';
@@ -177,6 +178,7 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
     access,
     pvp: config.pvp,
     onAudit,
+    backups: true,
   });
 
   const files = staticFiles();
@@ -264,6 +266,14 @@ const main = async (): Promise<void> => {
     console.log(`Wrote the default configuration to ${path}`);
   }
   const config = parseConfig(JSON.parse(await readFile(path, 'utf8')));
+  // A world file from the game (Worlds > Manage > Download) becomes this server's world.
+  const file = process.argv.indexOf('--import');
+  if (file > 0) {
+    const store = new FsStore(resolve(config.dataDir));
+    if ((await listWorlds(store)).some((w) => w.meta?.name === config.world)) throw new Error(`There is already a world called "${config.world}". Choose another "world" name in ${path} first.`);
+    await unpackWorld(store, new Uint8Array(await readFile(resolve(process.argv[file + 1] ?? ''))), () => config.world);
+    console.log(`Imported the world as "${config.world}".`);
+  }
   const running = await startDedicated(config);
   const scheme = config.tlsCert ? 'https' : 'http';
   if (!existsSync(join(DIST, 'index.html'))) console.log('The game itself is not built yet, so the links below will not open. Run: npm run build:release');

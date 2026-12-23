@@ -179,6 +179,8 @@ export class Renderer {
   private contextLost = false;
   /** Scratch list reused every frame to avoid garbage. */
   private readonly visible: SectionMesh[] = [];
+  /** The graphics driver gave up; nothing more can be drawn. */
+  onLost: (() => void) | null = null;
   /** The last frame's camera-relative view-projection (for screen-space overlays). */
   lastViewProj: Float32Array | null = null;
   stats: RenderStats = { drawCalls: 0, triangles: 0, sectionsVisible: 0, sectionsTotal: 0, vertexBytes: 0 };
@@ -200,6 +202,7 @@ export class Renderer {
       e.preventDefault();
       this.contextLost = true;
       log.error('WebGL context lost');
+      this.onLost?.();
     });
 
     this.chunkProgram = this.basicProgram = new Program(gl, 'chunk', CHUNK_VS, CHUNK_FS);

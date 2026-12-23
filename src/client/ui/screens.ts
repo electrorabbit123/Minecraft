@@ -36,6 +36,15 @@ export interface AppActions {
   isRemote(): boolean;
   deleteWorld(id: string): Promise<void>;
   renameWorld(id: string, name: string): Promise<void>;
+  /** Saves a world to a file on this device. */
+  downloadWorld(id: string, name: string): Promise<void>;
+  /** Adds a world from a file; resolves with its name. */
+  importWorld(file: File): Promise<string>;
+  /** When a world was backed up, newest first. */
+  listBackups(id: string): Promise<number[]>;
+  backupWorld(id: string): Promise<void>;
+  /** Brings a backup back as a new world; resolves with its name. */
+  restoreBackup(id: string, at: number): Promise<string>;
   resume(): void;
   saveNow(): void;
   quitToTitle(): void;
@@ -91,7 +100,7 @@ export interface BookView {
   editable: boolean;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'create' | 'join' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
+export type ScreenName = 'title' | 'worlds' | 'world' | 'create' | 'join' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
 
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept', 'trades'] as const;
@@ -102,6 +111,20 @@ export const formatCode = (code: string): string => {
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   return code.replace(/([a-z])([A-Z])/g, '$1 $2');
+};
+
+/** Shows how a task went, in words, and then runs `after`. */
+const report = async (line: HTMLElement, task: Promise<string>, after?: () => void): Promise<void> => {
+  line.hidden = false;
+  line.className = 'hint';
+  line.textContent = t('ui.working');
+  try {
+    line.textContent = await task;
+    after?.();
+  } catch (e) {
+    line.className = 'error-text';
+    line.textContent = e instanceof Error ? e.message : String(e);
+  }
 };
 
 export class Screens {
@@ -208,6 +231,8 @@ export class Screens {
         return this.title();
       case 'worlds':
         return this.worlds();
+      case 'world':
+        return this.world(arg as WorldSummary);
       case 'create':
         return this.create();
       case 'join':
@@ -364,23 +389,72 @@ export class Screens {
             list.replaceChildren(el('p', { class: 'hint', text: t('worlds.empty') }));
             return;
           }
-          list.replaceChildren(...worlds.map((w) => this.worldRow(w, refresh)));
+          list.replaceChildren(...worlds.map((w) => this.worldRow(w)));
         },
         (e: unknown) => list.replaceChildren(el('p', { class: 'error-text', text: t('worlds.list_failed', { detail: e instanceof Error ? e.message : String(e) }) })),
       );
     };
     refresh();
-    return this.panel('worlds.title', list, el('div', { class: 'row' }, button('worlds.create', () => this.open('create'), { variant: 'primary', id: 'btn-new-world' }), button('ui.back', () => this.back(), { variant: 'quiet' })));
+    this.refreshWorlds = refresh;
+    const status = el('p', { class: 'hint', role: 'status', hidden: true });
+    const file = el('input', { type: 'file', accept: '.lwworld', hidden: true, id: 'world-file', onchange: () => {
+      const picked = file.files?.[0];
+      file.value = '';
+      if (picked) void report(status, this.actions.importWorld(picked).then((name) => t('worlds.imported', { name })), refresh);
+    } });
+    return this.panel('worlds.title', list, status, file, el('div', { class: 'row' }, button('worlds.create', () => this.open('create'), { variant: 'primary', id: 'btn-new-world' }), button('worlds.import', () => file.click(), { id: 'btn-import-world' }), button('ui.back', () => this.back(), { variant: 'quiet' })));
   }
 
-  private worldRow(w: WorldSummary, refresh: () => void): HTMLElement {
+  private refreshWorlds: () => void = () => {};
+
+  /** Everything about one world except playing it. */
+  private world(w: WorldSummary): HTMLElement {
+    const title = w.meta?.name ?? w.id;
+    const status = el('p', { class: 'hint', role: 'status', hidden: true });
+    const backups = el('div', { class: 'world-list', role: 'list' });
+    const refresh = (): void => {
+      void this.actions.listBackups(w.id).then((times) =>
+        backups.replaceChildren(
+          ...(times.length > 0
+            ? times.map((at) => el('div', { class: 'world', role: 'listitem' }, el('span', { text: new Date(at).toLocaleString() }), button('worlds.restore', () => void report(status, this.actions.restoreBackup(w.id, at).then((name) => t('worlds.restored', { name })), this.refreshWorlds))))
+            : [el('p', { class: 'hint', text: t('worlds.no_backups') })]),
+        ),
+      );
+    };
+    refresh();
+    const name = el('input', { type: 'text', maxLength: 64, value: title, id: 'world-rename', onchange: () => {
+      const next = name.value.trim();
+      if (next) void report(status, this.actions.renameWorld(w.id, next).then(() => t('worlds.renamed', { name: next })), this.refreshWorlds);
+    } });
+    return this.panel(
+      'worlds.manage_title',
+      w.meta ? field('worlds.name', name) : el('p', { class: 'error-text', text: t('worlds.damaged', { detail: w.error ?? '' }) }),
+      el('h2', { text: t('worlds.backups') }),
+      el('p', { class: 'hint', text: t('worlds.backups_hint') }),
+      backups,
+      status,
+      el(
+        'div',
+        { class: 'row' },
+        w.meta ? button('worlds.backup_now', () => void report(status, this.actions.backupWorld(w.id).then(() => t('worlds.backed_up')), refresh), { id: 'btn-backup-world' }) : null,
+        w.meta ? button('worlds.download', () => void report(status, this.actions.downloadWorld(w.id, name.value.trim() || title).then(() => t('worlds.downloaded'))), { id: 'btn-download-world' }) : null,
+        button('worlds.delete', () => void this.confirmDelete(w.id, title, () => {
+          this.back();
+          this.refreshWorlds();
+        }), { variant: 'danger', id: 'btn-delete-world' }),
+        button('ui.back', () => this.back(), { variant: 'quiet' }),
+      ),
+    );
+  }
+
+  private worldRow(w: WorldSummary): HTMLElement {
     const meta = w.meta;
     if (!meta) {
       return el(
         'div',
         { class: 'world damaged', role: 'listitem' },
         el('div', { class: 'world-info' }, el('strong', { text: w.id }), el('span', { class: 'error-text', text: t('worlds.damaged', { detail: w.error ?? '' }) })),
-        button('worlds.delete', () => void this.confirmDelete(w.id, w.id, refresh), { variant: 'danger' }),
+        button('worlds.manage', () => this.open('world', w)),
       );
     }
     const played = new Date(meta.lastPlayedAt).toLocaleString();
@@ -398,11 +472,7 @@ export class Screens {
         'div',
         { class: 'row' },
         button('worlds.play', () => this.actions.playWorld(meta.id), { variant: 'primary' }),
-        button('worlds.rename', () => {
-          const next = window.prompt(t('worlds.rename_prompt'), meta.name);
-          if (next && next.trim()) void this.actions.renameWorld(meta.id, next.trim().slice(0, 64)).then(refresh);
-        }),
-        button('worlds.delete', () => void this.confirmDelete(meta.id, meta.name, refresh), { variant: 'danger' }),
+        button('worlds.manage', () => this.open('world', w)),
       ),
     );
   }

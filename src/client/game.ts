@@ -328,6 +328,8 @@ export class ClientGame {
     this.particles.budget = PARTICLE_BUDGET[settings.particles];
     this.light = new LightEngine(this.world);
     this.renderer = new Renderer(canvas, tiles, dim.minY, settings.anisotropy);
+    // Leaving saves; opening the world again starts the graphics afresh.
+    this.renderer.onLost = () => this.running && callbacks.onFatal('error.graphics_lost', '');
     const cores = navigator.hardwareConcurrency || 4;
     this.scheduler = new MeshScheduler(this.world, this.renderer, urls.mesh, urls.type, clamp(Math.floor(cores / 2), 1, 4));
     this.tickMs = 1000 / content.physics.ticksPerSecond;
