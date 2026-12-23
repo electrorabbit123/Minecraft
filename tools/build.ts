@@ -7,11 +7,12 @@
  * Four bundles are produced: the page, the server host worker, the generation worker and the
  * mesh worker. Assets and data are imported by the code, so they are bundled and versioned with it.
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 const release = process.argv.includes('--release');
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}dist`;
 const pkg = JSON.parse(await readFile(`${root}package.json`, 'utf8')) as { version: string };
 const version = `${pkg.version}${release ? '' : '-dev'}`;

@@ -9,6 +9,7 @@
  * (fill, ghost ingredients, search), puts on armor and checks the armor bar, and fills a furnace
  * from the book and checks its lit front. Fails on any console error.
  */
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startServer } from './serve.ts';
@@ -23,7 +24,7 @@ const shots = argv.includes('--shots') ? argv[argv.indexOf('--shots') + 1]! : 't
 mkdirSync(shots, { recursive: true });
 const PORT = 5201;
 const FILE_MODE = argv.includes('--file');
-const URL_ = FILE_MODE ? `file://${new URL('../dist/Loamwright.html', import.meta.url).pathname}` : `http://127.0.0.1:${PORT}/`;
+const URL_ = FILE_MODE ? `file://${fileURLToPath(new URL('../dist/Loamwright.html', import.meta.url))}` : `http://127.0.0.1:${PORT}/`;
 
 const failures: string[] = [];
 let step = 'start';

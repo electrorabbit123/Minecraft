@@ -58,7 +58,6 @@ export const DYE_COLOURS: Record<string, readonly [number, number, number]> = {
   purple: [120, 56, 160],
   pink: [222, 132, 168],
 };
-export const DYE_NAMES = Object.keys(DYE_COLOURS);
 
 /* ------------------------------------------- banners ------------------------------------------- */
 
@@ -88,7 +87,6 @@ export const BANNER_PATTERNS: Record<string, { mask: readonly number[]; covers: 
   corners: { mask: [0, 2, 6, 8], covers: (u, v) => (u < 0.3 || u >= 0.7) && (v < 0.3 || v >= 0.7) },
   circle: { mask: [4], covers: (u, v) => Math.hypot(u - 0.5, v - 0.5) < 0.22 },
 };
-export const PATTERN_NAMES = Object.keys(BANNER_PATTERNS);
 
 export interface BannerDesign {
   base: string;

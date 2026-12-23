@@ -4,8 +4,8 @@ Written by `npm run report` from the game's data. It follows a survival player w
 
 | | Count |
 |---|---|
-| Blocks | 127 |
-| Items | 252 |
+| Blocks | 129 |
+| Items | 254 |
 | Recipes | 171 (and 22 brews, 3 flasks at a time) |
 | Creatures | 17 |
 | Biomes | 26 |
@@ -61,6 +61,7 @@ None.
 | Banner | crafting, trading |
 | Bed | crafting, mining |
 | Black Dye | crafting |
+| Blast Furnace | breaking what you placed, crafting |
 | Blast Keg | breaking what you placed, crafting |
 | Blast Powder | crafting, treasure chests |
 | Blue Dye | crafting, trading |
@@ -236,6 +237,7 @@ None.
 | Silk | creatures, fishing |
 | Slate | mining |
 | Smithing Anvil | crafting, mining |
+| Smoker | breaking what you placed, crafting |
 | Snow | mining |
 | Star Shard | creatures, mining, treasure chests |
 | Starglass | crafting, mining |
@@ -244,13 +246,13 @@ None.
 | Sticky Piston | breaking what you placed, crafting |
 | Stone Axe | crafting |
 | Stone Brick Stairs | breaking what you placed, crafting |
-| Stone Bricks | crafting, cutting, mining |
+| Stone Bricks | crafting, mining |
 | Stone Button | breaking what you placed, crafting |
 | Stone Hoe | crafting |
 | Stone Pickaxe | crafting |
 | Stone Pressure Plate | breaking what you placed, crafting |
 | Stone Shovel | crafting |
-| Stone Slab | crafting, cutting, mining |
+| Stone Slab | crafting, mining |
 | Stone Sword | crafting |
 | Stone | mining, smelting |
 | Strong Brew of Haste | brewing |

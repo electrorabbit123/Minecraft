@@ -617,21 +617,3 @@ const railShape = (blocks: BlockRegistry, world: BlockReader, x: number, y: numb
   }
   return ns ? 'north_south' : 'east_west';
 };
-
-/** Unit direction along a rail for movement: [dx, dz] of its axis, and whether it slopes up toward +axis. */
-export const railAxis = (shape: string): { dx: number; dz: number; slope: number } => {
-  switch (shape) {
-    case 'east_west':
-      return { dx: 1, dz: 0, slope: 0 };
-    case 'ascending_east':
-      return { dx: 1, dz: 0, slope: 1 };
-    case 'ascending_west':
-      return { dx: 1, dz: 0, slope: -1 };
-    case 'ascending_south':
-      return { dx: 0, dz: 1, slope: 1 };
-    case 'ascending_north':
-      return { dx: 0, dz: 1, slope: -1 };
-    default:
-      return { dx: 0, dz: 1, slope: 0 };
-  }
-};

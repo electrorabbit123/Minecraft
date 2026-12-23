@@ -7,6 +7,7 @@
  * fill the grid (shift-click: as many as possible); clicking one that is missing ingredients shows
  * them as faded "ghost" items in the grid instead.
  */
+import { isFurnace } from '../../items/windows.ts';
 import { assignIngredients, recipePlan, type FillKind } from '../../crafting/recipeFill.ts';
 import type { Recipe, RecipeBook } from '../../crafting/recipes.ts';
 import type { ItemRegistry, ItemStack } from '../../items/items.ts';
@@ -101,7 +102,7 @@ export class RecipeBookView {
 
   /** Called with every window update. */
   update(msg: WindowMsg): void {
-    const kind = msg.kind === 'player' || msg.kind === 'workbench' || msg.kind === 'furnace' ? msg.kind : null;
+    const kind = msg.kind === 'player' || msg.kind === 'workbench' || isFurnace(msg.kind) ? msg.kind : null;
     this.kind = kind;
     this.toggle.hidden = kind === null;
     this.root.hidden = kind === null || !memory.open;
@@ -112,7 +113,7 @@ export class RecipeBookView {
       const r = msg.ranges[name];
       return r ? msg.slots.slice(r[0], r[1]) : [];
     };
-    this.available = [...take('storage'), ...take('hotbar'), ...take(kind === 'furnace' ? 'input' : 'grid')];
+    this.available = [...take('storage'), ...take('hotbar'), ...take(isFurnace(kind) ? 'input' : 'grid')];
     this.render(false);
   }
 
@@ -127,7 +128,7 @@ export class RecipeBookView {
     if (!force && stamp === this.lastStamp) return;
     this.lastStamp = stamp;
 
-    const shownCategories = BOOK_CATEGORIES.filter((c) => (kind === 'furnace' ? c === 'all' || c === 'smelting' : c !== 'smelting'));
+    const shownCategories = BOOK_CATEGORIES.filter((c) => (isFurnace(kind) ? c === 'all' || c === 'smelting' : c !== 'smelting'));
     if (!shownCategories.includes(memory.category)) memory.category = 'all';
     this.tabs.replaceChildren(
       ...shownCategories.map((c) => {

@@ -9,6 +9,7 @@
  * Keyboard: arrow keys move between slots, Enter = left click, Space = right click,
  * Shift+Enter = quick move, 1-9 swap with hotbar, Q drop one (Ctrl+Q whole stack).
  */
+import { isFurnace } from '../../items/windows.ts';
 import { BREWS, EFFECT_INGREDIENTS, LONGER, STRONGER } from '../../machines/brewing.ts';
 import type { RecipeBook } from '../../crafting/recipes.ts';
 import type { ItemRegistry } from '../../items/items.ts';
@@ -28,6 +29,7 @@ export interface InventoryActions {
   selectTrade(index: number): void;
 }
 
+const FURNACE: [string, number, string][] = [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']];
 /** Visual sections per window kind: [range name, columns, heading key]. */
 const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
   player: [['armor', 1, 'inventory.armor'], ['grid', 2, 'inventory.crafting'], ['output', 1, 'inventory.result'], ['offhand', 1, 'inventory.offhand'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
@@ -39,7 +41,9 @@ const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
   trade: [['payment', 2, 'trade.payment'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   runes: [['input', 1, 'runes.item'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
   kettle: [['input', 1, 'kettle.flasks'], ['ingredient', 1, 'kettle.ingredient'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
-  furnace: [['input', 1, 'inventory.furnace_input'], ['fuel', 1, 'inventory.furnace_fuel'], ['output', 1, 'inventory.result'], ['storage', 9, 'inventory.storage'], ['hotbar', 9, 'inventory.hotbar']],
+  furnace: FURNACE,
+  smoker: FURNACE,
+  blast_furnace: FURNACE,
 };
 
 export class InventoryView {
@@ -165,7 +169,7 @@ export class InventoryView {
     // A visible close button (touch screens have no Escape or E key).
     const close = el('button', { type: 'button', class: 'inv-close', text: '✕', 'aria-label': t('ui.close') });
     close.addEventListener('click', () => this.actions.close());
-    const panel = el('div', { class: `panel inventory-panel kind-${msg.kind}` }, el('div', { class: 'inv-head' }, el('h1', { text: t(`inventory.title.${msg.kind}`) }), this.book.toggle, close));
+    const panel = el('div', { class: `panel inventory-panel kind-${isFurnace(msg.kind) ? 'furnace' : msg.kind}` }, el('div', { class: 'inv-head' }, el('h1', { text: t(`inventory.title.${msg.kind}`) }), this.book.toggle, close));
     const top = el('div', { class: 'inv-top' });
     const bottom = el('div', { class: 'inv-bottom' });
     for (const [range, cols, heading] of SECTIONS[msg.kind]) {
@@ -176,9 +180,9 @@ export class InventoryView {
       for (let i = r[0]; i < r[1]; i++) grid.append(this.makeSlot(i, range));
       const section = el('section', { class: `inv-section section-${range}` }, el('h2', { text: t(heading) }), grid);
       (range === 'storage' || range === 'hotbar' ? bottom : top).append(section);
-      if (range === 'grid' || ((msg.kind === 'furnace' || msg.kind === 'kettle') && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
+      if (range === 'grid' || ((isFurnace(msg.kind) || msg.kind === 'kettle') && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
     }
-    if (msg.kind === 'furnace' || msg.kind === 'kettle') top.append(this.gauges);
+    if (isFurnace(msg.kind) || msg.kind === 'kettle') top.append(this.gauges);
     panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : msg.kind === 'runes' ? 'runes.hint' : msg.kind === 'kettle' ? 'kettle.hint' : 'inventory.hint') }));
     // Trade windows and rune tables show their choices where the recipe book would be.
     const choices = msg.kind === 'trade' || msg.kind === 'runes' || msg.kind === 'kettle';
@@ -403,7 +407,7 @@ export class InventoryView {
     this.renderDrag();
     if (msg.kind === 'trade' && msg.trade) this.renderOffers(msg.trade);
     if (msg.kind === 'runes') this.renderRunes(msg);
-    if (msg.kind === 'furnace' || msg.kind === 'kettle') {
+    if (isFurnace(msg.kind) || msg.kind === 'kettle') {
       this.gauges.hidden = false;
       const pct = (v: number | undefined): string => `${Math.round((v ?? 0) * 100)}%`;
       // Each gauge pairs a bar with a number, so progress is readable without colour.
@@ -418,7 +422,7 @@ export class InventoryView {
   /** Faded icons of the missing recipe in the empty grid slots; cleared once the grid is filled. */
   private renderGhost(): void {
     const msg = this.msg;
-    const r = msg ? msg.ranges[msg.kind === 'furnace' ? 'input' : 'grid'] : undefined;
+    const r = msg ? msg.ranges[isFurnace(msg.kind) ? 'input' : 'grid'] : undefined;
     if (!msg || !r) return;
     const plan = this.ghost;
     for (let i = r[0]; i < r[1]; i++) {

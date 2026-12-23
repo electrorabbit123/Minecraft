@@ -19,8 +19,6 @@ let rules = new Intl.PluralRules('en');
 let locale = 'en';
 const missing = new Set<string>();
 
-export const availableLanguages = (): string[] => Object.keys(catalogs);
-
 export const setLanguage = (language: string): void => {
   locale = catalogs[language] ? language : 'en';
   active = catalogs[locale]!;
@@ -28,7 +26,6 @@ export const setLanguage = (language: string): void => {
 };
 
 export const hasMessage = (key: string): boolean => key in active || key in catalogs.en!;
-export const missingKeys = (): string[] => [...missing].sort();
 
 const PLURAL = /\{(\w+),\s*plural,\s*((?:=?\w+\s*\{[^{}]*\}\s*)+)\}/g;
 const BRANCH = /(=?\w+)\s*\{([^{}]*)\}/g;

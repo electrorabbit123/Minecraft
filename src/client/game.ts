@@ -1148,7 +1148,7 @@ export class ClientGame {
         this.puff(1, px, y + 0.72, pz, 0.02, 0.15, [255, 190, 70], 0.5, 0.05, -1, true);
         this.puff(1, px, y + 0.8, pz, 0.03, 0.2, [70, 68, 66], 1.1, 0.04, -0.8);
       } else if (id === 'lw:fire') this.puff(2, px, y + 0.7, pz, 0.4, 0.4, [80, 76, 72], 1.4, 0.1, -1.5);
-      else if (id === 'lw:furnace' || id === 'lw:kettle') this.puff(1, px, y + 1.05, pz, 0.2, 0.2, [110, 108, 105], 1.3, 0.07, -0.9);
+      else if (blocks.defOf(state).modelType === 'machine') this.puff(1, px, y + 1.05, pz, 0.2, 0.2, [110, 108, 105], 1.3, 0.07, -0.9);
       else if (id === 'lw:magma' && this.world.getState(x, y + 1, z) === blocks.airState) this.puff(1, px, y + 1, pz, 0.4, 2.2, [255, 130, 30], 0.9, 0.06, 7, true);
       else if (id === 'lw:rift') this.puff(1, px, y + 0.5, pz, 0.45, 0.6, [180, 90, 255], 1.2, 0.05, 0, true);
       else if (id === 'lw:rune_table') this.puff(1, px, y + 1.1, pz, 0.35, 0.3, [130, 200, 255], 1.4, 0.035, -0.4, true);

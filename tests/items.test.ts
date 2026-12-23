@@ -6,6 +6,8 @@ import { RecipeBook, type RawRecipe } from '../src/crafting/recipes.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_INVENTORY_SIZE, addToPlayer, createPlayerInventory, type InventoryOp } from '../src/items/inventory.ts';
 import { ItemRegistry, armorTotals, canMerge, damageAfterArmor, durabilityLeft, type ItemStack } from '../src/items/items.ts';
 import { applyWear, breakTicks, canHarvest, wearFor } from '../src/items/mining.ts';
+import { MemoryStore } from '../src/server/save/store.ts';
+import { newWorld, openHarness } from './serverHarness.ts';
 import { chestWindow, furnaceWindow, playerWindow, workbenchWindow } from '../src/items/windows.ts';
 import { LootTables } from '../src/loot/loot.ts';
 import { MACHINES, createMachineContainer, newMachineState, stepMachine } from '../src/machines/processing.ts';
@@ -441,7 +443,7 @@ test('machines: furnace burns fuel, smelts, stacks output, cools and sleeps', ()
     stepMachine(items, recipes, MACHINES.blast_furnace!, c3, s3);
     t3++;
   }
-  assert.ok(t3 <= 51, `blasting took ${t3} ticks`);
+  assert.ok(t3 <= 101, `blasting took ${t3} ticks`);
   const c4 = createMachineContainer();
   c4.slots[0] = stack('lw:sand', 1);
   c4.slots[1] = stack('lw:coal', 1);
@@ -525,4 +527,32 @@ test('armor: shift-click wears it in the right slot; armor slots refuse the wron
   assert.equal(w.cursor?.item, 'lw:copper_helm');
   assert.ok(w.apply({ op: 'click', slot: armorSlot(0), button: 0 }).ok);
   assert.equal(inv.slots[PLAYER_ARMOR_START]?.item, 'lw:copper_helm');
+});
+
+test('smoker and blast furnace: each takes its own kind, in half the furnace\u2019s time', async () => {
+  const store = new MemoryStore();
+  const h = await openHarness(store, await newWorld(store, 'smoke', 'S'));
+  const c = await h.join();
+  await h.run(5);
+  const p = h.server.allPlayers[0]!;
+  const { blocks, items, recipes } = content();
+  for (const [id, takes, gives, refuses] of [['smoker', 'raw_flank', 'seared_flank', 'raw_iron'], ['blast_furnace', 'raw_iron', 'iron_ingot', 'raw_flank']] as const) {
+    const x = Math.floor(p.x) + 1, y = Math.floor(p.y), z = Math.floor(p.z);
+    h.server.setBlock(x, y, z, blocks.stateOf(`lw:${id}`));
+    c.windows.clear();
+    c.send({ t: 'use', x, y, z });
+    await h.run(2);
+    assert.equal([...c.windows.values()][0]?.kind, id);
+    const be = h.server.blockEntities.get(x, y, z)!;
+    const { window } = furnaceWindow(9, items, recipes, new Container(36), be.container, id);
+    assert.equal(window.accepts!(0, { item: `lw:${refuses}`, count: 1 }), false);
+    assert.equal(window.accepts!(0, { item: `lw:${takes}`, count: 1 }), true);
+    be.container.slots[0] = { item: `lw:${takes}`, count: 1 };
+    be.container.slots[1] = { item: 'lw:coal', count: 1 };
+    be.container.markChanged();
+    await h.run(105);
+    assert.deepEqual(be.container.slots[2], { item: `lw:${gives}`, count: 1 });
+    assert.equal(blocks.getProperty(h.server.world.getState(x, y, z), 'lit'), 'true');
+  }
+  await h.server.shutdown();
 });

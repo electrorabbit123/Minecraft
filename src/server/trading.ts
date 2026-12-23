@@ -31,8 +31,6 @@ export interface TradeData {
   professions: Record<string, TradeOffer[][]>;
 }
 
-export const LEVEL_NAMES = ['novice', 'apprentice', 'journeyman', 'expert', 'master'] as const;
-
 /** Checks trade data against the item registry; returns problems. */
 export const validateTrades = (data: TradeData, items: ItemRegistry): string[] => {
   const problems: string[] = [];

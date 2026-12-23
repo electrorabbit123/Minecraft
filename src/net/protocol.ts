@@ -10,6 +10,7 @@
  * check game rules (reach, permissions, rate limits). The client is never the authority on
  * anything but its own input.
  */
+import type { WindowKind } from '../items/windows.ts';
 import type { StackData } from '../items/items.ts';
 import type { RuneOffer } from '../items/runes.ts';
 import type { TradeView } from '../server/trading.ts';
@@ -380,7 +381,7 @@ export interface InventoryMsg {
 export interface WindowMsg {
   t: 'window';
   window: number;
-  kind: 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes' | 'kettle';
+  kind: WindowKind;
   slots: (WireStack | null)[];
   cursor: WireStack | null;
   ranges: Record<string, [number, number]>;

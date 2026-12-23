@@ -941,26 +941,6 @@
   "category": "smelting"
  },
  {
-  "id": "lw:stone_slab_cutting",
-  "type": "cutting",
-  "input": "lw:stone",
-  "result": {
-   "item": "lw:stone_slab",
-   "count": 2
-  },
-  "category": "building"
- },
- {
-  "id": "lw:stone_bricks_cutting",
-  "type": "cutting",
-  "input": "lw:stone",
-  "result": {
-   "item": "lw:stone_bricks",
-   "count": 1
-  },
-  "category": "building"
- },
- {
   "id": "lw:copper_helm",
   "type": "shaped",
   "pattern": [
@@ -2517,5 +2497,7 @@
    "count": 2
   },
   "category": "building"
- }
+ },
+ { "id": "lw:smoker", "type": "shaped", "pattern": [" L ", "LFL", " L "], "key": { "L": "#log", "F": "lw:furnace" }, "result": { "item": "lw:smoker", "count": 1 }, "category": "station" },
+ { "id": "lw:blast_furnace", "type": "shaped", "pattern": ["III", "IFI", "SSS"], "key": { "I": "lw:iron_ingot", "F": "lw:furnace", "S": "lw:stone" }, "result": { "item": "lw:blast_furnace", "count": 1 }, "category": "station" }
 ]

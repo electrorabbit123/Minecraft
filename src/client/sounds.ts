@@ -282,7 +282,6 @@ const VOICES: Record<string, { from: number; to: number; dur: number; wave: Osci
   'lw:void_skulker': { from: 170, to: 330, dur: 0.6, wave: 'sine', rough: 0.35 },
   'lw:shard_sentinel': { from: 880, to: 660, dur: 0.3, wave: 'triangle', rough: 0.2, calls: 2 },
 };
-export const VOICED = Object.keys(VOICES);
 export const hasVoice = (id: string): boolean => id in VOICES;
 for (const [id, v] of Object.entries(VOICES)) {
   // The same call for everything it says: as it is, sharp and high when hurt, long and falling at the end.
@@ -460,9 +459,3 @@ export class Sounds {
     if (this.ctx && this.out && this.ctx.state === 'running') this.music.update(this.ctx, this.out.music, this.volumes.musicVolume > 0 ? mood : null);
   }
 }
-
-/** Renders one sound offline (for checks). */
-export const renderSound = (ctx: OfflineAudioContext, name: string): Promise<AudioBuffer> => {
-  RECIPES[name]!(ctx, ctx.destination, 0, Math.random);
-  return ctx.startRendering();
-};

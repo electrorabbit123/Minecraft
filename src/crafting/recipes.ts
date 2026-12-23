@@ -5,7 +5,6 @@
  *   shaped      pattern on a 2x2 or 3x3 grid; matches anywhere in the grid and mirrored
  *   shapeless   a bag of ingredients
  *   processing  one input -> one output over time in a machine ("smelting", "smoking", "blasting")
- *   cutting     one input -> output, instantly, at a cutting station
  *   upgrade     base item + addition -> result that keeps the base's per-stack data
  *
  * Ingredients are an item id or "#tag". All recipes are validated together at startup.
@@ -24,7 +23,6 @@ export type RawRecipe =
   | { id: string; type: 'shaped'; pattern: string[]; key: Record<string, string>; result: ResultSpec; category?: string }
   | { id: string; type: 'shapeless'; ingredients: string[]; result: ResultSpec; category?: string }
   | { id: string; type: 'processing'; machine: string; input: string; result: ResultSpec; time: number; xp?: number; category?: string }
-  | { id: string; type: 'cutting'; input: string; result: ResultSpec; category?: string }
   | { id: string; type: 'upgrade'; base: string; addition: string; result: ResultSpec; category?: string };
 
 export type Recipe = RawRecipe & { readonly resultCount: number; readonly width: number; readonly height: number };
@@ -120,9 +118,6 @@ export class RecipeBook {
         case 'processing':
           if (!(PROCESSING_MACHINES as readonly string[]).includes(r.machine)) report.error(`${where}: unknown machine "${r.machine}"`);
           if (!(r.time > 0)) report.error(`${where}: time must be positive`);
-          checkIngredient(r.input, where);
-          break;
-        case 'cutting':
           checkIngredient(r.input, where);
           break;
         case 'upgrade':
@@ -301,7 +296,6 @@ export const ingredientsOf = (r: RawRecipe): string[] => {
     case 'shapeless':
       return r.ingredients;
     case 'processing':
-    case 'cutting':
       return [r.input];
     case 'upgrade':
       return [r.base, r.addition];

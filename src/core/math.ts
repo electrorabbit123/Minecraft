@@ -7,34 +7,14 @@ export interface Vec3 {
 }
 
 export const vec3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
-export const v3add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-export const v3sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-export const v3scale = (a: Vec3, s: number): Vec3 => ({ x: a.x * s, y: a.y * s, z: a.z * s });
-export const v3len = (a: Vec3): number => Math.hypot(a.x, a.y, a.z);
-export const v3dist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-export const v3lerp = (a: Vec3, b: Vec3, t: number): Vec3 => ({
-  x: a.x + (b.x - a.x) * t,
-  y: a.y + (b.y - a.y) * t,
-  z: a.z + (b.z - a.z) * t,
-});
-export const v3copy = (a: Vec3): Vec3 => ({ x: a.x, y: a.y, z: a.z });
 
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 /** Maps v from [a,b] to [0,1], clamped. */
 export const invLerp = (a: number, b: number, v: number): number => clamp((v - a) / (b - a), 0, 1);
-/** Floor division that is correct for negative numerators. */
-export const floorDiv = (a: number, b: number): number => Math.floor(a / b);
 /** Always-positive modulo. */
 export const mod = (a: number, b: number): number => ((a % b) + b) % b;
-/** Shortest signed angular difference in radians. */
-export const angleDelta = (from: number, to: number): number => {
-  let d = (to - from) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-};
 
 /** Axis-aligned bounding box in continuous world coordinates. Mutable for hot paths. */
 export class AABB {

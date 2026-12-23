@@ -1,4 +1,12 @@
 {
+  "smoker_front": {"gen": "framed", "base": "alder_planks", "colors": ["#6b4a2c", "#141416", "#e2741c"], "seed": 1601, "feature": "mouth"},
+  "smoker_front_lit": {"gen": "framed", "base": "alder_planks", "colors": ["#6b4a2c", "#2a1206", "#ffb23a", "#ff7a14", "#fff1a8"], "seed": 1601, "feature": "mouth_lit"},
+  "smoker_side": {"gen": "framed", "base": "alder_planks", "colors": ["#6b4a2c"], "seed": 1602},
+  "smoker_top": {"gen": "framed", "base": "stone", "colors": ["#6b4a2c"], "seed": 1603},
+  "blast_furnace_front": {"gen": "framed", "base": "stone", "colors": ["#8d9198", "#141416", "#e2741c"], "seed": 1611, "feature": "mouth"},
+  "blast_furnace_front_lit": {"gen": "framed", "base": "stone", "colors": ["#8d9198", "#2a1206", "#ffb23a", "#ff7a14", "#fff1a8"], "seed": 1611, "feature": "mouth_lit"},
+  "blast_furnace_side": {"gen": "framed", "base": "stone", "colors": ["#8d9198"], "seed": 1612},
+  "blast_furnace_top": {"gen": "framed", "base": "stone", "colors": ["#8d9198"], "seed": 1613},
   "particle_dot": {"gen": "plain", "colors": ["#ffffff"]},
   "shadow_blob": {"gen": "blob", "colors": ["#000000"]},
   "player_skin": {"gen": "mottle", "colors": ["#9c6b48", "#a87652", "#b4825e"], "seed": 1501, "scale": 4, "density": 0.15},

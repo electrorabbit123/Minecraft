@@ -19,7 +19,7 @@ npm run serve        # then open http://127.0.0.1:5173/
 Controls (rebindable in Settings > Controls): WASD move, mouse look, Space jump (double-tap to fly),
 Shift crouch / fly down, Ctrl sprint, left click dig, right click place / use / put on armor, middle click pick block,
 1-9 / wheel hotbar, Q drop, E inventory (with a recipe book) or the creative item list, M map, V camera (behind, in front),
-F8 smooth camera, T chat, / commands (Tab completes, Up brings back earlier lines), F3 debug overlay, F1 hide HUD, Esc pause.
+F8 smooth camera, T chat, / commands (Tab completes, Up brings back earlier lines), F3 debug overlay, F4 performance, F1 hide HUD, Esc pause.
 
 Controllers work too: press a button once the page is open. Left stick moves (click to sprint), right stick looks,
 RT digs, LT uses, LB / RB change slot, A jumps, B crouches, X picks a block, Y opens the inventory. All of it can be
@@ -29,7 +29,19 @@ Commands: `/time set noon|midnight|<ticks>`, `/time add|freeze|unfreeze|query`, 
 `/gamemode survival|creative|adventure|spectator [player]`, `/give <item> [count]`, `/clear`, `/kill`, `/heal`, `/xp <n>`,
 `/difficulty [peaceful|easy|normal|hard]`, `/effect give <effect> [seconds] [level]` / `/effect clear`,
 `/weather clear|rain|thunder [seconds]`, `/summon <creature> [x y z]`, `/fill x1 y1 z1 x2 y2 z2 <block>`,
-`/gamerule creatureSpawning|weatherCycle [true|false]`, `/kill creatures`, `/save`, `/seed`, `/help`.
+`/gamerule creatureSpawning|weatherCycle [true|false]`, `/kill creatures`, `/save`, `/seed`, `/help`, `/inspect` (what you look at).
+
+Building tools: look at a block and use `/edit pos1`, then `/edit pos2` at the opposite corner. Then
+`/edit set <block>`, `walls <block>`, `replace <from> <to>`, `copy`, `rotate`, `paste`, `undo`, `redo`, `clear`.
+Undo also covers `/fill` and `/structure place`. `/structure save <name>` keeps the selection to build again
+with `/structure place <name>`; `/structure list` shows all there are.
+
+## Keep your worlds safe
+
+Worlds are backed up once a day when you open them (the last four are kept): Worlds > Manage brings one back
+as a copy. Download there saves a world as a file; "Add from file" opens it on another device, and
+`npm run server -- --import MyWorld.lwworld` puts it on a server. Clearing the browser's site data deletes
+its worlds and their backups, so download the ones you care about.
 
 ## Play together
 
@@ -64,6 +76,9 @@ npm run validate     # content, texture and localization checks (fails CI on err
 npm run e2e          # boots the built game in headless Chromium and plays it
 npm run genmap -- --seed loam --slice   # world-generation debug maps in test-output/genmap
 npm run ci           # all of the above
+npm run report       # can everything be obtained? writes docs/CONTENT.md
+npm run soak         # long play, sped up: errors, slow ticks, memory
+npm run release      # release/Loamwright-<version>.zip: the game and a server to give to others
 ```
 
 ## Why this stack

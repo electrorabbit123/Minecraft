@@ -13,6 +13,8 @@
  * chest carts in the cell, and furnaces (items from above go to the input, from the side to the
  * fuel; a hopper under a furnace takes only from its output).
  */
+import { isFurnace } from '../items/windows.ts';
+import { MACHINES } from '../machines/processing.ts';
 import { isBrewBase, isBrewIngredient } from '../machines/brewing.ts';
 import type { GameContent } from '../content/content.ts';
 import { insertInto } from '../items/inventory.ts';
@@ -76,11 +78,12 @@ export class Hoppers {
   private storeOf(be: BlockEntity, side: 'up' | 'down' | 'side'): Store {
     const c = be.container;
     const all = c.slots.map((_, i) => i);
-    if (be.type === 'furnace') {
+    if (isFurnace(be.type)) {
+      const family = MACHINES[be.type]!.recipes;
       const recipes = this.content.recipes;
       const items = this.content.items;
       // From above: the input; from the side: fuel; from below (a hopper under it): the output only.
-      if (side === 'up') return { container: c, insertSlots: [0], extractSlots: [2], accepts: (s) => recipes.processing('smelting', s) !== null };
+      if (side === 'up') return { container: c, insertSlots: [0], extractSlots: [2], accepts: (s) => recipes.processing(family, s) !== null };
       if (side === 'side') return { container: c, insertSlots: [1], extractSlots: [2], accepts: (s) => (items.get(s.item)?.fuel ?? 0) > 0 };
       return { container: c, insertSlots: [], extractSlots: [2], accepts: () => false };
     }

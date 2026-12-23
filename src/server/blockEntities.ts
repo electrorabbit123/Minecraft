@@ -8,6 +8,7 @@
  * Serialization: each type writes `{ type, version, data }` and validates on the way back in.
  * Unknown types or records that no longer match their block are skipped with a warning.
  */
+import { isFurnace, type FurnaceKind } from '../items/windows.ts';
 import { DYE_COLOURS, sanitizeBanner, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
 import { blockToChunk } from '../core/coords.ts';
 import { getLogger } from '../core/log.ts';
@@ -32,7 +33,7 @@ export interface ChestEntity {
 }
 
 export interface MachineEntity {
-  type: 'furnace' | 'kettle';
+  type: FurnaceKind | 'kettle';
   x: number;
   y: number;
   z: number;
@@ -69,7 +70,7 @@ export interface DecorEntity {
 
 export type BlockEntity = ChestEntity | MachineEntity | StoreEntity | DecorEntity;
 
-export const isMachine = (be: BlockEntity | null | undefined): be is MachineEntity => be?.type === 'furnace' || be?.type === 'kettle';
+export const isMachine = (be: BlockEntity | null | undefined): be is MachineEntity => be !== null && be !== undefined && be.type in MACHINES;
 
 const posKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -111,7 +112,7 @@ export class BlockEntities {
   private create(type: string, x: number, y: number, z: number): BlockEntity | null {
     let be: BlockEntity;
     if (type === 'chest') be = { type: 'chest', x, y, z, container: new Container(CHEST_SIZE) };
-    else if (type === 'furnace' || type === 'kettle') be = { type, x, y, z, container: createMachineContainer(type), state: newMachineState(), lit: false };
+    else if (isFurnace(type) || type === 'kettle') be = { type, x, y, z, container: createMachineContainer(type), state: newMachineState(), lit: false };
     else if (type === 'sign' || type === 'banner') be = { type, x, y, z, container: new Container(0), lines: sanitizeSignLines([]), color: 'black', design: { base: 'white', layers: [] } };
     else if (type === 'dispenser' || type === 'dropper' || type === 'hopper' || type === 'filter' || type === 'chute') be = { type, x, y, z, container: new Container(STORE_SIZES[type]), cooldown: 0 };
     else {

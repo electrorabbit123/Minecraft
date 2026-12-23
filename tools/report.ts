@@ -5,11 +5,12 @@
  *   npm run report
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadContent } from '../src/content/content.ts';
+import { MACHINES } from '../src/machines/processing.ts';
 import { BREWS, FLASKS_PER_BREW } from '../src/machines/brewing.ts';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path: string): string => readFileSync(root + path, 'utf8');
 const idsIn = (text: string): Set<string> => new Set(text.match(/lw:[a-z0-9_]+/g) ?? []);
 
@@ -75,7 +76,9 @@ export const analyse = (): Completeness => {
     if (have('#fishing_pole') || got('lw:fishing_pole')) for (const id of lootOf('gameplay/fishing')) add(id, 'fishing');
     for (const r of c.recipes.all) {
       const needs = r.type === 'shaped' ? [...new Set(r.pattern.join('').replaceAll(' ', ''))].map((k) => r.key[k]!) : r.type === 'shapeless' ? r.ingredients : r.type === 'upgrade' ? [r.base, r.addition] : [r.input];
-      if (needs.every(have)) add(r.result.item, r.type === 'processing' ? 'smelting' : r.type === 'upgrade' ? 'upgrading' : r.type === 'cutting' ? 'cutting' : 'crafting');
+      // Something has to do the heating.
+      if (r.type === 'processing' && ![...c.blocks.defs.values()].some((b) => MACHINES[b.blockEntity ?? '']?.recipes === r.machine && items.some((i) => i.block === b.id && got(i.id)))) continue;
+      if (needs.every(have)) add(r.result.item, r.type === 'processing' ? 'smelting' : r.type === 'upgrade' ? 'upgrading' : 'crafting');
     }
     for (const b of BREWS) if (got('lw:kettle') && got(b.base) && got(b.ingredient)) add(b.result, 'brewing');
     for (const offers of Object.values(trades.professions).flat(2)) if (got(offers.buy.item) && (!offers.buy2 || got(offers.buy2.item))) add(offers.sell.item, 'trading');

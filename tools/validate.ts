@@ -11,6 +11,7 @@
  *   - localization keys that nothing references are reported as warnings
  *   - generator data references only known blocks and biomes (checked by constructing the generator)
  */
+import { fileURLToPath } from 'node:url';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSeed } from '../src/core/rng.ts';
@@ -20,7 +21,7 @@ import { ACTIONS } from '../src/client/input.ts';
 import { bakeTextures, validateTextureSet, type TextureSet } from '../src/client/render/textureGen.ts';
 import { EFFECT_TEXTURES } from '../src/client/render/atlas.ts';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const errors: string[] = [];
 const warnings: string[] = [];
 

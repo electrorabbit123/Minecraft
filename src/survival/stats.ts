@@ -27,7 +27,6 @@ export const GENERAL_STATS = [
   'runes_set',
   'brews_drunk',
 ] as const;
-export type GeneralStat = (typeof GENERAL_STATS)[number];
 
 export const STAT_KINDS = ['mined', 'crafted', 'placed', 'eaten', 'killed_by', 'killed', 'entered'] as const;
 export type StatKind = (typeof STAT_KINDS)[number];

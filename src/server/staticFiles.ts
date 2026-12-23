@@ -1,4 +1,5 @@
 /** Serves the built game's files over HTTP (dedicated server, development, browser tests). */
+import { fileURLToPath } from 'node:url';
 import type { RequestListener } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -12,7 +13,10 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png',
 };
 
-export const DIST = new URL('../../dist', import.meta.url).pathname;
+declare const __BUNDLED__: boolean | undefined;
+/** True in the release package, where the server is one file beside the game's folder (see tools/release.ts). */
+export const BUNDLED = typeof __BUNDLED__ !== 'undefined';
+export const DIST = fileURLToPath(new URL(BUNDLED ? './game' : '../../dist', import.meta.url));
 
 export const staticFiles = (dir = DIST): RequestListener => {
   const root = resolve(dir);

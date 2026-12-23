@@ -14,7 +14,6 @@
 
 export const CHUNK_SHIFT = 4;
 export const CHUNK_SIZE = 1 << CHUNK_SHIFT;
-export const CHUNK_MASK = CHUNK_SIZE - 1;
 export const SECTION_SIZE = 16;
 export const SECTION_VOLUME = SECTION_SIZE * SECTION_SIZE * SECTION_SIZE;
 export const CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE;
@@ -51,10 +50,6 @@ export const blockToLocal = (v: number): number => ((v % CHUNK_SIZE) + CHUNK_SIZ
 export const chunkToBlock = (c: number): number => c * CHUNK_SIZE;
 export const chunkToRegion = (c: number): number => Math.floor(c / REGION_SIZE);
 export const chunkToRegionLocal = (c: number): number => ((c % REGION_SIZE) + REGION_SIZE) % REGION_SIZE;
-export const entityToBlock = (v: number): number => Math.floor(v);
-
-export const chunkPosOfBlock = (x: number, z: number): ChunkPos => ({ cx: blockToChunk(x), cz: blockToChunk(z) });
-export const regionPosOfChunk = (cx: number, cz: number): RegionPos => ({ rx: chunkToRegion(cx), rz: chunkToRegion(cz) });
 export const toLocal = (p: BlockPos): LocalBlockPos => ({ lx: blockToLocal(p.x), y: p.y, lz: blockToLocal(p.z) });
 export const toWorld = (c: ChunkPos, l: LocalBlockPos): BlockPos => ({
   x: chunkToBlock(c.cx) + l.lx,
@@ -98,11 +93,6 @@ export const Dir = {
   East: 5,
 } as const;
 export type Direction = (typeof Dir)[keyof typeof Dir];
-/** A block face is identified by the direction of its outward normal. */
-export type BlockFace = Direction;
-
-export const DIR_COUNT = 6;
-export const ALL_DIRS: readonly Direction[] = [0, 1, 2, 3, 4, 5];
 export const HORIZONTAL_DIRS: readonly Direction[] = [Dir.North, Dir.East, Dir.South, Dir.West];
 export const DIR_X: readonly number[] = [0, 0, 0, 0, -1, 1];
 export const DIR_Y: readonly number[] = [-1, 1, 0, 0, 0, 0];
@@ -111,11 +101,6 @@ export const DIR_OPPOSITE: readonly Direction[] = [1, 0, 3, 2, 5, 4];
 export const DIR_NAMES: readonly string[] = ['down', 'up', 'north', 'south', 'west', 'east'];
 /** Axis index (0=x, 1=y, 2=z) for each direction. */
 export const DIR_AXIS: readonly number[] = [1, 1, 2, 2, 0, 0];
-
-export const dirFromName = (name: string): Direction | undefined => {
-  const i = DIR_NAMES.indexOf(name);
-  return i < 0 ? undefined : (i as Direction);
-};
 
 /** Rotates a horizontal direction clockwise when viewed from above (N -> E -> S -> W). */
 export const rotateY = (d: Direction, quarterTurns = 1): Direction => {

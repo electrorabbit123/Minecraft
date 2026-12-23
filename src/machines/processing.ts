@@ -2,7 +2,7 @@
  * Processing-machine core shared by furnace-like, smoker-like and blast-like machines.
  *
  * Slots: 0 input, 1 fuel, 2 output; kettles also have 3, the ingredient. A machine type differs only in which recipe family it runs
- * and how fast. The machine "sleeps" (needs no tick) when it is not burning and cannot start;
+ * (the smoker's and the blast furnace's recipes take half as long as the furnace's). The machine "sleeps" (needs no tick) when it is not burning and cannot start;
  * `step` reports that so the scheduler only ticks machines with work to do.
  */
 import type { RecipeBook } from '../crafting/recipes.ts';
@@ -14,15 +14,13 @@ export interface MachineType {
   readonly id: string;
   /** Recipe family this machine runs ("smelting", "smoking", "blasting"). */
   readonly recipes: string;
-  /** Progress per tick (2 = twice as fast as a furnace). */
-  readonly speed: number;
 }
 
 export const MACHINES: Readonly<Record<string, MachineType>> = {
-  furnace: { id: 'furnace', recipes: 'smelting', speed: 1 },
-  smoker: { id: 'smoker', recipes: 'smoking', speed: 2 },
-  kettle: { id: 'kettle', recipes: 'brewing', speed: 1 },
-  blast_furnace: { id: 'blast_furnace', recipes: 'blasting', speed: 2 },
+  furnace: { id: 'furnace', recipes: 'smelting' },
+  smoker: { id: 'smoker', recipes: 'smoking' },
+  kettle: { id: 'kettle', recipes: 'brewing' },
+  blast_furnace: { id: 'blast_furnace', recipes: 'blasting' },
 };
 
 export interface MachineState {
@@ -95,7 +93,7 @@ export const stepMachine = (items: ItemRegistry, book: RecipeBook, type: Machine
 
   if (burning && job) {
     if (s.progressTotal !== job.time) s.progressTotal = job.time;
-    s.progress += type.speed;
+    s.progress++;
     changed = true;
     if (s.progress >= s.progressTotal) {
       s.progress = 0;

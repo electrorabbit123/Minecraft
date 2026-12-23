@@ -2,7 +2,7 @@
  * Voxel collision: swept axis-aligned boxes against block collision shapes, and block raycasts.
  * Everything here is deterministic and shared by the authoritative server and client prediction.
  */
-import { DIR_X, DIR_Y, DIR_Z, Dir, type Direction } from '../core/coords.ts';
+import { Dir, type Direction } from '../core/coords.ts';
 import { AABB } from '../core/math.ts';
 import type { BlockReader, BlockRegistry } from '../blocks/registry.ts';
 
@@ -248,10 +248,3 @@ export const raycastBlocks = (
 };
 
 const FLUID_BOX: readonly number[] = [0, 0, 0, 1, 0.875, 1];
-
-/** Position of the cell adjacent to a hit face. */
-export const offsetByFace = (x: number, y: number, z: number, face: Direction): { x: number; y: number; z: number } => ({
-  x: x + DIR_X[face]!,
-  y: y + DIR_Y[face]!,
-  z: z + DIR_Z[face]!,
-});

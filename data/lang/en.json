@@ -1085,5 +1085,9 @@
   "profiler.page": "This page: {total} ms a frame",
   "profiler.server": "World: {total} ms a tick",
   "command.inspect.help": "Shows what the game knows about the block or creature you look at.",
-  "command.inspect.show": "{text}"
+  "command.inspect.show": "{text}",
+  "block.lw.smoker": "Smoker",
+  "block.lw.blast_furnace": "Blast Furnace",
+  "inventory.title.smoker": "Smoker",
+  "inventory.title.blast_furnace": "Blast Furnace"
 }

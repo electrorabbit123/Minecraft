@@ -14,7 +14,7 @@ import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
 import type { GameContent } from '../content/content.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
 import { ARMOR_SLOTS, armorTotals, cloneStack, type ItemStack } from '../items/items.ts';
-import { chestWindow, furnaceWindow, kettleWindow, playerWindow, runeWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
+import { chestWindow, furnaceWindow, isFurnace, kettleWindow, playerWindow, runeWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
 import type { Window } from '../items/inventory.ts';
 import { recipePlan } from '../crafting/recipeFill.ts';
 import type { EntitySpawnMsg, ServerMessage, WindowOpMsg, WireStack } from '../net/protocol.ts';
@@ -205,7 +205,10 @@ export class ItemSystem {
     if (!be || be.type === 'sign' || be.type === 'banner') return false;
     if (be.type === 'chest') this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
     else if (be.type === 'kettle') this.open(p, (id) => kettleWindow(id, items, p.items.inventory, be.container), be, { x, y, z });
-    else if (be.type === 'furnace') this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container), be, { x, y, z });
+    else if (isMachine(be)) {
+      const kind = be.type;
+      this.open(p, (id) => furnaceWindow(id, items, recipes, p.items.inventory, be.container, kind), be, { x, y, z });
+    }
     else {
       const kind = be.type === 'filter' || be.type === 'chute' ? 'hopper' : be.type;
       this.open(p, (id) => chestWindow(id, items, p.items.inventory, be.container, kind), be, { x, y, z });
@@ -368,14 +371,14 @@ export class ItemSystem {
     const recipe = this.content.recipes.get(recipeId);
     if (!open || !recipe) return false;
     const kind = open.layout.kind;
-    if (kind !== 'player' && kind !== 'workbench' && kind !== 'furnace') return false;
+    if (kind !== 'player' && kind !== 'workbench' && !isFurnace(kind)) return false;
     const plan = recipePlan(recipe, kind);
     if (!plan) return false;
     const range = (name: string): number[] => {
       const r = open.layout.ranges[name];
       return r ? Array.from({ length: r[1] - r[0] }, (_, i) => r[0] + i) : [];
     };
-    const targets = kind === 'furnace' ? range('input') : range('grid');
+    const targets = isFurnace(kind) ? range('input') : range('grid');
     const result = open.window.apply({ op: 'fill', targets, sources: [...range('storage'), ...range('hotbar')], plan, all });
     open.dirty = true;
     return result.ok;

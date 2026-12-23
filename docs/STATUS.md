@@ -30,7 +30,6 @@ redaction, bounds-checked binary IO, CRC-32, DEFLATE.
 Known limitations
 - Frame rate in this build container is 10-30 fps because it renders on the CPU (SwiftShader);
   it has not yet been measured on real GPU hardware. The 60 fps target is not yet verified.
-- No survival yet (health, hunger, inventory, crafting are M2/M3). Build and spectate modes only.
 - Clouds, the held item, audio, particles and outside cameras came with M11.
 - Stairs, fences, doors and other shaped blocks: added in M5.
 
@@ -73,10 +72,7 @@ Known limitations
 Known limitations
 - Every recipe is shown in the recipe book from the start; unlocking recipes by discovery comes
   with progression (M9).
-- Smoker/blast-furnace and cutting-station blocks are defined as machine types and recipes but
-  have no blocks yet.
-- Armor does not reduce damage or wear yet, because nothing deals damage until M3; worn armor is
-  not drawn on a player model (there is no third-person view yet).
+- The smoker and blast furnace blocks came with M12. Worn armor is not drawn on players.
 
 ## M3 Survival core: done except where noted
 - Vitals: health, food, saturation, exhaustion, air, experience levels (src/survival/vitals.ts, pure
@@ -423,5 +419,17 @@ Known limitations
 - Limits: typing with a controller needs a keyboard (or the console's own). Only English texts exist.
   Your own shadow is not cast in first person.
 
-## M12: not started
+## M12 Tooling, QA, release: done (version 1.0.0)
+- Worlds: `.lwworld` files (download, add from file, `--import` on a server), automatic backups, restore as
+  a copy; a graphics failure saves the world and reloads the page; `tests/fixtures/world-format-1.lwworld`
+  stands for existing players' worlds and must keep opening.
+- Building tools: `/edit` with undo and redo (chests keep their contents), `/structure save`.
+- Developer tools: F4 dashboard (frame graph, time per system), `/inspect`, `npm run report`
+  (docs/CONTENT.md; a test fails if anything becomes unobtainable), `npm run soak`.
+- Tests: random client messages, commands, frames, settings and damaged saves (`FUZZ_SEED` picks another run).
+- Release: `npm run release` packs the game and a one-file server that needs only Node.js.
+- The audit found and fixed: slate and dry shrub could not be collected; smoker and blast furnace had
+  recipes but no blocks; paths broke on Windows and in folders with spaces.
+- Not done: worlds are backed up whole, in memory; undo covers the edited blocks, not water that has
+  flowed since.
 See docs/PLAN.md.

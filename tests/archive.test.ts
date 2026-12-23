@@ -1,11 +1,16 @@
 /** World files, backups, and a world saved by the first release of the save format. */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { GameError } from '../src/core/errors.ts';
 import { BACKUPS_KEPT, backupDue, listBackups, makeBackup, packWorld, restoreBackup, unpackWorld } from '../src/server/save/archive.ts';
 import { MemoryStore } from '../src/server/save/store.ts';
 import { deleteWorld, listWorlds } from '../src/server/save/worldStorage.ts';
+import { zip } from '../tools/zip.ts';
 import { content } from './helpers.ts';
 import { newWorld, openHarness } from './serverHarness.ts';
 
@@ -98,4 +103,16 @@ test('backups: made when due, a few kept, restored beside the world, gone with i
     return put(e);
   };
   await (await openHarness(full, w, { backups: true })).server.shutdown();
+});
+
+test('release zips are read by other programs', { skip: spawnSync('python3', ['--version']).status !== 0 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'lw-zip-'));
+  try {
+    await writeFile(join(dir, 'a.zip'), zip([{ name: 'x/caf\u00e9.txt', data: new TextEncoder().encode('hello '.repeat(500)) }, { name: 'x/run.sh', data: new Uint8Array(0), executable: true }]));
+    const code = "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print([(i.filename,i.file_size,oct(i.external_attr>>16)) for i in z.infolist()])";
+    const r = spawnSync('python3', ['-c', code, join(dir, 'a.zip')], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf8' } });
+    assert.equal(r.stdout.trim(), "[('x/caf\u00e9.txt', 3000, '0o100644'), ('x/run.sh', 0, '0o100755')]", r.stderr);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

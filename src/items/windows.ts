@@ -2,13 +2,17 @@
  * The window layouts players can open. Slot order here is the protocol: the client lays out the
  * same indices. Each builder returns a Window plus the ranges the UI needs.
  */
+import { MACHINES } from '../machines/processing.ts';
 import { isBrewBase, isBrewIngredient } from '../machines/brewing.ts';
 import type { RecipeBook } from '../crafting/recipes.ts';
 import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_MAIN, PLAYER_OFFHAND, Window, type OutputProvider, type SlotRef } from './inventory.ts';
 import type { ItemRegistry, ItemStack } from './items.ts';
 import { RUNE_IDS, RUNES } from './runes.ts';
 
-export type WindowKind = 'player' | 'workbench' | 'chest' | 'furnace' | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes' | 'kettle';
+/** Windows with something to heat, fuel and an output. */
+export type FurnaceKind = 'furnace' | 'smoker' | 'blast_furnace';
+export const isFurnace = (kind: string): kind is FurnaceKind => kind === 'furnace' || kind === 'smoker' || kind === 'blast_furnace';
+export type WindowKind = 'player' | 'workbench' | 'chest' | FurnaceKind | 'dispenser' | 'dropper' | 'hopper' | 'trade' | 'runes' | 'kettle';
 
 export interface WindowLayout {
   kind: WindowKind;
@@ -86,8 +90,8 @@ export const kettleWindow = (id: number, items: ItemRegistry, inv: Container, ke
   return { window, layout: { kind: 'kettle', ranges: { input: [0, 1], fuel: [1, 2], output: [2, 3], ingredient: [3, 4], storage: [4, 31], hotbar: [31, 40] } } };
 };
 
-/** Furnace: input 0, fuel 1, output 2 (take-only), storage [3,30), hotbar [30,39). */
-export const furnaceWindow = (id: number, items: ItemRegistry, book: RecipeBook, inv: Container, furnace: Container): { window: Window; layout: WindowLayout } => {
+/** Furnace, smoker or blast furnace: input 0, fuel 1, output 2 (take-only), storage [3,30), hotbar [30,39). */
+export const furnaceWindow = (id: number, items: ItemRegistry, book: RecipeBook, inv: Container, furnace: Container, kind: FurnaceKind = 'furnace'): { window: Window; layout: WindowLayout } => {
   const refs: SlotRef[] = [
     { container: furnace, index: 0, role: 'input', group: 'container' },
     { container: furnace, index: 1, role: 'fuel', group: 'container' },
@@ -98,8 +102,8 @@ export const furnaceWindow = (id: number, items: ItemRegistry, book: RecipeBook,
   const window = new Window(id, items, refs);
   window.accepts = (slot, stack) => {
     if (slot === 2) return false;
-    if (slot === 0) return book.processing('smelting', stack) !== null;
+    if (slot === 0) return book.processing(MACHINES[kind]!.recipes, stack) !== null;
     return true;
   };
-  return { window, layout: { kind: 'furnace', ranges: { input: [0, 1], fuel: [1, 2], output: [2, 3], storage: [3, 30], hotbar: [30, 39] } } };
+  return { window, layout: { kind, ranges: { input: [0, 1], fuel: [1, 2], output: [2, 3], storage: [3, 30], hotbar: [30, 39] } } };
 };

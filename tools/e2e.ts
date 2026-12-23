@@ -7,6 +7,7 @@
  * walks, removes and places blocks, quits (saving), reopens the world and checks that the edits
  * and the player position persisted. Fails on any page error or console error.
  */
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startServer } from './serve.ts';
@@ -39,7 +40,7 @@ mkdirSync(shots, { recursive: true });
 const PORT = 5199;
 // --file runs the single-file build straight from disk (file://), with no web server involved.
 const FILE_MODE = argv.includes('--file');
-const PAGE_URL = FILE_MODE ? `file://${new URL('../dist/Loamwright.html', import.meta.url).pathname}` : `http://127.0.0.1:${PORT}/`;
+const PAGE_URL = FILE_MODE ? `file://${fileURLToPath(new URL('../dist/Loamwright.html', import.meta.url))}` : `http://127.0.0.1:${PORT}/`;
 const failures: string[] = [];
 const check = (ok: boolean, what: string): void => {
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${what}`);

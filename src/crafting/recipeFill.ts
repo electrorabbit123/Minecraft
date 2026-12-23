@@ -6,10 +6,12 @@
  * (which only uses it to show which recipes can be made right now).
  */
 import { canMerge, cloneStack, type ItemRegistry, type ItemStack } from '../items/items.ts';
+import { isFurnace, type FurnaceKind } from '../items/windows.ts';
+import { MACHINES } from '../machines/processing.ts';
 import type { Recipe } from './recipes.ts';
 
 /** Window kinds the recipe book works in. */
-export type FillKind = 'player' | 'workbench' | 'furnace';
+export type FillKind = 'player' | 'workbench' | FurnaceKind;
 
 /**
  * The ingredient (item id or "#tag") for each target slot of the window, or null when the recipe
@@ -17,7 +19,7 @@ export type FillKind = 'player' | 'workbench' | 'furnace';
  * top-left corner); the furnace has one input slot.
  */
 export const recipePlan = (recipe: Recipe, kind: FillKind): (string | null)[] | null => {
-  if (kind === 'furnace') return recipe.type === 'processing' && recipe.machine === 'smelting' ? [recipe.input] : null;
+  if (isFurnace(kind)) return recipe.type === 'processing' && recipe.machine === MACHINES[kind]!.recipes ? [recipe.input] : null;
   const size = kind === 'player' ? 2 : 3;
   const plan = new Array<string | null>(size * size).fill(null);
   switch (recipe.type) {

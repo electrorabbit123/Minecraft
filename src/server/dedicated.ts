@@ -33,7 +33,7 @@ import { GameServer, type AuditEntry } from './gameServer.ts';
 import { unpackWorld } from './save/archive.ts';
 import { FsStore } from './save/fsStore.ts';
 import { listWorlds } from './save/worldStorage.ts';
-import { DIST, staticFiles } from './staticFiles.ts';
+import { BUNDLED, DIST, staticFiles } from './staticFiles.ts';
 import { startTicking } from './ticker.ts';
 
 const log = getLogger('dedicated');
@@ -163,7 +163,7 @@ export const startDedicated = async (config: DedicatedConfig): Promise<Dedicated
   const workers: Worker[] = [];
   const ports: PortLike[] = [];
   for (let i = 0; i < Math.max(1, Math.min(4, availableParallelism() - 1)); i++) {
-    const worker = new Worker(new URL('./nodeGenWorker.ts', import.meta.url));
+    const worker = new Worker(new URL(BUNDLED ? './nodeGenWorker.mjs' : './nodeGenWorker.ts', import.meta.url));
     worker.on('error', (e) => log.error('Generation worker failed', { error: describeError(e) }));
     const channel = new MessageChannel();
     worker.postMessage({ port: channel.port1 }, [channel.port1]);
