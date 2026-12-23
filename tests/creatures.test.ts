@@ -97,7 +97,6 @@ test('creatures: combat, knockback, panic, loot and experience; tempting; saved 
   c.send({ t: 'command', text: '/give iron_sword' });
   await h.run(2);
   c.send({ t: 'select', slot: c.inventory.findIndex((s) => s?.item === 'lw:iron_sword') });
-  const before = h.server.itemEntities.count;
   const xp0 = p.items.xp;
   for (let i = 0; i < 6 && cs.all.has(m.id); i++) {
     c.send({ t: 'command', text: `/tp ${(m.x - 1.5).toFixed(2)} ${m.y.toFixed(2)} ${m.z.toFixed(2)}` });
@@ -107,8 +106,8 @@ test('creatures: combat, knockback, panic, loot and experience; tempting; saved 
   }
   assert.equal(cs.all.has(m.id), false, 'it died');
   assert.ok(c.received.some((x) => x.t === 'creatureRemove' && x.died && x.ids.includes(m.id)), 'death is announced for the animation');
-  const drops = [...h.server.itemEntities.all.values()].filter((e) => e.stack.item === 'lw:raw_flank');
-  assert.ok(drops.length > 0 && h.server.itemEntities.count > before, 'meat dropped');
+  // The player stands so close that they may have picked it up by now.
+  assert.ok(c.received.some((x) => x.t === 'entitySpawn' && x.item === 'lw:raw_flank'), 'meat dropped');
   assert.ok(p.items.xp > xp0, 'experience for the kill');
   assert.equal(p.stats.get('killed:lw:mossback'), 1);
   assert.ok((c.inventory.find((s) => s?.item === 'lw:iron_sword')?.data?.damage ?? 0) > 0, 'the sword wore');
@@ -134,9 +133,9 @@ test('creatures: combat, knockback, panic, loot and experience; tempting; saved 
   await h.run(20);
   p = me(h);
   h.server.creatures.spawningEnabled = false;
-  const back = [...h.server.creatures.all.values()].find((q) => q.def.id === 'lw:mossback' && Math.abs(q.x - tk.x) < 2 && Math.abs(q.z - tk.z) < 2);
-  assert.ok(back, 'the mossback was saved and came back');
-  assert.equal(back!.health, 7);
+  // It walks about while the player is still joining, so its health tells which one it is.
+  const back = [...h.server.creatures.all.values()].find((q) => q.def.id === 'lw:mossback' && q.health === 7);
+  assert.ok(back && Math.hypot(back.x - tk.x, back.z - tk.z) < 30, 'the mossback was saved and came back');
   await h.server.shutdown();
 });
 

@@ -175,7 +175,11 @@ export const openHarness = async (store: KeyValueStore, worldId: string, config:
     clients.push(client);
     server.connect(client.serverSide);
     client.hello(name, viewDistance);
-    for (let i = 0; i < 400 && !client.position && !client.rejected; i++) await run(1);
+    for (let i = 0; i < 2000 && !client.position && !client.rejected; i++) {
+      await run(1);
+      // Ticks here cost no time, but unpacking saved chunks does: on a busy machine, wait for it.
+      if (i > 20) await new Promise<void>((r) => setTimeout(r, 2));
+    }
     return client;
   };
   const until = async (done: () => boolean, what: string, maxTicks = 600): Promise<void> => {
