@@ -11,7 +11,7 @@
 import { GameError, ValidationReport } from '../core/errors.ts';
 import { Registry, isValidId } from '../core/registry.ts';
 import { boxQuads, crossQuads, type Box, type ModelQuad } from './faces.ts';
-import { FACING6, SHAPE_PROPERTIES, SHAPE_TEXTURES, WIRE_BRIGHTNESS, frontFaces, pistonBaseGeometry, shapeGeometry } from './shapes.ts';
+import { FACING6, SHAPE_PROPERTIES, SHAPE_TEXTURES, WIRE_BRIGHTNESS, frontFaces, pistonBaseGeometry, shapeGeometry, torchShape } from './shapes.ts';
 
 export const RenderLayer = { None: 0, Opaque: 1, Cutout: 2, Translucent: 3 } as const;
 export const TintType = { None: 0, Grass: 1, Foliage: 2, Water: 3, GrassMasked: 4 } as const;
@@ -45,7 +45,7 @@ const MODEL_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   none: [],
   cube: [],
   cross: [],
-  torch: [],
+  torch: [{ name: 'attach', values: ['down', 'north', 'south', 'west', 'east'] }],
   pillar: [{ name: 'axis', values: ['y', 'x', 'z'] }],
   slab: [{ name: 'half', values: ['bottom', 'top', 'double'] }],
   /** A cube with a distinct front face that turns toward the player when placed. */
@@ -555,10 +555,9 @@ export class BlockRegistry {
       }
       case 'torch': {
         const l = layerOf.get(r.model.texture!)!;
-        const box: Box = { x0: 7 / 16, y0: 0, z0: 7 / 16, x1: 9 / 16, y1: 10 / 16, z1: 9 / 16 };
-        // The torch texture is drawn as a 2px-wide column in the centre of the tile, so the
-        // position-derived UVs of this box land exactly on it.
-        this.quadModels[state] = boxQuads(box, [l, l, l, l, l, l], [0, 0, 0, 0, 0, 0]);
+        const torch = torchShape(l, props.attach ?? 'down');
+        this.quadModels[state] = torch.quads;
+        outline = torch.selection;
         kind = ModelKind.Quads;
         break;
       }
@@ -604,9 +603,7 @@ export class BlockRegistry {
         ? boxes
         : def.modelType === 'cross'
           ? [0.15, 0, 0.15, 0.85, 0.8, 0.85]
-          : def.modelType === 'torch'
-            ? [6 / 16, 0, 6 / 16, 10 / 16, 11 / 16, 10 / 16]
-            : NO_BOXES;
+          : NO_BOXES;
     const opaque = isFull && def.renderLayer === RenderLayer.Opaque;
     this.opaque[state] = opaque ? 1 : 0;
     this.lightOpacity[state] = r.opacity ?? (opaque ? 15 : 0);

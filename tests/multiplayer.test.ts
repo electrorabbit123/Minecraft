@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ServerMessage } from '../src/net/protocol.ts';
+import { SKINS } from '../src/entities/outfit.ts';
 import { MemoryStore } from '../src/server/save/store.ts';
 import { newWorld, openHarness, type TestClient } from './serverHarness.ts';
 
@@ -28,7 +29,7 @@ test('players see each other come, move, hold things, hide and go', async () => 
   const p = b.position!;
   b.move(p.x + 0.2, p.y, p.z, 2);
   await h.run(3);
-  assert.deepEqual(got(a, 'playerLook').at(-1), { t: 'playerLook', id: seen.id, held: 'lw:stone', crouching: true, sleeping: false });
+  assert.deepEqual(got(a, 'playerLook').at(-1), { t: 'playerLook', id: seen.id, held: 'lw:stone', offhand: null, armor: [null, null, null, null], skin: SKINS.frost, blocking: false, crouching: true, sleeping: false });
   const move = got(a, 'creatureMove').filter((m) => m.data.includes(seen.id)).at(-1)!;
   assert.equal(move.data[move.data.indexOf(seen.id) + 1], p.x + 0.2);
   const moves = got(a, 'creatureMove').length;
@@ -102,5 +103,63 @@ test('many small moves are no faster than one, and nobody hovers', async () => {
   }
   assert.ok(h.server.auditLog.some((e) => e.event === 'hovering'));
   assert.ok(pa.y < 150, 'put on the ground');
+  await h.server.shutdown();
+});
+
+test('the off hand: swapping, placing, eating, and a shield that stops hits from the front only', async () => {
+  const { h, a, b, pa, pb } = await pair('survive', { pvp: true });
+  const slots = pb.items.inventory.slots;
+  slots.fill(null);
+  slots[0] = { item: 'lw:shield', count: 1 };
+  slots[1] = { item: 'lw:iron_sword', count: 1 };
+  b.send({ t: 'select', slot: 0 });
+  b.send({ t: 'swapHands' });
+  b.send({ t: 'select', slot: 1 });
+  await h.run(2);
+  assert.deepEqual([slots[0], slots[40]?.item], [null, 'lw:shield']);
+  assert.equal(got(a, 'playerLook').at(-1)!.offhand, 'lw:shield');
+
+  // Bob looks north (-z) and raises the shield; Ann hits from the front, then from behind.
+  Object.assign(pb, { yaw: 0 });
+  b.send({ t: 'useItem', state: 'start', off: true });
+  await h.run(2);
+  assert.equal(got(a, 'playerLook').at(-1)!.blocking, true);
+  const hit = async (dz: number): Promise<number> => {
+    Object.assign(pa, { x: pb.x, y: pb.y, z: pb.z + dz });
+    pb.vitals.health = 20;
+    pb.vitals.invulnerable = 0;
+    a.send({ t: 'attack', id: pb.netId });
+    await h.run(1);
+    return pb.vitals.health;
+  };
+  assert.equal(await hit(-1), 20, 'stopped');
+  assert.ok((slots[40]?.data?.damage ?? 0) > 0, 'the shield wore');
+  assert.ok((await hit(1)) < 20, 'not from behind');
+  b.send({ t: 'useItem', state: 'stop', off: true });
+  await h.run(1);
+  assert.ok((await hit(-1)) < 20, 'not once lowered');
+
+  // Eating from the off hand takes from there, and the sword stays in the other.
+  slots[40] = { item: 'lw:apple', count: 2 };
+  pb.vitals.food = 10;
+  b.send({ t: 'useItem', state: 'start', off: true });
+  await h.run(34);
+  assert.deepEqual([slots[40], slots[1]?.item, pb.vitals.food], [{ item: 'lw:apple', count: 1 }, 'lw:iron_sword', 14]);
+  b.send({ t: 'useItem', state: 'stop', off: true });
+
+  // Placing with the off hand; claiming the block is in the main hand is refused.
+  slots[40] = { item: 'lw:cobble', count: 3 };
+  const { blocks } = h.server.content;
+  const x = Math.floor(pb.x) + 2, z = Math.floor(pb.z), y = Math.floor(pb.y);
+  h.server.setBlock(x, y - 1, z, blocks.stateOf('lw:stone'));
+  for (let dy = 0; dy < 3; dy++) h.server.setBlock(x, y + dy, z, blocks.airState);
+  const place = { t: 'place', x, y: y - 1, z, face: 1, hitY: 1, block: 'lw:cobble' } as const;
+  b.send(place);
+  await h.run(1);
+  assert.equal(h.server.world.getState(x, y, z), blocks.airState);
+  b.send({ ...place, off: true });
+  await h.run(1);
+  assert.equal(h.server.world.getState(x, y, z), blocks.stateOf('lw:cobble'));
+  assert.equal(slots[40]?.count, 2);
   await h.server.shutdown();
 });

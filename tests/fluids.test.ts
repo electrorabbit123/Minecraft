@@ -82,7 +82,7 @@ test('fluids: falling columns, new sources between two, magma hardening, plants 
   world.setState(12, y, 12, blocks.stateOf('lw:torch'));
   world.setState(11, y, 12, blocks.stateOf('lw:water'));
   run(40);
-  assert.ok(washed.includes('lw:torch'));
+  assert.ok(washed.includes('lw:torch[attach=down]'));
   world.setState(8, y, -14, blocks.stateOf('lw:water'));
   run(40);
   world.setState(4, y, -14, blocks.stateOf('lw:magma'));

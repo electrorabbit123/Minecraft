@@ -101,6 +101,11 @@ test('input: double taps use event times; toggles latch; conflicts are reported'
   assert.deepEqual(cleaned.jump, ['KeyJ']);
   assert.deepEqual(cleaned.crouch, DEFAULT_BINDINGS.crouch);
   assert.equal(Object.keys(cleaned).length, ACTIONS.length);
+
+  // F5 reaches players with stored bindings once, unless they use it for something else.
+  assert.deepEqual(sanitizeBindings({ camera: ['KeyV', 'Pad12'] }, 2).camera, ['F5', 'KeyV', 'Pad12']);
+  assert.deepEqual(sanitizeBindings({ camera: ['KeyV'], map: ['F5'] }, 2).camera, ['KeyV']);
+  assert.deepEqual(sanitizeBindings({ camera: ['KeyC'] }, 3).camera, ['KeyC']);
 });
 
 test('settings: anything stored is clamped, typed and safe to apply', () => {

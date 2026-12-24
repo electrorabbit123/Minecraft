@@ -7,6 +7,7 @@ import { relativeBearing } from '../worldMap.ts';
 import { bannerColourAt, type BannerDesign } from '../../items/decor.ts';
 import { TintType, type BlockRegistry } from '../../blocks/registry.ts';
 import type { ItemRegistry } from '../../items/items.ts';
+import { PLAYER_OFFHAND } from '../../items/inventory.ts';
 import { levelOf } from '../../survival/vitals.ts';
 import type { WireStack } from '../../net/protocol.ts';
 import type { DebugInfo } from '../game.ts';
@@ -384,7 +385,7 @@ export class Hud {
   }
 
   updateHotbar(slots: readonly (WireStack | null)[], selected: number): void {
-    const stamp = `${JSON.stringify(slots.slice(0, 9))}#${selected}`;
+    const stamp = `${JSON.stringify([...slots.slice(0, 9), slots[PLAYER_OFFHAND]])}#${selected}`;
     if (stamp === this.lastHotbar) return;
     const selectionChanged = !this.lastHotbar.endsWith(`#${selected}`) || JSON.stringify(slots[selected]?.item) !== this.lastSelectedItem;
     this.lastHotbar = stamp;
@@ -399,6 +400,13 @@ export class Hud {
         return slot;
       }),
     );
+    const off = slots[PLAYER_OFFHAND];
+    if (off) {
+      const name = `${t('inventory.offhand')}: ${t(itemNameKey(this.items, off.item))}`;
+      const slot = el('div', { class: 'slot offhand', role: 'note', 'aria-label': name, title: name });
+      renderStack(slot, off, this.icons, this.items);
+      this.hotbar.append(slot);
+    }
     if (selectionChanged) {
       const held = slots[selected];
       this.itemName.textContent = held ? t(itemNameKey(this.items, held.item)) : '';
@@ -536,7 +544,7 @@ export class Hud {
       `target ${info.target || '-'}`,
       `render  ${info.render.drawCalls} draws  ${(info.render.triangles / 1000).toFixed(1)}k tris  ${info.render.sectionsVisible}/${info.render.sectionsTotal} sections  ${(info.render.vertexBytes / 1048576).toFixed(1)} MB`,
       `client  ${info.chunksLoaded} chunks  mesh queue ${info.meshQueue}  mesh ${info.avgMeshMs.toFixed(2)} ms`,
-      s ? `server  tick ${s.tickMs.toFixed(2)} ms (max ${s.maxTickMs.toFixed(1)})  light ${s.lightMs.toFixed(1)} ms` : 'server  -',
+      s ? `server  ${s.tps.toFixed(1)} ticks/s  tick ${s.tickMs.toFixed(2)} ms (max ${s.maxTickMs.toFixed(1)})  light ${s.lightMs.toFixed(1)} ms` : 'server  -',
       s ? `server  ${s.loadedChunks} chunks (${s.readyChunks} ready)  loading ${s.pendingLoads}  saving ${s.pendingSaves}` : '',
     ];
     const text = lines.join('\n');

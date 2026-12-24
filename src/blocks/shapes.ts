@@ -23,6 +23,32 @@ const ATTACH: BlockProperty = { name: 'attach', values: B(['down', 'up', 'north'
 
 export const RAIL_SHAPES = ['north_south', 'east_west', 'ascending_north', 'ascending_south', 'ascending_west', 'ascending_east', 'south_east', 'south_west', 'north_west', 'north_east'] as const;
 
+/**
+ * A torch standing on the ground, or leaning out from the wall it is fixed to. It is built over the
+ * middle of the tile, where its texture is drawn, and only then moved into place.
+ */
+export const torchShape = (layer: number, attach: string): { quads: ModelQuad[]; selection: number[] } => {
+  const upright = boxQuads({ x0: 7 / 16, y0: 0, z0: 7 / 16, x1: 9 / 16, y1: 10 / 16, z1: 9 / 16 }, new Array<number>(6).fill(layer), new Array<number>(6).fill(0));
+  if (attach === 'down') return { quads: upright, selection: [6 / 16, 0, 6 / 16, 10 / 16, 11 / 16, 10 / 16] };
+  const LEAN = 0.4;
+  const cos = Math.cos(LEAN), sin = Math.sin(LEAN);
+  // Away from the wall.
+  const [ox, oz] = ({ north: [0, 1], south: [0, -1], west: [1, 0], east: [-1, 0] } as Record<string, [number, number]>)[attach]!;
+  const quads = upright.map((q) => {
+    const positions: number[] = [];
+    for (let k = 0; k < 4; k++) {
+      const x = q.positions[k * 3]! - 0.5, y = q.positions[k * 3 + 1]!, z = q.positions[k * 3 + 2]! - 0.5;
+      const out = x * ox + z * oz;
+      const across = x * oz - z * ox;
+      const u = out * cos + y * sin - 7 / 16;
+      positions.push(0.5 + u * ox + across * oz, 3.5 / 16 + y * cos - out * sin, 0.5 + u * oz - across * ox);
+    }
+    return { ...q, cull: -1, positions };
+  });
+  const lo = (o: number): number => (o > 0 ? 0 : o < 0 ? 10 / 16 : 6 / 16);
+  return { quads, selection: [lo(ox), 3 / 16, lo(oz), lo(ox) + (ox ? 6 / 16 : 4 / 16), 14 / 16, lo(oz) + (oz ? 6 / 16 : 4 / 16)] };
+};
+
 /** Property schemas of the shape models (order and value order are part of the state encoding). */
 export const SHAPE_PROPERTIES: Record<string, readonly BlockProperty[]> = {
   stairs: [FACING, { name: 'half', values: B(['bottom', 'top']) }, { name: 'shape', values: B(['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right']) }],
@@ -97,7 +123,6 @@ export const WIRE_BRIGHTNESS = 4;
 export const wireBrightness = (power: number): number => (power <= 0 ? 0 : power <= 5 ? 1 : power <= 10 ? 2 : 3);
 
 const P = 1 / 16;
-const OPPOSITE_DIR: Record<string, string> = { north: 'south', south: 'north', west: 'east', east: 'west', up: 'down', down: 'up' };
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Box => ({ x0, y0, z0, x1, y1, z1 });
 
 /** Turns block-local x,z a quarter turn per step toward `facing` (seen from above). */
@@ -357,9 +382,7 @@ export const shapeGeometry = (type: string, props: Record<string, string>, layer
     }
     case 'signal_torch': {
       const attach = props.attach ?? 'down';
-      const l = tex(props.lit === 'true' ? 'on' : 'off');
-      const b = attach === 'down' ? box(7 * P, 0, 7 * P, 9 * P, 10 * P, 9 * P) : rotate(box(7 * P, 3 * P, 13 * P, 9 * P, 13 * P, 15 * P), OPPOSITE_DIR[attach]!);
-      return { quads: boxQuads(b, [l, l, l, l, l, l], none), selection: flat([attach === 'down' ? box(6 * P, 0, 6 * P, 10 * P, 11 * P, 10 * P) : b]), collision: [] };
+      return { ...torchShape(tex(props.lit === 'true' ? 'on' : 'off'), attach), collision: [] };
     }
     case 'relay':
     case 'comparator':

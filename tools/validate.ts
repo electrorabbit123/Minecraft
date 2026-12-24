@@ -20,6 +20,7 @@ import { REJECT_CODES } from '../src/net/protocol.ts';
 import { ACTIONS } from '../src/client/input.ts';
 import { bakeTextures, validateTextureSet, type TextureSet } from '../src/client/render/textureGen.ts';
 import { EFFECT_TEXTURES } from '../src/client/render/atlas.ts';
+import { OUTFIT_TEXTURES } from '../src/entities/outfit.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const errors: string[] = [];
@@ -42,10 +43,10 @@ for (const name of baked.missing) errors.push(`texture "${name}" is referenced b
 const used = new Set(content.blocks.textureNames);
 for (const item of content.items.defs.values()) if (item.texture) used.add(item.texture);
 for (let i = 0; i < 10; i++) used.add(`crack_${i}`);
-for (const n of EFFECT_TEXTURES) used.add(n);
+for (const n of [...EFFECT_TEXTURES, ...OUTFIT_TEXTURES]) used.add(n);
 for (const n of content.creatures.textureNames) used.add(n);
 for (const name of bakeTextures(textures, content.creatures.textureNames).missing) errors.push(`creature texture "${name}" has no recipe in assets/textures.json`);
-for (const name of bakeTextures(textures, [...EFFECT_TEXTURES]).missing) errors.push(`effect texture "${name}" has no recipe in assets/textures.json`);
+for (const name of bakeTextures(textures, [...EFFECT_TEXTURES, ...OUTFIT_TEXTURES]).missing) errors.push(`effect texture "${name}" has no recipe in assets/textures.json`);
 const itemTextures = bakeTextures(textures, content.items.defs.values().filter((i) => i.texture).map((i) => i.texture));
 for (const name of itemTextures.missing) errors.push(`texture "${name}" is referenced by an item but has no recipe in assets/textures.json`);
 for (const r of Object.values(textures)) if (r.base) used.add(r.base);

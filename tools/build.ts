@@ -38,6 +38,7 @@ const result = await build({
   sourcemap: release ? false : 'linked',
   define: { __DEV__: String(!release), __VERSION__: JSON.stringify(version) },
   logLevel: 'warning',
+  loader: { '.jpg': 'dataurl' },
   metafile: true,
 });
 
@@ -50,7 +51,7 @@ await cp(`${root}static`, out, { recursive: true });
  */
 const define = { __DEV__: String(!release), __VERSION__: JSON.stringify(version) };
 const bundleText = async (entry: string, format: 'esm' | 'iife'): Promise<string> => {
-  const r = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format, target: 'es2022', platform: 'browser', minify: true, define, logLevel: 'warning' });
+  const r = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format, target: 'es2022', platform: 'browser', minify: true, define, loader: { '.jpg': 'dataurl' }, logLevel: 'warning' });
   return r.outputFiles[0]!.text;
 };
 // Text placed inside <script> must never contain a closing tag.
@@ -61,7 +62,9 @@ const workers = {
   mesh: await bundleText('src/client/mesh/meshWorker.ts', 'iife'),
 };
 const mainJs = await bundleText('src/client/main.ts', 'esm');
-const css = await readFile(`${root}static/style.css`, 'utf8');
+// The style sheet's font goes into the single file as well.
+let css = await readFile(`${root}static/style.css`, 'utf8');
+css = css.replace('url(./pixelify-sans.woff2)', `url(data:font/woff2;base64,${(await readFile(`${root}static/pixelify-sans.woff2`)).toString('base64')})`);
 const html = (await readFile(`${root}static/index.html`, 'utf8'))
   .replace('<link rel="stylesheet" href="./style.css">', () => `<style>\n${css.replace(/<\/style/gi, '<\\/style')}\n</style>`)
   .replace(

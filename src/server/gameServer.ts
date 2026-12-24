@@ -10,13 +10,14 @@
  */
 import { runeLevel } from '../items/runes.ts';
 import { DIR_NAMES, blockToChunk, chunkKey, chunkKeyX, chunkKeyZ, dirFromYaw, isBlockPosValid, lookVector, type Direction, WORLD_LIMIT } from '../core/coords.ts';
+import { DEFAULT_SKIN } from '../entities/outfit.ts';
 import { GameError, describeError } from '../core/errors.ts';
 import { getLogger } from '../core/log.ts';
 import { AABB } from '../core/math.ts';
 import { parseSeed } from '../core/rng.ts';
 import { FACING_STEP, canSurvive, resolvePlacement } from '../blocks/placement.ts';
 import { connectedState, isConnectingType } from '../blocks/shapes.ts';
-import { PLAYER_OFFHAND, addToPlayer } from '../items/inventory.ts';
+import { PLAYER_ARMOR_START, PLAYER_OFFHAND, addToPlayer } from '../items/inventory.ts';
 import { applyWear, breakTicks, canHarvest, wearFor } from '../items/mining.ts';
 import { Random, streamSeed } from '../core/rng.ts';
 import { BlockEntities } from './blockEntities.ts';
@@ -240,6 +241,10 @@ export class ServerPlayer implements ItemPlayer {
   riding = 0;
   /** Tick the bow started being drawn, or -1. */
   drawingSince = -1;
+  /** Inventory slot of the shield being held up, or -1. */
+  shieldSlot = -1;
+  /** Colours of their skin. */
+  skin = DEFAULT_SKIN;
   /** Tick of the last melee swing (attack recovery). */
   lastAttackTick = -1000;
   /** Item held in the main hand, for creatures that follow food. */
@@ -332,6 +337,9 @@ export class GameServer {
   private readonly timings = new Timings();
   private tickMsAvg = 0;
   private tickMsMax = 0;
+  /** Ticks run per second of real time, measured since the statistics were last sent. */
+  private tps = 0;
+  private statsAt = 0;
   /** Suspicious-event log for administrators (bounded). */
   readonly auditLog: AuditEntry[] = [];
 
@@ -893,10 +901,13 @@ export class GameServer {
     }
     try {
       // Everything a player does happens in the dimension they are in.
+      player.items.usingOff = 'off' in msg && msg.off === true;
       this.inDim(this.runtimeOf(player), () => this.handle(player, msg));
     } catch (e) {
       // A handler bug must not take the server down or be triggerable into a crash loop by a client.
       log.error('Message handler failed', { type: msg.t, player: player.id, error: describeError(e) });
+    } finally {
+      player.items.usingOff = false;
     }
   }
 
@@ -1003,7 +1014,16 @@ export class GameServer {
         if (msg.state === 'stop') {
           this.survival.stopEating(player);
           this.releaseBow(player);
-        } else if (!this.itemSystem.useHeld(player) && !this.startBow(player) && !this.useFishingPole(player) && !this.placeRaft(player) && !this.useBucket(player)) this.survival.startEating(player);
+          player.shieldSlot = -1;
+        } else if (!this.itemSystem.useHeld(player) && !this.raiseShield(player) && !this.startBow(player) && !this.useFishingPole(player) && !this.placeRaft(player) && !this.useBucket(player)) this.survival.startEating(player);
+        break;
+      case 'swapHands':
+        if (player.phase !== 'playing' || player.mode === 'spectate') break;
+        this.survival.stopEating(player);
+        player.drawingSince = -1;
+        player.shieldSlot = -1;
+        player.dig = null;
+        this.itemSystem.swapHands(player);
         break;
       case 'openInventory':
         if (player.phase === 'playing' && player.mode !== 'spectate') this.itemSystem.openInventory(player);
@@ -1060,6 +1080,7 @@ export class GameServer {
 
     player.id = id;
     player.name = msg.name;
+    player.skin = msg.skin ?? DEFAULT_SKIN;
     player.viewDistance = Math.max(MIN_VIEW_DISTANCE, Math.min(this.config.maxViewDistance, msg.viewDistance));
     player.mode = this.meta.defaultMode;
     player.phase = 'loading';
@@ -1583,6 +1604,17 @@ export class GameServer {
    */
   /** Hurts a player and knocks them away from the hit. `by` is a creature id or another player's name. */
   private hitPlayer(p: ServerPlayer, damage: number, kind: 'creature' | 'projectile' | 'player' | 'player_shot', by: string, fromX: number, fromZ: number): number {
+    const shield = p.dead ? null : this.shieldOf(p);
+    const ahead = lookVector(p.yaw, 0);
+    // A raised shield stops whatever comes from the front, and wears by how hard it was hit.
+    if (shield && ahead.x * (fromX - p.x) + ahead.z * (fromZ - p.z) > 0) {
+      if (isMortal(p.mode)) {
+        p.items.inventory.slots[p.shieldSlot] = applyWear(this.content.items, shield, Math.max(1, Math.ceil(damage)));
+        p.items.inventory.markChanged();
+      }
+      this.playSound('place_wood', p.x, p.y + 1, p.z);
+      return 0;
+    }
     const dealt = this.survival.damage(p, damage, kind, by);
     if (dealt > 0) p.events.push('hurt');
     if (dealt <= 0 || p.dead) return dealt;
@@ -1596,6 +1628,7 @@ export class GameServer {
 
   private handleAttack(player: ServerPlayer, id: number): void {
     if (player.mode === 'spectate') return;
+    player.shieldSlot = -1;
     const rival = id < 0 && id !== player.netId ? this.players.find((p) => p.netId === id && p.phase === 'playing' && !p.dead && p.mode !== 'spectate') : undefined;
     if (rival && !this.config.pvp) return;
     const c = this.creatures.all.get(id);
@@ -1705,7 +1738,7 @@ export class GameServer {
         if (o.dead && p.watching.delete(o.netId)) died.push(o.netId);
         if (!shown || o.dead) continue;
         visible.add(o.netId);
-        const look = { held: o.heldItem(), crouching: o.crouching, sleeping: o.sleeping !== null };
+        const look = { held: o.heldItem(), offhand: o.items.inventory.slots[PLAYER_OFFHAND]?.item ?? null, armor: o.items.inventory.slots.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4).map((s) => s?.item ?? null), skin: o.skin, blocking: this.shieldOf(o) !== null, crouching: o.crouching, sleeping: o.sleeping !== null };
         const stamp = JSON.stringify(look);
         const known = p.watching.get(o.netId);
         if (known === undefined) p.send({ t: 'creatureSpawn', id: o.netId, kind: PLAYER_KIND, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: 20, baby: false, tamed: false });
@@ -1861,6 +1894,25 @@ export class GameServer {
       return true;
     }
     return true;
+  }
+
+  /** Holds up the shield in the hand being used. */
+  private raiseShield(player: ServerPlayer): boolean {
+    if (!this.isShield(player.items.held())) return false;
+    player.shieldSlot = player.items.hand;
+    return true;
+  }
+
+  private isShield(stack: ItemStack | null): boolean {
+    return !!stack && !!this.content.items.get(stack.item)?.tags.has('shield');
+  }
+
+  /** The raised shield, as long as it is still in a hand. */
+  private shieldOf(player: ServerPlayer): ItemStack | null {
+    const slot = player.shieldSlot;
+    if (slot !== PLAYER_OFFHAND && slot !== player.items.selected) return null;
+    const stack = player.items.inventory.slots[slot] ?? null;
+    return this.isShield(stack) ? stack : null;
   }
 
   /** Starts drawing a held bow if the player has arrows (or is in creative). */
@@ -2640,6 +2692,8 @@ export class GameServer {
     this.tickMsAvg += (elapsed - this.tickMsAvg) * 0.1;
     if (elapsed > this.tickMsMax) this.tickMsMax = elapsed;
     if (this.tickCount % 20 === 0) {
+      this.tps = 20000 / Math.max(1, performance.now() - this.statsAt);
+      this.statsAt = performance.now();
       for (const rt of this.runtimes.values()) this.inDim(rt, () => this.sendStats());
       this.tickMsMax = 0;
     }
@@ -2741,6 +2795,7 @@ export class GameServer {
     for (const c of this.world.allChunks()) if (c.status === ChunkStatus.Ready) ready++;
     const msg: ServerMessage = {
       t: 'stats',
+      tps: this.tps,
       tickMs: this.tickMsAvg,
       maxTickMs: this.tickMsMax,
       loadedChunks: this.world.chunkCount,

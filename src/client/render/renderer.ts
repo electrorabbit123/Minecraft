@@ -57,6 +57,11 @@ export interface FrameState {
   ambientOcclusion: boolean;
   /** How much of the sky is clouded, 0 for none. */
   clouds: number;
+  /** How wet the ground is, 0..1, and how much rain hangs in the air. */
+  wet: number;
+  rain: number;
+  /** Light of a torch in the player's hands, 0..1. */
+  heldLight: number;
   /** The item in the player's hand, in view space. */
   hand?: DynamicMesh | null;
   /** World-space selection boxes [minX,minY,minZ,maxX,maxY,maxZ,...] or null. */
@@ -574,11 +579,11 @@ export class Renderer {
     this.lastViewProj = viewProj;
     const sky = frame.sky;
     const fogColor = frame.submerged ? frame.submerged.color : sky.fog;
-    const fogEnd = frame.submerged ? frame.submerged.density : frame.renderDistance * 16 - 4;
-    const fogStart = frame.submerged ? 0.5 : fogEnd * 0.62;
+    const fogEnd = frame.submerged ? frame.submerged.density : (frame.renderDistance * 16 - 4) * (1 - 0.15 * frame.rain);
+    const fogStart = frame.submerged ? 0.5 : fogEnd * (0.62 - 0.5 * frame.rain);
 
     // The sun has to be well up: at the horizon shadows would be endless.
-    const sunUp = Math.min(1, Math.max(0, (sky.sunDir[1] - 0.08) / 0.2)) * Math.min(1, Math.max(0, (sky.skyLight - 0.3) / 0.4));
+    const sunUp = Math.min(1, Math.max(0, (sky.sunDir[1] - 0.08) / 0.2)) * Math.min(1, Math.max(0, (sky.skyLight - 0.3) / 0.4)) * (1 - 0.8 * frame.rain);
     const wantShadows = frame.shadows && sunUp > 0 && !frame.submerged;
     const full = frame.shadows || frame.fancyWater ? this.fancyParts() : null;
     const shadowMatrix = full && wantShadows ? this.drawShadows(frame) : null;
@@ -656,6 +661,8 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
     gl.uniform1i(p.loc('uTex'), 0);
     gl.uniform1f(p.loc('uAo'), frame.ambientOcclusion ? 1 : 0);
+    gl.uniform1f(p.loc('uWet'), frame.wet);
+    gl.uniform1f(p.loc('uHeld'), frame.heldLight);
     if (full) {
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, this.shadow!.texture);

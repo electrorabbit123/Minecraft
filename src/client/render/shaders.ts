@@ -25,19 +25,29 @@ out vec3 vWorld;
 out vec3 vEye;
 flat out int vFluid;
 #endif
+// The two edges of each face, as in blocks/faces.ts.
+const vec3 FACE_U[8] = vec3[8](vec3(1,0,0), vec3(1,0,0), vec3(-1,0,0), vec3(1,0,0), vec3(0,0,1), vec3(0,0,-1), vec3(0,0,0), vec3(0,0,0));
+const vec3 FACE_V[8] = vec3[8](vec3(0,0,1), vec3(0,0,-1), vec3(0,1,0), vec3(0,1,0), vec3(0,1,0), vec3(0,1,0), vec3(0,0,0), vec3(0,0,0));
+// One turn per 64 blocks: uWorldMod wraps there, so every wave must be a whole multiple of this
+// or neighbouring sections would move apart and leave cracks.
+const float W = 6.28318530718 / 64.0;
 void main() {
   int flags = int(aLight.w * 255.0 + 0.5);
   vec3 local = aPos / 256.0;
   vec3 world = local + uWorldMod;
   vec3 p = local + uOffset;
   if ((flags & 16) != 0) {
-    float phase = world.x * 0.9 + world.z * 1.3;
+    float phase = (world.x * 10.0 + world.z * 15.0) * W;
     p.x += sin(uTime * 1.6 + phase) * 0.045 * uMotion;
     p.z += cos(uTime * 1.25 + phase * 1.4) * 0.045 * uMotion;
   }
   if ((flags & 32) != 0) {
-    p.y += (sin(uTime * 1.1 + world.x * 0.8 + world.z * 0.6) * 0.5 + 0.5) * -0.045 * uMotion;
+    p.y += (sin(uTime * 1.1 + (world.x * 8.0 + world.z * 6.0) * W) * 0.5 + 0.5) * -0.045 * uMotion;
   }
+  // Merged faces meet others in the middle of an edge, where rounding leaves pinholes. Growing each
+  // by a fraction of a pixel closes them.
+  int corner = int(aTint.w * 255.0 + 0.5);
+  if (corner > 0) p += (FACE_U[flags & 7] * (corner == 2 || corner == 3 ? 1.0 : -1.0) + FACE_V[flags & 7] * (corner > 2 ? 1.0 : -1.0)) * 0.0004 * length(p);
   gl_Position = uViewProj * vec4(p, 1.0);
   vUVL = vec3(aUV / 256.0, aLayer);
   vLight = aLight.xyz;
@@ -74,6 +84,8 @@ uniform float uGamma;
 uniform float uTime;
 uniform float uAnimate;   // 1 for the translucent pass: gentle texture drift on fluids
 uniform float uAo;        // strength of the darkening in corners
+uniform float uHeld;      // light of a torch in the player's hands, 0..1
+uniform float uWet;       // 0 dry .. 1 soaked: ground open to the sky darkens and shines
 #ifdef FANCY
 uniform highp sampler2DShadow uShadowMap;
 uniform float uShadow;    // strength of cast shadows (0 = none)
@@ -83,6 +95,7 @@ in vec3 vShadow;
 in vec3 vWorld;
 in vec3 vEye;
 flat in int vFluid;
+const float W = 6.28318530718 / 64.0;  // as in the vertex shader
 float sunlit() {
   if (uShadow <= 0.0) return 1.0;
   vec2 edge = abs(vShadow.xy - 0.5) * 2.0;
@@ -116,23 +129,25 @@ void main() {
   float faceShade = n.y > 0.5 ? 1.0 : (n.y < -0.5 ? 0.55 : (abs(n.x) > 0.5 ? 0.72 : 0.84));
   float sunShade = 0.58 + 0.42 * max(dot(n, uSunDir), 0.0);
   float sky = curve(vLight.x) * uSkyLight;
-  float blk = curve(vLight.y);
+  float blk = curve(max(vLight.y, uHeld - vDist / 15.0));
   vec3 skyCol = sky * uAmbient * mix(faceShade, sunShade, 0.55);
 #ifdef FANCY
   // Faces turned from the sun are in their own shade already.
   float lit = dot(n, uSunDir) > 0.01 ? sunlit() : 0.6;
-  skyCol *= mix(1.0, 0.55 + 0.45 * lit, uShadow);
+  // Sunlight is warm; what reaches the shade is the blue of the sky.
+  skyCol *= mix(vec3(1.0), mix(vec3(0.46, 0.52, 0.64), vec3(1.07, 1.01, 0.92), lit), uShadow);
 #endif
   vec3 blkCol = blk * vec3(1.0, 0.87, 0.70) * faceShade;
   vec3 light = max(max(skyCol, blkCol), vec3(max(0.028, uGlow * faceShade)));
   float ao = mix(1.0, mix(0.42, 1.0, vLight.z), uAo);
-  rgb *= light * ao;
+  float wet = n.y > 0.5 ? uWet * smoothstep(0.85, 1.0, vLight.x) : 0.0;
+  rgb *= light * ao * (1.0 - 0.3 * wet);
 #ifdef FANCY
   if (uWater > 0.5 && vFluid == 1 && n.y > 0.5 && vLight.y < 0.95) {
     // Ripples tilt the surface; at a low angle it mirrors the sky, and the sun glitters on it.
-    vec2 w = vWorld.xz;
+    vec2 w = vWorld.xz * W;
     float calm = 14.0 + vDist * 0.9;  // far off they blur into a smooth sheet
-    vec3 rn = normalize(vec3(sin(w.x * 1.7 + w.y * 0.6 + uTime * 1.3) + sin(w.y * 2.3 - uTime * 1.1 + w.x * 1.3), calm, cos(w.y * 1.1 - w.x * 0.8 + uTime * 1.2) + cos(w.x * 2.1 + uTime * 0.9 - w.y * 1.6)));
+    vec3 rn = normalize(vec3(sin(w.x * 17.0 + w.y * 6.0 + uTime * 1.3) + sin(w.y * 23.0 - uTime * 1.1 + w.x * 13.0), calm, cos(w.y * 11.0 - w.x * 8.0 + uTime * 1.2) + cos(w.x * 21.0 + uTime * 0.9 - w.y * 16.0)));
     vec3 eye = normalize(vEye);
     float up = max(dot(-eye, rn), 0.0);
     float mirror = pow(1.0 - up, 3.0) * curve(vLight.x);
@@ -140,6 +155,11 @@ void main() {
     rgb = mix(rgb, mix(uFogColor, uZenith, clamp(bounce.y, 0.0, 1.0)), mirror * 0.75);
     rgb += vec3(1.0, 0.92, 0.75) * pow(max(dot(bounce, uSunDir), 0.0), 180.0) * uSkyLight * curve(vLight.x) * lit;
     a = mix(a, 1.0, mirror * 0.7);
+  } else if (wet > 0.0) {
+    // Puddles: patches of wet ground mirror the sky at a low angle.
+    vec2 w = vWorld.xz * W;
+    float puddle = smoothstep(-0.2, 0.9, sin(w.x * 14.0 + sin(w.y * 9.0) * 1.7) * sin(w.y * 12.0 + sin(w.x * 7.0) * 1.9));
+    rgb = mix(rgb, uFogColor, wet * (0.12 + 0.5 * puddle) * pow(1.0 - max(dot(-normalize(vEye), n), 0.0), 3.0));
   }
 #endif
   float f = clamp((vDist - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);

@@ -5,7 +5,8 @@
  */
 import { FACE_U, FACE_V } from '../../blocks/faces.ts';
 import type { CreatureDef, ModelPart } from '../../entities/creatures.ts';
-import type { DynamicMeshBuilder } from './dynamicMesh.ts';
+import { dress, type Outfit } from '../../entities/outfit.ts';
+import type { DynamicMeshBuilder, QuadSink } from './dynamicMesh.ts';
 
 const NORMALS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]] as const;
 const WHITE = [255, 255, 255];
@@ -36,12 +37,14 @@ export interface CreaturePose {
   scale?: number;
   /** Fed or tamed just now: a pink glow. */
   love?: boolean;
+  /** Players: their colours and what they wear. */
+  outfit?: Outfit;
 }
 
 type Vec = [number, number, number];
 
 /** Adds one box with every face showing its whole texture, placed through `transform`. */
-const addBox = (m: DynamicMeshBuilder, lo: readonly number[], hi: readonly number[], transform: (p: readonly number[]) => Vec, layer: number, front: number, sky: number, block: number, rgb: readonly number[]): void => {
+const addBox = (m: QuadSink, lo: readonly number[], hi: readonly number[], transform: (p: readonly number[]) => Vec, layer: number, front: number, sky: number, block: number, rgb: readonly number[]): void => {
   for (let d = 0; d < 6; d++) {
     const u = FACE_U[d]!;
     const v = FACE_V[d]!;
@@ -81,7 +84,9 @@ const partAngles = (part: ModelPart, pose: CreaturePose): { pitch: number; roll:
     case 'arm_r':
       return { pitch: swing - (pose.swing ?? 0) * 1.6, roll: 0 };
     case 'arm_l':
-      return { pitch: -swing - (pose.swing ?? 0) * 1.6, roll: 0 };
+      // The arm reaches out to the shield in front.
+      if (pose.outfit?.shield === 'raised') return { pitch: -1.1, roll: 0 };
+      return { pitch: -swing - (pose.outfit ? 0 : (pose.swing ?? 0) * 1.6), roll: 0 };
     case 'head':
       return { pitch: Math.sin(pose.time * 1.3) * 0.05 + Math.sin(pose.walkPhase * 2) * 0.04 * pose.walk + (pose.swing ?? 0) * 0.3, roll: 0 };
     case 'wing_l':
@@ -96,7 +101,7 @@ const partAngles = (part: ModelPart, pose: CreaturePose): { pitch: number; roll:
   }
 };
 
-export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: ReadonlyMap<string, number>, pose: CreaturePose, sky: number, block: number): void => {
+export const addCreature = (m: QuadSink, def: CreatureDef, layerOf: ReadonlyMap<string, number>, pose: CreaturePose, sky: number, block: number): void => {
   const cos = Math.cos(pose.yaw);
   const sin = Math.sin(pose.yaw);
   const tip = (pose.lying ? 1 : pose.dying) * (Math.PI / 2);
@@ -136,7 +141,12 @@ export const addCreature = (m: DynamicMeshBuilder, def: CreatureDef, layerOf: Re
       const lz = z * scale;
       return [pose.x + lx * cos - lz * sin, pose.y + ly, pose.z + lx * sin + lz * cos];
     };
-    addBox(m, part.from, part.to, transform, layer, front, sky, block, rgb);
+    const worn = pose.outfit ? dress(part, pose.outfit) : null;
+    addBox(m, part.from, part.to, transform, layer, front, sky, block, worn && rgb === WHITE ? worn.rgb : rgb);
+    for (const o of worn?.over ?? []) {
+      const l = layerOf.get(o.tex);
+      if (l !== undefined) addBox(m, o.from, o.to, transform, l, l, sky, block, rgb === WHITE ? o.rgb : rgb);
+    }
   }
 };
 

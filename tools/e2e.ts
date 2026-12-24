@@ -272,10 +272,11 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForSelector('.screen-pause:not([hidden])');
   await page.click('#btn-quit');
-  await page.waitForSelector('#btn-continue', { timeout: 60_000 });
+  await page.waitForSelector('#btn-worlds', { timeout: 60_000 });
   check(true, 'saved and returned to the title screen');
 
   /* ---- reload: persistence ---- */
+  await page.click('#btn-worlds');
   await page.click('#btn-continue');
   await waitReady();
   await page.waitForFunction(`${game}.world.isLoaded(${cell.x}, ${cell.z})`, undefined, { timeout: 60_000 });

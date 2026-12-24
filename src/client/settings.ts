@@ -6,10 +6,11 @@
  * game into a broken state; bad fields silently fall back to their defaults.
  */
 import { clamp } from '../core/math.ts';
+import { DEFAULT_SKIN, isSkin } from '../entities/outfit.ts';
 import { COLOR_VISION, type ColorVision } from './colorVision.ts';
 import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './input.ts';
 
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 const STORAGE_KEY = 'loamwright.settings';
 
 export const SHADOW_MODES = ['off', 'simple', 'full'] as const;
@@ -70,6 +71,8 @@ export interface Settings {
   lastWorld: string;
   /** Address of the server joined last. */
   lastServer: string;
+  /** Colours of the player's skin. */
+  skin: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,7 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   captions: false,
   pixelRatio: 1,
   anisotropy: 1,
-  shadows: 'simple',
+  shadows: 'full',
   particles: 'all',
   clouds: true,
   fancyWater: true,
@@ -112,13 +115,14 @@ export const DEFAULT_SETTINGS: Settings = {
   textScale: 1,
   lastWorld: '',
   lastServer: '',
+  skin: DEFAULT_SKIN,
 };
 
 /** Everything the graphics quality choice sets. */
 type Graphics = Pick<Settings, 'renderDistance' | 'pixelRatio' | 'anisotropy' | 'shadows' | 'particles' | 'clouds' | 'fancyWater' | 'ambientOcclusion'>;
 export const GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Graphics> = {
   low: { renderDistance: 5, pixelRatio: 0.75, anisotropy: 1, shadows: 'off', particles: 'few', clouds: false, fancyWater: false, ambientOcclusion: true },
-  medium: { renderDistance: 8, pixelRatio: 1, anisotropy: 1, shadows: 'simple', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
+  medium: { renderDistance: 8, pixelRatio: 1, anisotropy: 1, shadows: 'full', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
   high: { renderDistance: 10, pixelRatio: 1, anisotropy: 4, shadows: 'full', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
   ultra: { renderDistance: 16, pixelRatio: 1, anisotropy: 16, shadows: 'full', particles: 'all', clouds: true, fancyWater: true, ambientOcclusion: true },
 };
@@ -166,7 +170,8 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     renderDistance: Math.round(num(r.renderDistance, 'renderDistance', d.renderDistance)),
     fov: num(r.fov, 'fov', d.fov),
     gamma: num(r.gamma, 'gamma', d.gamma),
-    shadows: oneOf(r.shadows, SHADOW_MODES, d.shadows),
+    // Until version 3 'simple' was what everyone started with, rather than a choice.
+    shadows: r.shadows === 'simple' && typeof r.version === 'number' && r.version < 3 ? d.shadows : oneOf(r.shadows, SHADOW_MODES, d.shadows),
     particles: oneOf(r.particles, PARTICLE_MODES, d.particles),
     clouds: bool(r.clouds, d.clouds),
     fancyWater: bool(r.fancyWater, d.fancyWater),
@@ -186,7 +191,7 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     autoJump: bool(r.autoJump, d.autoJump),
     padSensitivity: num(r.padSensitivity, 'padSensitivity', d.padSensitivity),
     vibration: bool(r.vibration, d.vibration),
-    bindings: sanitizeBindings(r.bindings, r.version === 1),
+    bindings: sanitizeBindings(r.bindings, typeof r.version === 'number' ? r.version : SETTINGS_VERSION),
     uiScale: num(r.uiScale, 'uiScale', d.uiScale),
     showCoordinates: bool(r.showCoordinates, d.showCoordinates),
     hudCrosshair: bool(r.hudCrosshair, d.hudCrosshair),
@@ -199,6 +204,7 @@ export const sanitizeSettings = (raw: unknown): Settings => {
     textScale: num(r.textScale, 'textScale', d.textScale),
     lastWorld: typeof r.lastWorld === 'string' && /^[a-z0-9_-]{0,48}$/.test(r.lastWorld) ? r.lastWorld : '',
     lastServer: typeof r.lastServer === 'string' ? r.lastServer.slice(0, 200) : '',
+    skin: isSkin(r.skin) ? r.skin : d.skin,
   };
 };
 

@@ -74,7 +74,7 @@ const viewFront = async (pos: { x: number; y: number; z: number }): Promise<void
 try {
   await page.goto(URL_);
   await page.waitForSelector('#btn-worlds', { timeout: 30_000 });
-  await page.evaluate(`localStorage.setItem('loamwright.settings', JSON.stringify({ renderDistance: 4 }))`);
+  await page.evaluate(`localStorage.setItem('loamwright.settings', JSON.stringify({ version: 3, renderDistance: 4, shadows: 'simple' }))`);
   await page.goto(URL_);
   await page.click('#btn-worlds');
   await page.click('#btn-new-world');

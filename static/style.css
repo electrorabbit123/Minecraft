@@ -3,6 +3,7 @@
  * Layout is fluid: sizes derive from the root font size (driven by the text-scale and UI-scale
  * settings), panels use max-width with viewport limits, and nothing assumes a resolution.
  */
+@font-face { font-family: "Pixelify Sans"; src: url(./pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 :root {
   --ui-scale: 1;
   --text-scale: 1;
@@ -49,7 +50,6 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 .panel h1 { margin: 0 0 0.25rem; font-size: 1.5rem; text-wrap: balance; }
 .panel h2 { margin: 0.75rem 0 0; font-size: 1.05rem; }
 .panel p { margin: 0; line-height: 1.45; }
-.title { text-align: center; align-items: stretch; }
 .logo { font-size: 2.6rem !important; letter-spacing: 0.04em; color: var(--accent); }
 .tagline, .hint, .version { color: var(--muted); font-size: 0.9rem; }
 .version { margin-top: 0.5rem !important; }
@@ -304,17 +304,6 @@ kbd { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.5rem; border: 1px sol
 :root:not(.high-contrast) .panel h2,
 :root:not(.high-contrast) .logo { text-shadow: var(--shadow-text); letter-spacing: 0.02em; }
 :root:not(.high-contrast) .logo { font-weight: 800; text-transform: uppercase; color: var(--accent); text-shadow: 3px 3px 0 #5a3a0a, 6px 6px 0 rgba(0, 0, 0, 0.45); }
-/* Outside a world, every menu. */
-:root:not(.high-contrast):not(.in-world) .screen,
-:root:not(.high-contrast) .screen-title,
-:root:not(.high-contrast) .screen-loading,
-:root:not(.high-contrast) .screen-error {
-  /* A field of soil-coloured tiles behind the menus. */
-  background:
-    linear-gradient(rgba(10, 8, 6, 0.55), rgba(10, 8, 6, 0.55)),
-    repeating-conic-gradient(#4a3524 0 25%, #3f2d1f 0 50%) 0 0 / 2.5rem 2.5rem;
-}
-
 /* Buttons: raised stone that lights up when hovered and sinks when pressed. */
 :root:not(.high-contrast) .btn,
 :root:not(.high-contrast) .tab,
@@ -654,3 +643,57 @@ kbd.pad-key { border-radius: 1rem; min-width: 1.6rem; text-align: center; }
 .profiler h3 { margin: 0 0 0.2rem; font-size: 0.78rem; }
 .profiler-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; align-items: start; }
 .profiler-tables div { display: flex; justify-content: space-between; padding: 0 0.2rem; background: linear-gradient(90deg, rgba(227, 169, 74, 0.4) var(--part), transparent var(--part)); }
+
+/* ---------- front page ---------- */
+.screen-title { padding: 0; background: #14181d; overflow: hidden auto; font-family: "Pixelify Sans", system-ui, sans-serif; }
+/* The game's own scenery turns slowly behind every menu outside a world (see ui/panorama.ts). */
+.panorama { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(#6d7f96, #b98f80 55%, #3d5a36 56%); }
+.panorama canvas { width: 100%; height: 100%; display: block; }
+:root.in-world:not(:has(.screen-loading, .screen-error)) .panorama, .high-contrast .panorama { display: none; }
+/* Soft light and dark edges, so text stays readable; the other menus dim the view further. */
+.panorama::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.28)); }
+:root:not(:has(.screen-title:not([hidden]))) .panorama::after { background: rgba(10, 12, 18, 0.45); backdrop-filter: blur(5px); }
+:root:not(.high-contrast):not(.in-world) .screen, :root:not(.high-contrast) .screen-title, :root:not(.high-contrast) .screen-loading, :root:not(.high-contrast) .screen-error { background: none; }
+.title { width: min(62rem, 100%); display: grid; justify-items: center; gap: clamp(1rem, 7vh, 4.5rem); padding: 1rem 1rem 3rem; }
+.title-logo { position: relative; margin: 0; width: min(46rem, 88vw, 110vh); line-height: 0; }
+.title-logo canvas { width: 100%; image-rendering: pixelated; }
+.splash { position: absolute; right: -1%; bottom: -8%; line-height: 1; white-space: nowrap; font-size: clamp(0.9rem, 2.6vw, 1.7rem); color: #ffe93b; text-shadow: 2px 2px 0 #4a4208; transform: rotate(-14deg); animation: splash 0.9s ease-in-out infinite alternate; }
+@keyframes splash { to { transform: rotate(-14deg) scale(1.06); } }
+.reduced-motion .splash { animation: none; }
+.title-buttons { display: grid; gap: 0.7rem; width: min(34rem, 78vw); }
+.title-buttons .btn { font-family: inherit; font-size: 1.35rem; font-weight: 500; padding: 0.45rem 0.75rem; }
+:root:not(.high-contrast) .screen-title .title-buttons .btn { border: 2px solid #000; border-radius: 0; background: #6d6d6d linear-gradient(100deg, rgba(255, 255, 255, 0.05) 0 30%, transparent 30% 55%, rgba(0, 0, 0, 0.05) 55% 80%, transparent 80%); box-shadow: inset 2px 2px 0 #aaa, inset -2px -3px 0 #4c4c4c; color: #fff; text-shadow: 2px 2px 0 #333; }
+:root:not(.high-contrast) .screen-title .title-buttons .btn:hover, :root:not(.high-contrast) .screen-title .title-buttons .btn:focus-visible { background-color: #7685b5; box-shadow: inset 2px 2px 0 #b9c5ea, inset -2px -3px 0 #46527c; }
+.title-row { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; margin-top: clamp(0.3rem, 3vh, 1.6rem); }
+.title-row .title-icon { position: absolute; top: 0; bottom: 0; right: calc(100% + 0.7rem); width: 2.9rem; padding: 0; }
+.title-row .title-icon:last-child { right: auto; left: calc(100% + 0.7rem); }
+.title-status { margin: 0; min-height: 1.4em; text-align: center; text-shadow: 2px 2px 0 #000; }
+.title-version, .title-tagline { position: absolute; bottom: 0.4rem; margin: 0; font-size: 1.05rem; text-shadow: 2px 2px 0 #000; }
+.title-version { left: 0.6rem; }
+.title-tagline { right: 0.6rem; }
+@media (max-width: 34rem) {
+  .title-tagline { display: none; }
+  .title-row .title-icon, .title-row .title-icon:last-child { position: static; width: auto; min-height: 2.75rem; }
+  .title-row .title-icon:first-child { order: 1; }
+  .title-row .title-icon:last-child { order: 2; }
+}
+
+/* ---------- skins ---------- */
+.screen-skins .panel { width: min(46rem, 100%); }
+.skin-editor { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; }
+.skin-editor > :last-child { flex: 1 1 18rem; display: grid; gap: 0.8rem; align-content: start; }
+.skin-preview { display: grid; justify-items: center; align-content: start; gap: 0.5rem; }
+.skin-figure, .inv-figure { background: #0c0b0a; border: 2px solid var(--stone-edge, #3a4551); image-rendering: pixelated; }
+.skin-figure { width: 11rem; height: 20rem; max-height: 48vh; object-fit: contain; cursor: grab; touch-action: none; }
+.skin-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: 0.4rem; }
+.skin-choice { display: grid; justify-items: center; gap: 0.2rem; padding: 0.4rem; }
+.skin-choice canvas { height: 5rem; image-rendering: pixelated; }
+.skin-choice[aria-pressed="true"] { outline: 3px solid #fff; outline-offset: -3px; }
+.skin-colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.4rem; }
+.skin-colours label { display: flex; align-items: center; gap: 0.5rem; }
+.skin-colours input { width: 3rem; height: 2.4rem; padding: 0.1rem; background: #121110; border: 2px solid var(--stone-edge, #3a4551); }
+
+/* ---------- the player in the inventory, and the off hand by the hotbar ---------- */
+.inv-figure { height: calc(4 * clamp(2.2rem, 7.4vw, 3rem) + 0.6rem); align-self: end; }
+.hotbar .slot.offhand { position: absolute; right: calc(100% + 0.6rem); bottom: 0.25rem; width: 3rem; }
+@media (max-width: 40rem) { .hotbar .slot.offhand { right: auto; left: 0; bottom: calc(100% + 0.4rem); } }

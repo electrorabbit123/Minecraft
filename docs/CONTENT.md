@@ -5,8 +5,8 @@ Written by `npm run report` from the game's data. It follows a survival player w
 | | Count |
 |---|---|
 | Blocks | 129 |
-| Items | 254 |
-| Recipes | 171 (and 22 brews, 3 flasks at a time) |
+| Items | 255 |
+| Recipes | 172 (and 22 brews, 3 flasks at a time) |
 | Creatures | 17 |
 | Biomes | 26 |
 | Dimensions | 3 |
@@ -229,6 +229,7 @@ None.
 | Scorchstone | breaking what you placed, treasure chests |
 | Seared Flank | smelting |
 | Shears | crafting |
+| Shield | crafting |
 | Shortbow | crafting, trading, treasure chests |
 | Signal Block | breaking what you placed, crafting |
 | Signal Lamp | breaking what you placed, crafting, trading |

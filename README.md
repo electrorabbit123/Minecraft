@@ -18,7 +18,7 @@ npm run serve        # then open http://127.0.0.1:5173/
 
 Controls (rebindable in Settings > Controls): WASD move, mouse look, Space jump (double-tap to fly),
 Shift crouch / fly down, Ctrl sprint, left click dig, right click place / use / put on armor, middle click pick block,
-1-9 / wheel hotbar, Q drop, E inventory (with a recipe book) or the creative item list, M map, V camera (behind, in front),
+1-9 / wheel hotbar, Q drop, F swap hands (the off hand works too), E inventory (with a recipe book) or the creative item list, M map, F5 or V camera (behind, in front),
 F8 smooth camera, T chat, / commands (Tab completes, Up brings back earlier lines), F3 debug overlay, F4 performance, F1 hide HUD, Esc pause.
 
 Controllers work too: press a button once the page is open. Left stick moves (click to sprint), right stick looks,

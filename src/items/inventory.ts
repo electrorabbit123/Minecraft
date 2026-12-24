@@ -323,7 +323,7 @@ export class Window {
         break;
       }
       case 'swap': {
-        if (!Number.isInteger(op.hotbar) || op.hotbar < 0 || op.hotbar >= PLAYER_HOTBAR) return fail('bad hotbar slot');
+        if (!Number.isInteger(op.hotbar) || op.hotbar < 0 || (op.hotbar >= PLAYER_HOTBAR && op.hotbar !== PLAYER_OFFHAND)) return fail('bad hotbar slot');
         const hb = this.slots.findIndex((r) => r.group === 'player' && r.container.size === 41 && r.index === op.hotbar);
         if (hb < 0 || hb === op.slot) return fail('no hotbar');
         const ref = this.slots[op.slot]!;

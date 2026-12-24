@@ -104,7 +104,7 @@ export const analyse = (): Completeness => {
     unobtainable: items.filter((i) => !got(i.id) && !creativeOnly(i.block)).map((i) => i.id),
     unreachableBlocks: [...c.blocks.defs.values()].filter((b) => !natural.has(b.id) && !placed.has(b.id) && !b.tags.has('dev') && !b.tags.has('noitem') && b.modelType !== 'none').map((b) => b.id),
     neverSpawn: [...c.creatures.defs.values()].filter((d) => !spawnable.has(d.id) && d.category !== 'vehicle' && d.id !== 'lw:player').map((d) => d.id),
-    useless: items.filter((i) => !i.block && !i.tool && !i.food && !i.fuel && !used.has(i.id) && !BREWS.some((b) => b.result === i.id) && !i.places && ![...i.tags].some((t) => /armor|arrow|fertilizer|fishing|dye|vehicle|bow|weapon|igniter|bucket|bed|rune/.test(t))).map((i) => i.id),
+    useless: items.filter((i) => !i.block && !i.tool && !i.food && !i.fuel && !used.has(i.id) && !BREWS.some((b) => b.result === i.id) && !i.places && ![...i.tags].some((t) => /armor|arrow|fertilizer|fishing|dye|vehicle|bow|weapon|shield|igniter|bucket|bed|rune/.test(t))).map((i) => i.id),
   };
 };
 

@@ -951,6 +951,7 @@
    ]
   }
  },
+ {"id": "lw:shield", "texture": "item_shield", "maxStack": 1, "tags": ["shield"], "durability": 336},
  {
   "id": "lw:shortbow",
   "texture": "item_shortbow",

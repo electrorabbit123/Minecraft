@@ -1,4 +1,5 @@
 /** Drives a real GameServer through the wire protocol, with a minimal client that mirrors the world. */
+import { SKINS } from '../src/entities/outfit.ts';
 import { PROTOCOL_VERSION, type ClientMessage, type MoveMsg, type ServerMessage, type WireStack } from '../src/net/protocol.ts';
 import { LoopbackEndpoint, createLoopbackPair } from '../src/net/transport.ts';
 import { InlineChunkSource } from '../src/server/chunkSource.ts';
@@ -129,7 +130,7 @@ export class TestClient {
   }
 
   hello(name = 'Tester', viewDistance = 2): void {
-    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: content().fingerprint, name, viewDistance, token: name.padEnd(16, '_') });
+    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: content().fingerprint, name, viewDistance, token: name.padEnd(16, '_'), skin: SKINS.frost });
   }
 
   /** Holds `block` in hotbar slot 0 (build mode) and places it, as the real client does. */

@@ -9,6 +9,8 @@ import type { WorldSummary } from '../../server/save/worldStorage.ts';
 import { COLOR_VISION, type ColorVision } from '../colorVision.ts';
 import type { Vocabulary } from '../completions.ts';
 import { padLabel } from '../gamepad.ts';
+import { SKINS, SKIN_PARTS, skinColour } from '../../entities/outfit.ts';
+import { drawLogo } from './logo.ts';
 import { commandBar } from './commandBar.ts';
 import type { CommandInfo } from '../../net/protocol.ts';
 import type { LoadStage } from '../game.ts';
@@ -64,6 +66,10 @@ export interface AppActions {
   nextCamera(): void;
   chatLines(): readonly string[];
   lastWorld(): string;
+  /** Draws a player with these colours, turned by `yaw` (0 faces the viewer). */
+  drawSkin(canvas: HTMLCanvasElement, skin: string, yaw: number): void;
+  /** Opens the player's own inventory (builders reach it from the block list). */
+  openInventory(): void;
   version(): string;
   /** The inventory window view (owned by the app; the screen only hosts it). */
   inventoryRoot(): HTMLElement;
@@ -100,7 +106,7 @@ export interface BookView {
   editable: boolean;
 }
 
-export type ScreenName = 'title' | 'worlds' | 'world' | 'create' | 'join' | 'settings' | 'pause' | 'credits' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
+export type ScreenName = 'title' | 'worlds' | 'world' | 'create' | 'join' | 'settings' | 'pause' | 'credits' | 'skins' | 'palette' | 'command' | 'loading' | 'error' | 'window' | 'death' | 'sleep' | 'stats' | 'advancements' | 'map' | 'sign' | 'book';
 
 /** General statistics in display order. */
 const STAT_ORDER = ['play_time', 'distance_walked', 'distance_sprinted', 'distance_swum', 'distance_flown', 'distance_fallen', 'jumps', 'blocks_placed', 'food_eaten', 'damage_taken', 'deaths', 'times_slept', 'trades'] as const;
@@ -238,9 +244,11 @@ export class Screens {
       case 'join':
         return this.join();
       case 'settings':
-        return this.settings();
+        return this.settings(arg as string | undefined);
       case 'pause':
         return this.pause();
+      case 'skins':
+        return this.skins();
       case 'credits':
         return this.credits();
       case 'palette':
@@ -360,21 +368,80 @@ export class Screens {
   }
 
   private title(): HTMLElement {
-    const last = this.actions.lastWorld();
+    const logo = el('canvas', { 'aria-hidden': 'true' });
+    drawLogo(logo, t('title.name'));
+    const status = el('p', { class: 'title-status', role: 'status' });
+    // Browsers only let a page close itself in some cases; otherwise say that it is safe to.
+    const quit = (): void => {
+      window.close();
+      setTimeout(() => (status.textContent = t('title.quit_hint')), 150);
+    };
+    const icon = (glyph: string, label: string, open: () => void): HTMLElement => el('button', { type: 'button', class: 'btn title-icon', text: glyph, title: t(label), 'aria-label': t(label), onclick: open });
     return el(
       'div',
       { 'aria-label': t('title.name') },
       el(
         'div',
-        { class: 'panel title' },
-        el('h1', { class: 'logo', text: t('title.name') }),
-        el('p', { class: 'tagline', text: t('title.tagline') }),
-        last ? button('title.continue', () => this.actions.playWorld(last), { variant: 'primary', id: 'btn-continue' }) : null,
-        button('title.worlds', () => this.open('worlds'), { variant: last ? undefined : 'primary', id: 'btn-worlds' }),
-        button('title.join', () => this.open('join'), { id: 'btn-join' }),
-        button('title.settings', () => this.open('settings'), { id: 'btn-settings' }),
-        button('title.credits', () => this.open('credits')),
-        el('p', { class: 'version', text: t('title.version', { version: this.actions.version() }) }),
+        { class: 'title' },
+        el('h1', { class: 'title-logo', 'aria-label': t('title.name') }, logo, el('span', { class: 'splash', 'aria-hidden': 'true', text: t(`title.splash.${Math.floor(Math.random() * 12)}`) })),
+        el(
+          'div',
+          { class: 'title-buttons' },
+          button('title.worlds', () => this.open('worlds'), { id: 'btn-worlds' }),
+          button('title.join', () => this.open('join'), { id: 'btn-join' }),
+          button('title.skins', () => this.open('skins'), { id: 'btn-skins' }),
+          el('div', { class: 'title-row' }, icon('i', 'title.credits', () => this.open('credits')), button('title.settings', () => this.open('settings'), { id: 'btn-settings' }), button('title.quit', quit, { id: 'btn-quit-game' }), icon('☺', 'settings.tab.accessibility', () => this.open('settings', 'settings.tab.accessibility'))),
+          status,
+        ),
+      ),
+      el('p', { class: 'title-version', text: `${t('title.name')} ${this.actions.version()}` }),
+      el('p', { class: 'title-tagline', text: t('title.tagline') }),
+    );
+  }
+
+  /** Choosing how the player looks: a ready-made skin, or a colour for each part. */
+  private skins(): HTMLElement {
+    const a = this.actions;
+    let yaw = 0.4;
+    let skin = a.settings().skin;
+    const big = el('canvas', { class: 'skin-figure', width: 132, height: 240, role: 'img', 'aria-label': t('skins.preview') });
+    const colours = SKIN_PARTS.map((part) => el('input', { type: 'color', id: `skin-${part}`, oninput: () => set(colours.map((c) => c.value.slice(1)).join('')) }));
+    const presets = Object.entries(SKINS).map(([name, value]) => {
+      const small = el('canvas', { width: 44, height: 80 });
+      a.drawSkin(small, value, 0.4);
+      return { value, button: el('button', { type: 'button', class: 'btn skin-choice', 'data-skin': name, onclick: () => set(value) }, small, el('span', { text: t(`skins.${name}`) })) };
+    });
+    const show = (): void => {
+      a.drawSkin(big, skin, yaw);
+      SKIN_PARTS.forEach((part, i) => (colours[i]!.value = `#${skinColour(skin, part)}`));
+      for (const p of presets) p.button.setAttribute('aria-pressed', String(p.value === skin));
+    };
+    const set = (value: string): void => {
+      skin = value;
+      a.updateSettings({ skin });
+      show();
+    };
+    const turn = (by: number): void => {
+      yaw += by;
+      a.drawSkin(big, skin, yaw);
+    };
+    big.addEventListener('pointerdown', (e) => big.setPointerCapture(e.pointerId));
+    big.addEventListener('pointermove', (e) => big.hasPointerCapture(e.pointerId) && turn(-e.movementX * 0.02));
+    show();
+    return this.panel(
+      'skins.title',
+      el('p', { class: 'hint', text: t('skins.hint') }),
+      el(
+        'div',
+        { class: 'skin-editor' },
+        el('div', { class: 'skin-preview' }, big, el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn', text: '◀', 'aria-label': t('skins.turn_left'), onclick: () => turn(0.5) }), el('button', { type: 'button', class: 'btn', text: '▶', 'aria-label': t('skins.turn_right'), onclick: () => turn(-0.5) }))),
+        el('div', {}, el('div', { class: 'skin-choices' }, ...presets.map((p) => p.button)), el('div', { class: 'skin-colours' }, ...SKIN_PARTS.map((part, i) => el('label', {}, colours[i]!, el('span', { text: t(`skins.part.${part}`) }))))),
+      ),
+      el(
+        'div',
+        { class: 'row' },
+        button('ui.done', () => this.back(), { variant: 'primary', id: 'btn-skin-done' }),
+        button('skins.random', () => set(SKIN_PARTS.map(() => Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0')).join('')), { id: 'btn-skin-random' }),
       ),
     );
   }
@@ -402,7 +469,8 @@ export class Screens {
       file.value = '';
       if (picked) void report(status, this.actions.importWorld(picked).then((name) => t('worlds.imported', { name })), refresh);
     } });
-    return this.panel('worlds.title', list, status, file, el('div', { class: 'row' }, button('worlds.create', () => this.open('create'), { variant: 'primary', id: 'btn-new-world' }), button('worlds.import', () => file.click(), { id: 'btn-import-world' }), button('ui.back', () => this.back(), { variant: 'quiet' })));
+    const last = this.actions.lastWorld();
+    return this.panel('worlds.title', last ? button('title.continue', () => this.actions.playWorld(last), { variant: 'primary', id: 'btn-continue' }) : null, list, status, file, el('div', { class: 'row' }, button('worlds.create', () => this.open('create'), { variant: 'primary', id: 'btn-new-world' }), button('worlds.import', () => file.click(), { id: 'btn-import-world' }), button('ui.back', () => this.back(), { variant: 'quiet' })));
   }
 
   private refreshWorlds: () => void = () => {};
@@ -704,13 +772,13 @@ export class Screens {
     };
     const search = el('input', { type: 'search', placeholder: t('palette.search'), 'aria-label': t('palette.search'), autofocus: true, oninput: () => render(search.value) });
     render('');
-    return this.panel('palette.title', el('p', { class: 'hint', text: t('palette.hint') }), search, count, grid, button('ui.close', () => {
+    return this.panel('palette.title', el('p', { class: 'hint', text: t('palette.hint') }), search, count, grid, el('div', { class: 'row' }, button('palette.inventory', () => this.actions.openInventory(), { id: 'btn-own-inventory' }), button('ui.close', () => {
       this.clear();
       this.actions.resume();
-    }, { variant: 'quiet' }));
+    }, { variant: 'quiet' })));
   }
 
-  private settings(): HTMLElement {
+  private settings(tab?: string): HTMLElement {
     const a = this.actions;
     const s = structuredClone(a.settings());
     const numeric = (key: NumericSetting, labelKey: string, format: (v: number) => string = String, hint?: string): HTMLElement => {
@@ -866,7 +934,7 @@ export class Screens {
       tabButtons.push(b);
       tablist.append(b);
     });
-    select(0);
+    select(Math.max(0, tabs.findIndex((x) => x.key === tab)));
     return this.panel('settings.title', el('p', { class: 'hint', text: t('settings.description') }), el('div', { class: 'settings-body' }, tablist, body), el('div', { class: 'row end' }, button('ui.done', () => this.back(), { variant: 'primary', id: 'btn-settings-done' })));
   }
 }

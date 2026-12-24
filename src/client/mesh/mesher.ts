@@ -16,7 +16,7 @@
  *   14  u8  ao          ambient occlusion 0..255 (255 = unoccluded)
  *   15  u8  flags       bits 0-2 face direction, 3 masked tint, 4 sway, 5 fluid surface
  *   16  u8  r, g, b     tint colour
- *   19  u8  (unused)
+ *   19  u8  corner of a merged quad (1..4), which the shader pushes out a hair; 0 otherwise
  */
 import { DIR_AXIS, DIR_X, DIR_Y, DIR_Z } from '../../core/coords.ts';
 import { FACE_U, FACE_V } from '../../blocks/faces.ts';
@@ -71,7 +71,7 @@ class QuadBuffer {
     this.u8 = new Uint8Array(next);
   }
 
-  vertex(x: number, y: number, z: number, layer: number, u: number, v: number, sky: number, block: number, ao: number, flags: number, r: number, g: number, b: number): void {
+  vertex(x: number, y: number, z: number, layer: number, u: number, v: number, sky: number, block: number, ao: number, flags: number, r: number, g: number, b: number, corner = 0): void {
     if ((this.verts + 1) * VERTEX_BYTES > this.buf.byteLength) this.grow();
     const o = this.verts * (VERTEX_BYTES / 2);
     const u16 = this.u16;
@@ -90,7 +90,7 @@ class QuadBuffer {
     u8[b8 + 4] = r;
     u8[b8 + 5] = g;
     u8[b8 + 6] = b;
-    u8[b8 + 7] = 255;
+    u8[b8 + 7] = corner;
     this.verts++;
   }
 
@@ -343,7 +343,7 @@ export const meshSection = (input: MeshInput, blocks: BlockRegistry, tints: Tint
               cornerTint(tint === TintType.GrassMasked ? TintType.Grass : tint, pos[0]!, pos[2]!);
             }
             const lk = (b >>> (k * 8)) & 0xff;
-            buf.vertex(pos[0]!, pos[1]!, pos[2]!, layer, tu, tv, lk >> 4, lk & 15, (ao4 >> (k * 2)) & 3, flags, rgb[0]!, rgb[1]!, rgb[2]!);
+            buf.vertex(pos[0]!, pos[1]!, pos[2]!, layer, tu, tv, lk >> 4, lk & 15, (ao4 >> (k * 2)) & 3, flags, rgb[0]!, rgb[1]!, rgb[2]!, layerKind === RenderLayer.Translucent ? 0 : k + 1);
           }
           i += w;
         }

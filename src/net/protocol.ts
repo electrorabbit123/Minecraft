@@ -15,11 +15,13 @@ import type { StackData } from '../items/items.ts';
 import type { RuneOffer } from '../items/runes.ts';
 import type { TradeView } from '../server/trading.ts';
 import { BOOK_PAGES, BOOK_PAGE_LENGTH, BOOK_TITLE_LENGTH, SIGN_LINES, SIGN_LINE_LENGTH, sanitizeBook, sanitizeSignLines, type BannerDesign } from '../items/decor.ts';
+import { PLAYER_OFFHAND } from '../items/inventory.ts';
+import { isSkin } from '../entities/outfit.ts';
 import { WORLD_LIMIT } from '../core/coords.ts';
 import { isValidId } from '../core/registry.ts';
 import type { GameMode } from '../physics/player.ts';
 
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 export const MAX_VIEW_DISTANCE = 16;
 export const MIN_VIEW_DISTANCE = 2;
 export const MAX_NAME_LENGTH = 24;
@@ -38,6 +40,8 @@ export interface HelloMsg {
   viewDistance: number;
   /** Proves ownership of the name on a dedicated server: a random secret kept per server address. */
   token?: string;
+  /** Colours of the player's skin (see entities/outfit.ts). */
+  skin?: string;
 }
 export interface MoveMsg {
   t: 'move';
@@ -68,6 +72,8 @@ export interface PlaceBlockMsg {
   hitY: number;
   /** Block identifier to place (build mode palette). */
   block: string;
+  /** With the item in the off hand. */
+  off?: boolean;
 }
 export interface ViewDistanceMsg {
   t: 'viewDistance';
@@ -111,6 +117,7 @@ export interface UseBlockMsg {
   x: number;
   y: number;
   z: number;
+  off?: boolean;
 }
 /**
  * Use (right click) the held item on its own: put on armor, or start / stop eating (eating needs
@@ -119,6 +126,11 @@ export interface UseBlockMsg {
 export interface UseItemMsg {
   t: 'useItem';
   state: 'start' | 'stop';
+  off?: boolean;
+}
+/** Swap what the two hands hold. */
+export interface SwapHandsMsg {
+  t: 'swapHands';
 }
 /** Come back to life after dying. */
 export interface RespawnMsg {
@@ -211,6 +223,7 @@ export type ClientMessage =
   | SelectMsg
   | UseBlockMsg
   | UseItemMsg
+  | SwapHandsMsg
   | RespawnMsg
   | LeaveBedMsg
   | AttackMsg
@@ -351,6 +364,8 @@ export interface CommandsMsg {
 }
 export interface ServerStatsMsg {
   t: 'stats';
+  /** Ticks run per second of real time (20 when the server keeps up). */
+  tps: number;
   tickMs: number;
   maxTickMs: number;
   loadedChunks: number;
@@ -430,6 +445,11 @@ export interface PlayerLookMsg {
   t: 'playerLook';
   id: number;
   held: string | null;
+  offhand: string | null;
+  /** Item ids worn on head, chest, legs and feet. */
+  armor: (string | null)[];
+  skin: string;
+  blocking: boolean;
   crouching: boolean;
   sleeping: boolean;
 }
@@ -719,7 +739,7 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       if (!isInt(raw.protocol, 0, 1e6) || !isStr(raw.content, 128) || !isCleanText(raw.name, MAX_NAME_LENGTH) || raw.name.trim().length === 0) return null;
       if (!isInt(raw.viewDistance, 1, 64)) return null;
       if (raw.token !== undefined && !isCleanText(raw.token, 64)) return null;
-      return { t: 'hello', protocol: raw.protocol, content: raw.content, name: raw.name.trim(), viewDistance: raw.viewDistance, ...(raw.token !== undefined ? { token: raw.token } : {}) };
+      return { t: 'hello', protocol: raw.protocol, content: raw.content, name: raw.name.trim(), viewDistance: raw.viewDistance, ...(raw.token !== undefined ? { token: raw.token } : {}), ...(isSkin(raw.skin) ? { skin: raw.skin } : {}) };
     case 'move':
       if (!isInt(raw.seq, 0, Number.MAX_SAFE_INTEGER) || !isInt(raw.ack, 0, Number.MAX_SAFE_INTEGER)) return null;
       if (!isNum(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isNum(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isNum(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
@@ -732,7 +752,7 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'place':
       if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
       if (!isInt(raw.face, 0, 5) || !isNum(raw.hitY, 0, 1) || !isValidId(raw.block)) return null;
-      return { t: 'place', x: raw.x, y: raw.y, z: raw.z, face: raw.face, hitY: raw.hitY, block: raw.block };
+      return { t: 'place', x: raw.x, y: raw.y, z: raw.z, face: raw.face, hitY: raw.hitY, block: raw.block, ...(raw.off === true ? { off: true } : {}) };
     case 'signText':
       if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
       if (!Array.isArray(raw.lines) || raw.lines.length > SIGN_LINES || !raw.lines.every((l) => typeof l === 'string' && l.length <= SIGN_LINE_LENGTH * 2)) return null;
@@ -763,12 +783,14 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
       return { t: 'select', slot: raw.slot };
     case 'use':
       if (!isInt(raw.x, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.z, -WORLD_LIMIT, WORLD_LIMIT) || !isInt(raw.y, -Y_LIMIT, Y_LIMIT)) return null;
-      return { t: 'use', x: raw.x, y: raw.y, z: raw.z };
+      return { t: 'use', x: raw.x, y: raw.y, z: raw.z, ...(raw.off === true ? { off: true } : {}) };
     case 'openInventory':
       return { t: 'openInventory' };
     case 'useItem':
       if (raw.state !== undefined && raw.state !== 'start' && raw.state !== 'stop') return null;
-      return { t: 'useItem', state: raw.state === 'stop' ? 'stop' : 'start' };
+      return { t: 'useItem', state: raw.state === 'stop' ? 'stop' : 'start', ...(raw.off === true ? { off: true } : {}) };
+    case 'swapHands':
+      return { t: 'swapHands' };
     case 'respawn':
       return { t: 'respawn' };
     case 'leaveBed':
@@ -793,7 +815,7 @@ export const validateClientMessage = (raw: unknown): ClientMessage | null => {
     case 'windowOp': {
       const ops = ['click', 'shift', 'swap', 'drop', 'collect', 'dropCursor', 'spread'];
       if (!isInt(raw.window, 0, 1e9) || typeof raw.op !== 'string' || !ops.includes(raw.op)) return null;
-      if (!isInt(raw.slot, -1, 255) || !isInt(raw.button, 0, 1) || !isInt(raw.hotbar, 0, 8) || typeof raw.all !== 'boolean') return null;
+      if (!isInt(raw.slot, -1, 255) || !isInt(raw.button, 0, 1) || !(isInt(raw.hotbar, 0, 8) || raw.hotbar === PLAYER_OFFHAND) || typeof raw.all !== 'boolean') return null;
       const msg: WindowOpMsg = { t: 'windowOp', window: raw.window, op: raw.op as WindowOpMsg['op'], slot: raw.slot, button: raw.button, hotbar: raw.hotbar, all: raw.all };
       if (raw.op === 'spread') {
         const slots = raw.slots;

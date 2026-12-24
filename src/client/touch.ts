@@ -138,12 +138,14 @@ export class TouchControls {
   }
 
   /** Makes the HUD hotbar tappable: a tap selects that slot. */
-  bindHotbar(hotbar: HTMLElement, select: (slot: number) => void): void {
+  bindHotbar(hotbar: HTMLElement, select: (slot: number) => void, swap: () => void): void {
     hotbar.addEventListener('pointerdown', (e) => {
       const slots = [...hotbar.children];
       const i = slots.findIndex((s) => s === e.target || s.contains(e.target as Node));
-      if (i < 0 || i > 8) return;
+      if (i < 0) return;
       e.preventDefault();
+      // The off hand's slot comes after the nine.
+      if (i > 8) return swap();
       // Directly, not as a buffered key press, so a tap during a slow frame is never dropped.
       select(i);
     });

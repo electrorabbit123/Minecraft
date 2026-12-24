@@ -10,7 +10,7 @@ import { isSpaceFree } from '../physics/collision.ts';
 import { AABB } from '../core/math.ts';
 import type { Random } from '../core/rng.ts';
 import type { GameContent } from '../content/content.ts';
-import { PLAYER_ARMOR_START, PLAYER_INVENTORY_SIZE } from '../items/inventory.ts';
+import { PLAYER_ARMOR_START, PLAYER_INVENTORY_SIZE, PLAYER_OFFHAND } from '../items/inventory.ts';
 import { cloneStack } from '../items/items.ts';
 import { applyWear } from '../items/mining.ts';
 import { isMortal, type GameMode } from '../physics/player.ts';
@@ -250,7 +250,7 @@ export class SurvivalSystem {
     // In creative there is no hunger, so nothing to eat for.
     if (!isMortal(p.mode) || !canEat(p.vitals, food)) return false;
     const total = food.eatTicks ?? 32;
-    p.eating = { slot: p.items.selected, item: held.item, done: this.tickCount + total, total };
+    p.eating = { slot: p.items.hand, item: held.item, done: this.tickCount + total, total };
     p.keepEating = true;
     return true;
   }
@@ -264,8 +264,8 @@ export class SurvivalSystem {
     const meal = p.eating!;
     p.eating = null;
     const held = p.items.held();
-    // Switching items, or the stack vanishing, cancels the meal.
-    if (p.items.selected !== meal.slot || !held || held.item !== meal.item) return;
+    // The stack may have vanished.
+    if (!held || held.item !== meal.item) return;
     const food = this.content.items.get(held.item)?.food;
     if (!food) return;
     eat(p.vitals, food);
@@ -288,8 +288,13 @@ export class SurvivalSystem {
       p.stats.add('play_time');
       if (!p.dead) {
         for (const fired of p.effects.tick()) this.periodicEffect(p, fired.id, fired.level);
-        if (p.eating && (p.items.selected !== p.eating.slot || p.items.held()?.item !== p.eating.item)) p.eating = null;
-        if (p.eating && this.tickCount >= p.eating.done) this.finishEating(p);
+        // Switching to another item cancels the meal.
+        if (p.eating && ((p.eating.slot !== PLAYER_OFFHAND && p.items.selected !== p.eating.slot) || p.items.inventory.slots[p.eating.slot]?.item !== p.eating.item)) p.eating = null;
+        if (p.eating && this.tickCount >= p.eating.done) {
+          p.items.usingOff = p.eating.slot === PLAYER_OFFHAND;
+          this.finishEating(p);
+          p.items.usingOff = false;
+        }
         // Munching: after the first few ticks, a bite every 4 ticks.
         else if (p.eating) {
           const elapsed = p.eating.total - (p.eating.done - this.tickCount);

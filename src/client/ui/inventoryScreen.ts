@@ -13,7 +13,7 @@ import { isFurnace } from '../../items/windows.ts';
 import { BREWS, EFFECT_INGREDIENTS, LONGER, STRONGER } from '../../machines/brewing.ts';
 import type { RecipeBook } from '../../crafting/recipes.ts';
 import type { ItemRegistry } from '../../items/items.ts';
-import { spreadPlan } from '../../items/inventory.ts';
+import { PLAYER_OFFHAND, spreadPlan } from '../../items/inventory.ts';
 import type { WindowMsg, WireStack } from '../../net/protocol.ts';
 import { t } from '../i18n.ts';
 import { el } from './dom.ts';
@@ -25,6 +25,8 @@ export interface InventoryActions {
   close(): void;
   /** Recipe book: fill the grid with a recipe (`all` = as many as possible). */
   fill(recipe: string, all: boolean): void;
+  /** Draws the player on a canvas, turned by `yaw`. */
+  drawPlayer(canvas: HTMLCanvasElement, yaw: number): void;
   /** Trade window: choose a villager's offer. */
   selectTrade(index: number): void;
 }
@@ -48,6 +50,9 @@ const SECTIONS: Record<WindowMsg['kind'], [string, number, string][]> = {
 
 export class InventoryView {
   readonly root: HTMLElement;
+  /** The player as they look now, turning toward the pointer. */
+  private readonly figure = el('canvas', { class: 'inv-figure', width: 88, height: 160, role: 'img', 'aria-label': t('inventory.figure') });
+  private figureYaw = 0.35;
   private readonly items: ItemRegistry;
   private readonly icons: BlockIcons;
   private readonly actions: InventoryActions;
@@ -85,6 +90,12 @@ export class InventoryView {
     this.root = el('div', { class: 'inventory', 'aria-label': t('inventory.title') });
     // Browsers repeat the last position when the layout changes; only real movement counts.
     this.root.addEventListener('mousemove', (e) => (e.movementX !== 0 || e.movementY !== 0) && this.moveCursor(e.clientX, e.clientY));
+    this.root.addEventListener('pointermove', (e) => {
+      if (this.kind !== 'player') return;
+      const r = this.figure.getBoundingClientRect();
+      this.figureYaw = Math.max(-1, Math.min(1, (r.left + r.width / 2 - e.clientX) / 350));
+      this.actions.drawPlayer(this.figure, this.figureYaw);
+    });
     this.root.addEventListener('mousedown', (e) => {
       // Clicking outside every panel throws the held stack.
       if (e.target === this.root && this.msg?.cursor) this.actions.op('dropCursor', -1, 0, 0, e.button === 0);
@@ -183,6 +194,7 @@ export class InventoryView {
       if (range === 'grid' || ((isFurnace(msg.kind) || msg.kind === 'kettle') && range === 'fuel') || (msg.kind === 'trade' && range === 'payment')) top.append(el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' }));
     }
     if (isFurnace(msg.kind) || msg.kind === 'kettle') top.append(this.gauges);
+    if (msg.kind === 'player') top.querySelector('.section-armor')!.after(this.figure);
     panel.append(top, bottom, el('p', { class: 'hint', text: t(msg.kind === 'trade' ? 'trade.hint' : msg.kind === 'runes' ? 'runes.hint' : msg.kind === 'kettle' ? 'kettle.hint' : 'inventory.hint') }));
     // Trade windows and rune tables show their choices where the recipe book would be.
     const choices = msg.kind === 'trade' || msg.kind === 'runes' || msg.kind === 'kettle';
@@ -304,6 +316,9 @@ export class InventoryView {
     } else if (e.code.startsWith('Arrow')) {
       this.moveFocus(e.code);
       e.preventDefault();
+    } else if (e.code === 'KeyF' && slot >= 0) {
+      this.actions.op('swap', slot, 0, PLAYER_OFFHAND);
+      e.preventDefault();
     } else if (e.code === 'KeyE') {
       this.actions.close();
       e.preventDefault();
@@ -390,6 +405,11 @@ export class InventoryView {
     this.slotEls.get(this.hovered)?.setAttribute('aria-description', lines.map((l) => l.textContent).join('. '));
   }
 
+  /** Draws the player again, after what they wear or hold changed. */
+  refreshFigure(): void {
+    if (this.kind === 'player') this.actions.drawPlayer(this.figure, this.figureYaw);
+  }
+
   update(msg: WindowMsg): void {
     if (this.kind !== msg.kind || !this.msg || this.msg.window !== msg.window) this.build(msg);
     this.msg = msg;
@@ -403,6 +423,7 @@ export class InventoryView {
     // While a stack is held, a finger on the slots drags it rather than scrolling the window.
     this.root.classList.toggle('holding', msg.cursor !== null);
     this.book.update(msg);
+    this.refreshFigure();
     this.renderGhost();
     this.renderDrag();
     if (msg.kind === 'trade' && msg.trade) this.renderOffers(msg.trade);

@@ -55,7 +55,7 @@ THIRD PARTY
 const entries: ZipEntry[] = [
   { name: 'Loamwright.html', data: await readFile(`${root}dist/Loamwright.html`) },
   { name: 'README.txt', data: text(windows(readme)) },
-  { name: 'THIRD-PARTY.txt', data: text(windows(`ws (https://github.com/websockets/ws)\n\n${await readFile(`${root}node_modules/ws/LICENSE`, 'utf8')}`)) },
+  { name: 'THIRD-PARTY.txt', data: Buffer.concat([text(windows(`ws (https://github.com/websockets/ws)\n\n${await readFile(`${root}node_modules/ws/LICENSE`, 'utf8')}`)), text('\n\n----\nThe menu font (in Loamwright.html and server/game):\n\n'), await readFile(`${root}static/pixelify-sans-LICENSE.txt`)]) },
   { name: 'server/start-server.bat', data: text(windows('@echo off\ncd /d "%~dp0"\nwhere node >nul 2>nul || (echo The server needs Node.js. Get it from https://nodejs.org and try again. & pause & exit /b 1)\nnode server.mjs %*\npause\n')) },
   { name: 'server/start-server.sh', data: text('#!/bin/sh\ncd "$(dirname "$0")" || exit 1\ncommand -v node >/dev/null || { echo "The server needs Node.js. Get it from https://nodejs.org and try again."; exit 1; }\nexec node server.mjs "$@"\n'), executable: true },
   ...server.outputFiles.map((f) => ({ name: `server/${f.path.replaceAll('\\', '/').split('/').pop()!}`, data: f.contents })),

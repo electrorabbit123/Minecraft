@@ -34,7 +34,11 @@ import { dirFromYaw, lookVector, DIR_NAMES, type Direction } from '../core/coord
 import { describeError } from '../core/errors.ts';
 import { getLogger, logHub } from '../core/log.ts';
 import { AABB, clamp, lerp } from '../core/math.ts';
-import { resolvePlacement } from '../blocks/placement.ts';
+import { PLAYER_ARMOR_START, PLAYER_OFFHAND } from '../items/inventory.ts';
+import { canEat } from '../survival/vitals.ts';
+import { DEFAULT_SKIN, type Outfit } from '../entities/outfit.ts';
+import { addHeld } from './render/figure.ts';
+import { FACING_STEP, resolvePlacement } from '../blocks/placement.ts';
 import type { DimensionDef, GameContent } from '../content/content.ts';
 import { MoveFlag, PROTOCOL_VERSION, type CommandInfo, type ClientMessage, type ServerMessage, type ServerStatsMsg, type VitalsMsg, type WindowMsg, type WireStack } from '../net/protocol.ts';
 import { SURVIVAL, levelOf, type Difficulty } from '../survival/vitals.ts';
@@ -107,6 +111,10 @@ export interface ClientCreature {
   /** Another player: their name, what they hold, and whether they crouch. */
   name?: string;
   held?: string | null;
+  offhand?: string | null;
+  armor?: (string | null)[];
+  skin?: string;
+  blocking?: boolean;
   crouching?: boolean;
   /** Distance moved since its last footstep. */
   stride?: number;
@@ -410,7 +418,7 @@ export class ClientGame {
       if (!this.closing && !this.ended) this.callbacks.onFatal('error.connection_lost', '');
     };
     this.endpoint.onMessage = (msg) => this.onServerMessage(msg);
-    this.endpoint.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: this.content.fingerprint, name: this.settings.playerName, viewDistance: this.settings.renderDistance, ...(token ? { token } : {}) });
+    this.endpoint.send({ t: 'hello', protocol: PROTOCOL_VERSION, content: this.content.fingerprint, name: this.settings.playerName, skin: this.settings.skin, viewDistance: this.settings.renderDistance, ...(token ? { token } : {}) });
     this.stage = 'terrain';
     this.running = true;
     this.lastFrame = performance.now();
@@ -860,7 +868,10 @@ export class ClientGame {
       }
       case 'playerLook': {
         const c = this.creatures.get(msg.id);
-        if (c) Object.assign(c, { held: msg.held, crouching: msg.crouching, sleeping: msg.sleeping });
+        if (c) {
+          const { t: _t, id: _id, ...look } = msg;
+          Object.assign(c, look);
+        }
         break;
       }
       case 'creatureMove': {
@@ -1145,8 +1156,11 @@ export class ClientGame {
       const id = blocks.defOf(state).id;
       const px = x + 0.5, pz = z + 0.5;
       if (id === 'lw:torch') {
-        this.puff(1, px, y + 0.72, pz, 0.02, 0.15, [255, 190, 70], 0.5, 0.05, -1, true);
-        this.puff(1, px, y + 0.8, pz, 0.03, 0.2, [70, 68, 66], 1.1, 0.04, -0.8);
+        // On a wall the flame hangs between the wall and the middle of the block.
+        const [ax, az] = FACING_STEP[blocks.getProperty(state, 'attach') ?? 'down'] ?? [0, 0];
+        const fx = px + ax * 0.2, fz = pz + az * 0.2, fy = ax || az ? 0.09 : 0;
+        this.puff(1, fx, y + fy + 0.72, fz, 0.02, 0.15, [255, 190, 70], 0.5, 0.05, -1, true);
+        this.puff(1, fx, y + fy + 0.8, fz, 0.03, 0.2, [70, 68, 66], 1.1, 0.04, -0.8);
       } else if (id === 'lw:fire') this.puff(2, px, y + 0.7, pz, 0.4, 0.4, [80, 76, 72], 1.4, 0.1, -1.5);
       else if (blocks.defOf(state).modelType === 'machine') this.puff(1, px, y + 1.05, pz, 0.2, 0.2, [110, 108, 105], 1.3, 0.07, -0.9);
       else if (id === 'lw:magma' && this.world.getState(x, y + 1, z) === blocks.airState) this.puff(1, px, y + 1, pz, 0.4, 2.2, [255, 130, 30], 0.9, 0.06, 7, true);
@@ -1154,7 +1168,7 @@ export class ClientGame {
       else if (id === 'lw:rune_table') this.puff(1, px, y + 1.1, pz, 0.35, 0.3, [130, 200, 255], 1.4, 0.035, -0.4, true);
     }
     if (this.rainLevel < 0.1) return;
-    for (let i = 0; i < Math.round(dt * 160 * this.rainLevel); i++) {
+    for (let i = 0; i < Math.round(dt * 260 * this.rainLevel); i++) {
       const x = camX + (Math.random() * 2 - 1) * 9, z = camZ + (Math.random() * 2 - 1) * 9;
       const chunk = this.world.getChunk(Math.floor(x / 16), Math.floor(z / 16));
       if (!chunk || this.content.biomes.get(chunk.biomes[((Math.floor(z) & 15) << 4) | (Math.floor(x) & 15)]!).precipitation !== 'rain') continue;
@@ -1201,8 +1215,14 @@ export class ClientGame {
     const swing = clamp((now - this.me.attackAt) / 260, 0, 1);
     const sway = still ? 0 : this.me.walk;
     const drawn = this.drawingSince !== null ? 0.12 : 0;
-    const light = this.world.getLight(Math.floor(camX), Math.floor(camY), Math.floor(camZ));
-    buildHand(m, this.content.blocks, this.content.items, this.layerOf, { item, swing: swing < 1 ? swing : 0, lowered: still ? 0 : 1 - clamp((now - this.handSince) / 180, 0, 1), swayX: Math.sin(this.me.walkPhase) * 0.02 * sway - drawn, swayY: -Math.abs(Math.cos(this.me.walkPhase)) * 0.025 * sway + drawn }, light);
+    const around = this.world.getLight(Math.floor(camX), Math.floor(camY), Math.floor(camZ));
+    const light = (around & 0xf0) | Math.max(around & 15, Math.round(this.heldLight() * 15));
+    // A raised shield comes up toward the middle.
+    const raised = this.shieldUp ? 0.22 : 0;
+    const offhand = this.inventory[PLAYER_OFFHAND]?.item ?? null;
+    const bob = Math.sin(this.me.walkPhase) * 0.02 * sway, dip = -Math.abs(Math.cos(this.me.walkPhase)) * 0.025 * sway;
+    if (offhand) buildHand(m, this.content.blocks, this.content.items, this.layerOf, { item: offhand, swing: 0, lowered: 0, swayX: bob + (this.usingOff ? raised : 0), swayY: dip + (this.usingOff ? raised : 0), left: true, skin: this.settings.skin }, light);
+    buildHand(m, this.content.blocks, this.content.items, this.layerOf, { item, swing: swing < 1 ? swing : 0, lowered: still ? 0 : 1 - clamp((now - this.handSince) / 180, 0, 1), swayX: bob - drawn - (this.usingOff ? 0 : raised), swayY: dip + drawn + (this.usingOff ? 0 : raised), skin: this.settings.skin }, light);
   }
 
   private nextAmbientAt = 0;
@@ -1252,6 +1272,7 @@ export class ClientGame {
     for (let i = 0; i < 9; i++) if (input.consumePress(`hotbar_${i + 1}` as 'hotbar_1', now)) this.selectSlot(i);
     const wheel = input.takeWheel() + (input.consumePress('hotbar_next', now) ? 1 : 0) - (input.consumePress('hotbar_prev', now) ? 1 : 0);
     if (wheel !== 0) this.selectSlot((((this.selectedSlot + wheel) % 9) + 9) % 9);
+    if (input.consumePress('swap_hands', now) && this.mode !== 'spectate') this.swapHands();
     if (input.consumePress('drop', now) && this.mode !== 'spectate') this.endpoint?.send({ t: 'dropHeld', all: input.isDown('sprint') });
 
     const attackPressed = input.consumePress('attack', now);
@@ -1259,6 +1280,8 @@ export class ClientGame {
     const pickPressed = input.consumePress('pick_block', now);
     const hit = this.target;
     if (this.mode === 'spectate' || this.dead) return;
+    // Behind a raised shield there is no swinging.
+    if (attackPressed && this.shieldUp) return;
     if (attackPressed) this.me.attackAt = now;
     if (attackPressed && this.targetCreature) {
       this.endpoint?.send({ t: 'attack', id: this.targetCreature.id });
@@ -1269,17 +1292,19 @@ export class ClientGame {
       return;
     }
     // Rafts and fishing poles act on a single click.
-    const heldTags = items.get(this.heldStack()?.item ?? '')?.tags;
+    const { stack: held, off } = this.inUse();
+    const hand = off ? { off } : {};
+    const heldDef = items.get(held?.item ?? '');
+    const heldTags = heldDef?.tags;
     // Hoes and compost act on the block looked at.
-    const heldTool = items.get(this.heldStack()?.item ?? '')?.tool;
+    const heldTool = heldDef?.tool;
     if (usePressed && hit && ((heldTool && heldTool.type === 'hoe') || heldTags?.has('fertilizer') || heldTags?.has('igniter'))) {
-      this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z });
+      this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z, ...hand });
       return;
     }
-    if (usePressed && heldTags?.has('book') && !(hit && (blocks.defOf(hit.state).interaction || blocks.defOf(hit.state).blockEntity) && !input.isDown('crouch'))) {
-      const held = this.heldStack()!;
-      const book = held.data?.book;
-      this.callbacks.onOpenBook({ pages: book?.pages ?? [''], title: book?.title, author: book?.author, editable: held.item === 'lw:notebook' });
+    if (usePressed && !off && heldTags?.has('book') && !(hit && (blocks.defOf(hit.state).interaction || blocks.defOf(hit.state).blockEntity) && !input.isDown('crouch'))) {
+      const book = held!.data?.book;
+      this.callbacks.onOpenBook({ pages: book?.pages ?? [''], title: book?.title, author: book?.author, editable: held!.item === 'lw:notebook' });
       return;
     }
     const pointingAtWindow = hit !== null && (() => {
@@ -1287,30 +1312,34 @@ export class ClientGame {
       return (d.interaction !== '' || d.blockEntity !== '') && !input.isDown('crouch');
     })();
     if (usePressed && heldTags && !pointingAtWindow && ['fishing_pole', 'vehicle', 'bucket', 'bucket_full', 'flask'].some((x) => heldTags.has(x))) {
-      this.endpoint?.send({ t: 'useItem', state: 'start' });
+      this.endpoint?.send({ t: 'useItem', state: 'start', ...hand });
       return;
     }
     // Eating: hold the use button with food in hand (unless pointing at a block with a window).
-    const heldFood = items.get(this.heldStack()?.item ?? '')?.food;
-    const heldBow = !!items.get(this.heldStack()?.item ?? '')?.tags.has('bow');
+    const heldFood = heldDef?.food;
+    const heldBow = !!heldTags?.has('bow');
+    const heldShield = !!heldTags?.has('shield');
     const hasArrows = this.mode === 'build' || this.inventory.some((st) => st && items.get(st.item)?.tags.has('arrow'));
-    const wantEat = ((!!heldFood && isMortal(this.mode)) || (heldBow && hasArrows)) && input.isDown('use') && !pointingAtWindow;
+    const wantEat = ((!!heldFood && isMortal(this.mode)) || (heldBow && hasArrows) || heldShield) && input.isDown('use') && !pointingAtWindow;
     if (wantEat && !this.eatingRequested && (usePressed || input.isDown('use'))) {
       this.eatingRequested = true;
       this.drawingSince = heldBow ? now : null;
-      this.endpoint?.send({ t: 'useItem', state: 'start' });
+      this.shieldUp = heldShield;
+      this.usingOff = off;
+      this.endpoint?.send({ t: 'useItem', state: 'start', ...hand });
     } else if (!wantEat && this.eatingRequested) {
       this.eatingRequested = false;
       this.drawingSince = null;
-      this.endpoint?.send({ t: 'useItem', state: 'stop' });
+      this.shieldUp = false;
+      this.endpoint?.send({ t: 'useItem', state: 'stop', ...(this.usingOff ? { off: true } : {}) });
     }
     if (wantEat) return;
     // Using a held piece of armor puts it on (swapping with whatever was worn), unless the target
     // is a block with its own window.
-    if (usePressed && items.get(this.heldStack()?.item ?? '')?.armor) {
+    if (usePressed && heldDef?.armor) {
       const targetDef = hit ? blocks.defOf(hit.state) : null;
       if (!targetDef || !(targetDef.interaction || targetDef.blockEntity) || input.isDown('crouch')) {
-        this.endpoint?.send({ t: 'useItem', state: 'start' });
+        this.endpoint?.send({ t: 'useItem', state: 'start', ...hand });
         return;
       }
     }
@@ -1347,16 +1376,15 @@ export class ClientGame {
     // Blocks with a window open it, unless crouching (which lets you place against them).
     const targetDef = blocks.defOf(hit.state);
     if ((targetDef.interaction || targetDef.blockEntity) && !input.isDown('crouch')) {
-      if (usePressed) this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z });
+      if (usePressed) this.endpoint?.send({ t: 'use', x: hit.x, y: hit.y, z: hit.z, ...hand });
       return;
     }
-    const held = this.heldStack();
-    const def = held ? blocks.defs.get(items.get(held.item)?.block ?? '') : undefined;
+    const def = blocks.defs.get(heldDef?.block ?? '');
     if (!def) return;
     const hitY = clamp(hit.hitY - hit.y, 0, 1);
     // Beds and doors cover two cells chosen by the server; ask without predicting.
     if (def.modelType === 'bed' || def.modelType === 'door') {
-      this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
+      this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id, ...hand });
       return;
     }
     if (this.mode === 'adventure') return;
@@ -1372,7 +1400,7 @@ export class ClientGame {
     this.world.setState(result.x, result.y, result.z, result.state);
     this.blockSound('place', result.state);
     this.me.attackAt = now;
-    this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id });
+    this.endpoint?.send({ t: 'place', x: hit.x, y: hit.y, z: hit.z, face: hit.face, hitY, block: def.id, ...hand });
   }
 
   /** Survival digging, advanced once per simulation tick so its timing matches the server's. */
@@ -1427,6 +1455,48 @@ export class ClientGame {
 
   heldStack(): WireStack | null {
     return this.inventory[this.selectedSlot] ?? null;
+  }
+
+  /** The shield is raised, and whether the item in use is the one in the off hand. */
+  private shieldUp = false;
+  private usingOff = false;
+
+  /** The item the use button works with: the main hand's, or the off hand's if the main one has no use. */
+  private inUse(): { stack: WireStack | null; off: boolean } {
+    const { items } = this.content;
+    const main = this.heldStack();
+    // Once started, a use stays with its hand.
+    if (this.eatingRequested) return { stack: this.usingOff ? (this.inventory[PLAYER_OFFHAND] ?? null) : main, off: this.usingOff };
+    const usable = (s: WireStack | null | undefined): boolean => {
+      const d = s ? items.get(s.item) : undefined;
+      if (!d) return false;
+      if (d.food) return isMortal(this.mode) && (!this.vitals || canEat(this.vitals, d.food));
+      return !!d.block || !!d.armor || d.tool?.type === 'hoe' || ['bow', 'shield', 'fertilizer', 'igniter', 'dye', 'book', 'fishing_pole', 'vehicle', 'bucket', 'bucket_full', 'flask'].some((x) => d.tags.has(x));
+    };
+    const second = this.inventory[PLAYER_OFFHAND] ?? null;
+    return !usable(main) && usable(second) ? { stack: second, off: true } : { stack: main, off: false };
+  }
+
+  swapHands(): void {
+    this.endpoint?.send({ t: 'swapHands' });
+  }
+
+  /** What the player wears and carries on the arm. */
+  outfit(): Outfit {
+    return { skin: this.settings.skin, armor: this.inventory.slice(PLAYER_ARMOR_START, PLAYER_ARMOR_START + 4).map((s) => s?.item ?? null), shield: this.holdsShield(this.inventory[PLAYER_OFFHAND]?.item) ? 'carried' : 'none' };
+  }
+
+  private holdsShield(item: string | null | undefined): boolean {
+    return !!item && this.content.items.get(item)?.tags.has('shield') === true;
+  }
+
+  /** Light given off by what is in either hand, 0..1. */
+  private heldLight(): number {
+    const { blocks, items } = this.content;
+    return Math.max(0, ...[this.heldStack(), this.inventory[PLAYER_OFFHAND]].map((s) => {
+      const def = blocks.defs.get((s && items.get(s.item)?.block) || '');
+      return def ? blocks.emission[def.defaultState]! / 15 : 0;
+    }));
   }
 
   selectSlot(slot: number): void {
@@ -1576,7 +1646,7 @@ export class ClientGame {
   /** The food this player is eating right now, or null. */
   eatingItem(): string | null {
     if (!this.eatingRequested || !this.vitals || this.vitals.eating <= 0 || !isMortal(this.mode)) return null;
-    const held = this.heldStack();
+    const held = this.inUse().stack;
     return held && this.content.items.get(held.item)?.food ? held.item : null;
   }
 
@@ -1647,6 +1717,10 @@ export class ClientGame {
     m.z = m.pz = z;
     m.yaw = m.pyaw = this.body.yaw;
     m.held = this.heldStack()?.item ?? null;
+    m.offhand = this.inventory[PLAYER_OFFHAND]?.item ?? null;
+    m.armor = this.outfit().armor as (string | null)[];
+    m.skin = this.settings.skin;
+    m.blocking = this.shieldUp;
     m.crouching = this.body.crouching;
     m.sleeping = this.sleeping !== null;
   }
@@ -1734,6 +1808,7 @@ export class ClientGame {
     const chunk = this.world.getChunk(Math.floor(bx / 16), Math.floor(bz / 16));
     if (chunk) {
       const biome = this.content.biomes.get(chunk.biomes[((bz & 15) << 4) | (bx & 15)]!);
+      this.precipitation = biome.precipitation;
       const k = 1 - Math.exp(-dt / 900);
       for (let i = 0; i < 3; i++) {
         this.skyColor[i] = lerp(this.skyColor[i]!, biome.skyColor[i]! / 255, k);
@@ -1811,6 +1886,9 @@ export class ClientGame {
       reducedMotion: this.settings.reducedMotion,
       highContrast: this.settings.highContrast,
       shadows: this.settings.shadows === 'full',
+      wet: this.wetness,
+      heldLight: this.mode === 'spectate' ? 0 : this.heldLight(),
+      rain: this.precipitation === 'none' ? 0 : this.rainLevel,
       fancyWater: this.settings.fancyWater,
       ambientOcclusion: this.settings.ambientOcclusion,
       clouds: this.settings.clouds && this.dim.sky.mode !== 'fixed' ? 0.42 + 0.33 * this.rainLevel : 0,
@@ -1833,6 +1911,10 @@ export class ClientGame {
   /** 0 clear .. 1 raining, eased so weather rolls in and out over a few seconds. */
   rainLevel = 0;
   private thunderLevel = 0;
+  /** What falls from the sky where the camera is. */
+  private precipitation: 'none' | 'rain' | 'snow' = 'none';
+  /** 0 dry .. 1 soaked ground. It takes longer to dry than to get wet. */
+  private wetness = 0;
   private nextFlashAt = 0;
   private flashUntil = 0;
 
@@ -1842,6 +1924,8 @@ export class ClientGame {
     this.rainLevel += ((this.weather === 'clear' ? 0 : 1) - this.rainLevel) * k;
     this.thunderLevel += ((this.weather === 'thunder' ? 1 : 0) - this.thunderLevel) * k;
     const r = this.rainLevel;
+    const soak = this.precipitation === 'rain' ? r : 0;
+    this.wetness += (soak - this.wetness) * (1 - Math.exp(-dt / (soak > this.wetness ? 4000 : 15000)));
     if (r < 0.001) return;
     const dim = 1 - 0.3 * r - 0.25 * this.thunderLevel;
     sky.skyLight *= dim;
@@ -1909,13 +1993,8 @@ export class ClientGame {
       const swing = now - c.attackAt < 350 ? Math.sin(((now - c.attackAt) / 350) * Math.PI) : 0;
       // Bosses and their crystals glow: they must stand out against a night sky.
       const block = c.def.boss || c.def.stationary ? 15 : light & 15;
-      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200, lying: c.sleeping === true }, light >> 4, block);
-      if (c.held && !c.sleeping && dying === 0) {
-        // In the right hand, a little in front of the body.
-        const cos = Math.cos(yaw), sin = Math.sin(yaw);
-        const hx = 0.36, hz = -0.3 - swing * 0.25;
-        addItemEntity(em, this.content.blocks, this.content.items, this.layerOf, c.held, 1, x + hx * cos - hz * sin, y + 0.55 + swing * 0.35, z + hx * sin + hz * cos, 0, 0, cameraBasis(this.camYaw, 0).right, light >> 4, block);
-      }
+      addCreature(em, c.def, this.layerOf, { x, y, z, yaw, walkPhase: c.walkPhase, walk: this.settings.reducedMotion ? 0 : c.walk, time, hurt: now - c.hurtAt < 300, dying, airborne, swing, scale: c.baby ? 0.55 : 1, love: now - c.loveAt < 1200, lying: c.sleeping === true, ...(self || c.name ? { outfit: { skin: c.skin ?? DEFAULT_SKIN, armor: c.armor ?? [], shield: c.blocking ? 'raised' : this.holdsShield(c.offhand) ? 'carried' : 'none' } } : {}) }, light >> 4, block);
+      if (!c.sleeping && dying === 0) addHeld(em, { blocks: this.content.blocks, items: this.content.items, layerOf: this.layerOf }, c.held ?? null, c.offhand ?? null, x, y, z, yaw, swing, cameraBasis(this.camYaw, 0).right, light >> 4, block);
     }
     // Projectiles: a thin shaft pointing along its flight.
     for (const pr of this.projectiles.values()) {
@@ -1951,7 +2030,7 @@ export class ClientGame {
   }
 
   /** Rain or snow streaks in the columns around the camera that are open to the sky. */
-  private buildWeather(em: DynamicMeshBuilder, camX: number, camY: number, camZ: number, now: number): void {
+  private buildWeather(om: DynamicMeshBuilder, camX: number, camY: number, camZ: number, now: number): void {
     const level = this.rainLevel;
     if (level < 0.02) return;
     const rainLayer = this.layerOf.get('weather_rain');
@@ -1959,7 +2038,9 @@ export class ClientGame {
     if (rainLayer === undefined || snowLayer === undefined) return;
     const right = cameraBasis(this.camYaw, 0).right;
     const time = now / 1000;
-    const R = 10;
+    const R = 13;
+    // The wind leans the rain; both ends of a streak sit on its slanted path.
+    const lean = 0.1 + 0.12 * this.thunderLevel;
     const cx = Math.floor(camX);
     const cz = Math.floor(camZ);
     for (let dz = -R; dz <= R; dz++) {
@@ -1970,7 +2051,7 @@ export class ClientGame {
         const z = cz + dz;
         // A stable per-column hash: which columns have a streak, and its phase.
         const h = (Math.imul(x, 73856093) ^ Math.imul(z, 19349663)) >>> 0;
-        if ((h & 1023) / 1024 > level * 0.4) continue;
+        if ((h & 1023) / 1024 > level * (this.thunderLevel > 0.5 ? 1 : 0.8)) continue;
         const chunk = this.world.getChunk(Math.floor(x / 16), Math.floor(z / 16));
         if (!chunk) continue;
         const biome = this.content.biomes.get(chunk.biomes[((z & 15) << 4) | (x & 15)]!);
@@ -1980,27 +2061,47 @@ export class ClientGame {
         const bottom = Math.max(ground, Math.floor(camY) - 8);
         if (bottom >= top) continue;
         const snow = biome.precipitation === 'snow';
-        const speed = snow ? 0.6 : 5.5;
+        // Drops fall at slightly different speeds, so the curtain never looks like one sheet.
+        const speed = snow ? 0.6 : 5 + ((h >>> 5) & 7) * 0.25;
         const phase = ((h >>> 10) & 1023) / 1024;
         const v0 = (((phase - time * speed) % 1) + 1) % 1;
-        const height = top - bottom;
+        const height = (top - bottom) / (snow ? 1 : 2);
         const px = x + 0.5 + (((h >>> 20) & 15) / 16 - 0.5) * 0.6;
         const pz = z + 0.5 + (((h >>> 24) & 15) / 16 - 0.5) * 0.6;
         // A narrow quad, so the streaks in the texture are thin lines rather than bars.
-        const w = snow ? 0.3 : 0.12;
+        const w = snow ? 0.3 : 0.25;
+        const slant = snow ? 0 : (top - bottom) * lean;
         const rx = right[0]! * w;
         const rz = right[2]! * w;
         const light = this.world.getLight(x, Math.max(bottom, Math.floor(camY)), z);
-        em.quad(
-          [px - rx, bottom, pz - rz, px + rx, bottom, pz + rz, px + rx, top, pz + rz, px - rx, top, pz - rz],
+        // Rain takes the colour of the sky behind it.
+        om.quad(
+          [px - rx, bottom, pz - rz, px + rx, bottom, pz + rz, px + rx + slant, top, pz + rz, px - rx + slant, top, pz - rz],
           [0, v0 + height, 1, v0 + height, 1, v0, 0, v0],
           snow ? snowLayer : rainLayer,
           light >> 4,
           light & 15,
           1,
-          [255, 255, 255],
+          snow ? [255, 255, 255] : [235, 242, 250],
         );
       }
+    }
+    // Rings where drops land. Each lives a moment; its place comes from its number and its turn.
+    const ring = this.layerOf.get('weather_splash');
+    if (ring === undefined || this.precipitation !== 'rain') return;
+    const { blocks } = this.content;
+    for (let i = 0; i < 90 * level; i++) {
+      const t = time * 2.4 + i * 0.37;
+      const h = Math.imul(Math.floor(t) * 97 + i, 2654435761) >>> 0;
+      const x = camX + ((h & 1023) / 1023 - 0.5) * 18, z = camZ + (((h >>> 10) & 1023) / 1023 - 0.5) * 18;
+      const bx = Math.floor(x), bz = Math.floor(z);
+      const by = this.world.getHeight(bx, bz);
+      const state = this.world.getState(bx, by, bz);
+      const water = blocks.fluid[state] === 1;
+      if (Math.abs(by - camY) > 12 || (!water && blocks.opaque[state] !== 1)) continue;
+      const y = by + (water ? 0.9 : 1.01), s = (0.05 + 0.16 * (t % 1)) * (water ? 1.5 : 1);
+      const light = this.world.getLight(bx, by + 1, bz);
+      om.quad([x - s, y, z + s, x + s, y, z + s, x + s, y, z - s, x - s, y, z - s], [0, 1, 1, 1, 1, 0, 0, 0], ring, light >> 4, light & 15, 1, [205, 220, 240]);
     }
   }
 
@@ -2026,7 +2127,6 @@ export class ClientGame {
     this.buildCreatures(em, camX, camY, camZ, now, dt);
     this.buildSlides(em, now);
     this.chests.update(dt, this.settings.reducedMotion);
-    this.buildWeather(em, camX, camY, camZ, now);
     this.emit(dt, camX, camY, camZ);
     this.particles.update(dt, (x, y, z) => blocks.solid[this.world.getState(Math.floor(x), Math.floor(y), Math.floor(z))] === 1);
     const basis = cameraBasis(this.camYaw, this.view === 'front' ? -this.body.pitch : this.body.pitch);
@@ -2035,6 +2135,7 @@ export class ClientGame {
     this.chests.build(em, camX, camY, camZ, Math.min(120, this.settings.renderDistance * 16), (x, y, z) => this.world.getLight(x, y, z));
     const om = this.overlayMesh;
     om.reset(camX, camY, camZ);
+    this.buildWeather(om, camX, camY, camZ, now);
     // Real shadows cover the same ground; where the device cannot do them, these stand in.
     if (this.settings.shadows === 'simple' || (this.settings.shadows === 'full' && this.renderer.limited)) this.buildBlobs(om, camX, camZ);
     const dig = this.digProgress();

@@ -46,11 +46,12 @@ export const canSurvive = (blocks: BlockRegistry, world: BlockReader, x: number,
     const [dx, dz] = FACING_STEP[blocks.getProperty(state, 'facing') ?? 'north']!;
     if (blocks.opaque[world.getState(x - dx, y, z - dz)] !== 1) return false;
   }
-  // Switches and signal torches need the solid block they are fixed to.
-  if (def.modelType === 'lever' || def.modelType === 'button' || def.modelType === 'signal_torch') {
+  // Switches and torches need the solid block they are fixed to.
+  if (def.modelType === 'torch' || def.modelType === 'lever' || def.modelType === 'button' || def.modelType === 'signal_torch') {
     const a = blocks.getProperty(state, 'attach') ?? 'down';
     const [ax, ay, az] = ATTACH_STEP[a]!;
     if (blocks.opaque[world.getState(x + ax, y + ay, z + az)] !== 1) return false;
+    if (a !== 'down') return true;
   }
   // Signs and banners: on a wall they need the block behind them; standing, the block below.
   if (def.modelType === 'sign' || def.modelType === 'banner') {
@@ -125,10 +126,10 @@ export const resolvePlacement = (blocks: BlockRegistry, world: BlockReader, inpu
       // Only on the side of a block, facing out from it.
       if (face === Dir.Up || face === Dir.Down) return null;
       state = blocks.withProperty(state, 'facing', DIR_NAMES[face]!);
-    } else if (def.modelType === 'lever' || def.modelType === 'button' || def.modelType === 'signal_torch') {
+    } else if (def.modelType === 'torch' || def.modelType === 'lever' || def.modelType === 'button' || def.modelType === 'signal_torch') {
       // Fixed to the face that was clicked: the support is back the way the face points.
       const attach = DIR_NAMES[DIR_OPPOSITE[face]!]!;
-      if (def.modelType === 'signal_torch' && attach === 'up') return null;
+      if (def.modelType !== 'lever' && def.modelType !== 'button' && attach === 'up') return null;
       state = blocks.withProperty(state, 'attach', attach);
     } else if (def.modelType === 'relay' || def.modelType === 'comparator' || def.modelType === 'latch') {
       // Signals run away from the player.

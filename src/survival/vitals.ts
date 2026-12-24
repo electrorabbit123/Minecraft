@@ -180,7 +180,7 @@ export interface FoodInfo {
   eatTicks?: number;
 }
 
-export const canEat = (v: Vitals, food: FoodInfo): boolean => food.alwaysEdible === true || v.food < SURVIVAL.maxFood;
+export const canEat = (v: Pick<Vitals, 'food'>, food: FoodInfo): boolean => food.alwaysEdible === true || v.food < SURVIVAL.maxFood;
 
 export const eat = (v: Vitals, food: FoodInfo): void => {
   v.food = Math.min(SURVIVAL.maxFood, v.food + food.nutrition);

@@ -12,7 +12,7 @@ import { tradeWindow, type Trading } from './trading.ts';
 import type { VillagerState } from './creatureSystem.ts';
 import { blockToChunk, chunkKey, lookVector } from '../core/coords.ts';
 import type { GameContent } from '../content/content.ts';
-import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
+import { Container, PLAYER_ARMOR_START, PLAYER_HOTBAR, PLAYER_OFFHAND, addToPlayer, createPlayerInventory, type InventoryOp } from '../items/inventory.ts';
 import { ARMOR_SLOTS, armorTotals, cloneStack, type ItemStack } from '../items/items.ts';
 import { chestWindow, furnaceWindow, isFurnace, kettleWindow, playerWindow, runeWindow, workbenchWindow, type WindowLayout } from '../items/windows.ts';
 import type { Window } from '../items/inventory.ts';
@@ -43,6 +43,8 @@ export class PlayerItemState {
   readonly grid2 = new Container(4);
   readonly grid3 = new Container(9);
   selected = 0;
+  /** While a message about the off hand is handled, that is the hand whose item is used. */
+  usingOff = false;
   readonly windows = new Map<number, OpenWindow>();
   nextWindowId = 1;
   inventoryDirty = true;
@@ -58,8 +60,13 @@ export class PlayerItemState {
     };
   }
 
+  /** The slot of the hand in use. */
+  get hand(): number {
+    return this.usingOff ? PLAYER_OFFHAND : this.selected;
+  }
+
   held(): ItemStack | null {
-    return this.inventory.slots[this.selected] ?? null;
+    return this.inventory.slots[this.hand] ?? null;
   }
 }
 
@@ -105,14 +112,23 @@ export class ItemSystem {
     const held = p.items.held();
     if (!held) return;
     const n = all ? held.count : 1;
-    p.items.inventory.slots[p.items.selected] = held.count > n ? { ...held, count: held.count - n } : null;
+    p.items.inventory.slots[p.items.hand] = held.count > n ? { ...held, count: held.count - n } : null;
     p.items.inventory.markChanged();
     this.throwStack(p, { ...cloneStack(held), count: n });
   }
 
+  /** Swaps what the two hands hold. */
+  swapHands(p: ItemPlayer): void {
+    const { slots } = p.items.inventory;
+    const main = slots[p.items.selected] ?? null;
+    slots[p.items.selected] = slots[PLAYER_OFFHAND] ?? null;
+    slots[PLAYER_OFFHAND] = main;
+    p.items.inventory.markChanged();
+  }
+
   /** Replaces the held stack (after use, wear or consumption). */
   setHeld(p: ItemPlayer, stack: ItemStack | null): void {
-    p.items.inventory.slots[p.items.selected] = stack && stack.count > 0 ? stack : null;
+    p.items.inventory.slots[p.items.hand] = stack && stack.count > 0 ? stack : null;
     p.items.inventory.markChanged();
   }
 
@@ -129,7 +145,7 @@ export class ItemSystem {
     const worn = inv.slots[slot] ?? null;
     // Armor never stacks (maxStack 1, enforced by sanitize), so this is a plain swap.
     inv.slots[slot] = held;
-    inv.slots[p.items.selected] = worn;
+    inv.slots[p.items.hand] = worn;
     inv.markChanged();
     return true;
   }

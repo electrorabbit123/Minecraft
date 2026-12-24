@@ -18,6 +18,7 @@ export const ACTIONS = [
   'use',
   'pick_block',
   'drop',
+  'swap_hands',
   'inventory',
   'map',
   'pause',
@@ -60,6 +61,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   use: ['Mouse2', 'Pad6'],
   pick_block: ['Mouse1', 'Pad2'],
   drop: ['KeyQ', 'Pad13'],
+  swap_hands: ['KeyF'],
   inventory: ['KeyE', 'Pad3'],
   map: ['KeyM', 'Pad8'],
   pause: ['Escape', 'Pad9'],
@@ -68,7 +70,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   profiler: ['F4'],
   command: ['Slash', 'KeyT'],
   toggle_hud: ['F1'],
-  camera: ['KeyV', 'Pad12'],
+  camera: ['F5', 'KeyV', 'Pad12'],
   smooth_camera: ['F8'],
   hotbar_prev: ['Pad4'],
   hotbar_next: ['Pad5'],
@@ -91,15 +93,17 @@ export const rebound = (codes: readonly string[], code: string): string[] => [..
 /** Actions that may share a binding without it being a conflict (none by default). */
 const isAction = (v: unknown): v is Action => typeof v === 'string' && (ACTIONS as readonly string[]).includes(v);
 
-/** Merges stored bindings over the defaults, dropping anything malformed. `beforePads`: stored when there were no controllers, so their buttons are added. */
-export const sanitizeBindings = (stored: unknown, beforePads = false): Bindings => {
+/** Merges stored bindings over the defaults, dropping anything malformed. `version` is that of the settings they were stored with; what later versions added is filled in. */
+export const sanitizeBindings = (stored: unknown, version = 3): Bindings => {
   const out = structuredClone(DEFAULT_BINDINGS);
   if (typeof stored !== 'object' || stored === null) return out;
   for (const [action, codes] of Object.entries(stored as Record<string, unknown>)) {
     if (!isAction(action) || !Array.isArray(codes)) continue;
     const clean = codes.filter((c): c is string => typeof c === 'string' && /^[A-Za-z0-9]{1,24}$/.test(c)).slice(0, 4);
-    out[action] = beforePads ? [...clean, ...DEFAULT_BINDINGS[action].filter(isPad)] : clean;
+    out[action] = version === 1 ? [...clean, ...DEFAULT_BINDINGS[action].filter(isPad)] : clean;
   }
+  // Version 3 added F5 for the camera.
+  if (version < 3 && !Object.values(out).some((codes) => codes.includes('F5'))) out.camera = ['F5', ...out.camera].slice(0, 4);
   return out;
 };
 

@@ -9,7 +9,7 @@ import texturesJson from '../../assets/textures.json' with { type: 'json' };
 import { GameError, describeError } from '../core/errors.ts';
 import { consoleSink, getLogger, logHub } from '../core/log.ts';
 import { loadContent, type GameContent } from '../content/content.ts';
-import { PLAYER_ARMOR_START } from '../items/inventory.ts';
+import { PLAYER_ARMOR_START, PLAYER_OFFHAND } from '../items/inventory.ts';
 import { armorTotals } from '../items/items.ts';
 import { isMortal, type GameMode } from '../physics/player.ts';
 import { IdbStore } from '../server/save/idbStore.ts';
@@ -18,10 +18,12 @@ import { WorldStorage, deleteWorld, listWorlds } from '../server/save/worldStora
 import { serverUrl } from '../net/socket.ts';
 import { ClientGame, type WorkerUrls } from './game.ts';
 import { InventoryView } from './ui/inventoryScreen.ts';
+import { startPanorama } from './ui/panorama.ts';
 import { installPixelIcons } from './ui/pixelIcons.ts';
 import { setLanguage, t } from './i18n.ts';
 import { nextTutorial, type AdvancementDef } from '../survival/advancements.ts';
 import { Input, isPad, type Action } from './input.ts';
+import { drawFigure, type FigureParts } from './render/figure.ts';
 import { buildTextureLayers } from './render/atlas.ts';
 import { validateTextureSet, type TextureSet } from './render/textureGen.ts';
 import { TouchControls, wantsTouchControls } from './touch.ts';
@@ -91,6 +93,12 @@ class App {
   constructor() {
     this.canvas = document.getElementById('view') as HTMLCanvasElement;
     this.uiRoot = document.getElementById('ui')!;
+    const scenery = document.createElement('canvas');
+    const panorama = document.createElement('div');
+    panorama.className = 'panorama';
+    panorama.append(scenery);
+    this.uiRoot.before(panorama);
+    void startPanorama(scenery, () => !this.game && !document.hidden, () => this.settings.reducedMotion).catch((e: unknown) => log.warn('The menu background could not be shown', { error: describeError(e) }));
     this.settings = loadSettings(storage());
     // Phones and tablets: lighter defaults the first time (nothing saved yet), touch controls on.
     this.touchMode = wantsTouchControls();
@@ -136,13 +144,14 @@ class App {
             }).catch(() => {});
         },
       });
-      this.touch.bindHotbar(this.hud.hotbarElement, (slot) => this.game?.selectSlot(slot));
+      this.touch.bindHotbar(this.hud.hotbarElement, (slot) => this.game?.selectSlot(slot), () => this.game?.swapHands());
     }
     this.inventoryView = new InventoryView(this.content.items, this.content.recipes, this.icons, {
       op: (op, slot, button, hotbar, all, slots) => this.game?.windowOp(op, slot, button, hotbar, all, slots),
       close: () => this.game?.closeWindow(),
       fill: (recipe, all) => this.game?.fillRecipe(recipe, all),
       selectTrade: (index) => this.game?.selectTrade(index),
+      drawPlayer: (canvas, yaw) => this.drawPlayer(canvas, yaw),
     });
     this.screens = new Screens(this.uiRoot, this.actions());
     this.screens.onChange = (active) => this.onScreenChange(active);
@@ -479,6 +488,11 @@ class App {
       },
       nextCamera: () => this.game?.nextView(),
       lastWorld: () => this.settings.lastWorld,
+      drawSkin: (canvas, skin, yaw) => drawFigure(canvas, this.figureParts(), yaw, 0, { skin, armor: [], shield: 'none' }, null, null),
+      openInventory: () => {
+        this.screens.clear();
+        this.game?.openInventory();
+      },
       inventoryRoot: () => this.inventoryView.root,
       closeWindow: () => {
         if (this.game?.window) this.game.closeWindow();
@@ -578,7 +592,10 @@ class App {
           this.chatLines = [...this.chatLines, line].slice(-50);
           this.hud.notice('info', line);
         },
-        onInventoryChange: () => this.refreshHud(),
+        onInventoryChange: () => {
+          this.refreshHud();
+          this.inventoryView.refreshFigure();
+        },
         onWindow: (msg) => {
           if (msg) {
             if (this.screens.active !== 'window') {
@@ -708,6 +725,16 @@ class App {
   private refreshGoal(): void {
     const show = this.goal && this.settings.tutorialHints && isMortal(this.game?.mode ?? '');
     this.hud.setGoal(show ? t('tutorial.goal', { text: t(`advancement.${this.goal!.id}.hint`) }) : null);
+  }
+
+  private figureParts(): FigureParts {
+    return { blocks: this.content.blocks, items: this.content.items, tiles: this.tiles, layerOf: this.layerOf, def: this.content.creatures.get('lw:player')! };
+  }
+
+  /** The player with what they wear and hold now. */
+  private drawPlayer(canvas: HTMLCanvasElement, yaw: number): void {
+    const game = this.game;
+    if (game) drawFigure(canvas, this.figureParts(), yaw, 0, game.outfit(), game.heldStack()?.item ?? null, game.inventory[PLAYER_OFFHAND]?.item ?? null);
   }
 
   private onAction(action: Action): void {

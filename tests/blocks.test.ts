@@ -168,5 +168,18 @@ test('placement: adjacency, replaceable targets, pillars, slabs and support', ()
   assert.equal(resolvePlacement(blocks, world, { x: 3, y: groundY + 1, z: 3, face: Dir.Up, hitY: 1, def: def('lw:sunbloom') }), null);
   assert.ok(resolvePlacement(blocks, world, { x: 3, y: groundY + 1, z: 3, face: Dir.Up, hitY: 1, def: def('lw:torch') }), 'torch on a solid block');
   assert.equal(resolvePlacement(blocks, world, { x: 8, y: groundY + 1, z: 8, face: Dir.Up, hitY: 1, def: def('lw:torch') }), null, 'no torch on a half slab');
+  // On a wall a torch leans out of the block it hangs on, needs that block, and stays inside its own cell.
+  world.setState(3, groundY + 4, 3, blocks.stateOf('lw:stone'));
+  for (const [face, attach, dx, dz] of [[Dir.East, 'west', 1, 0], [Dir.West, 'east', -1, 0], [Dir.South, 'north', 0, 1], [Dir.North, 'south', 0, -1]] as const) {
+    const r = resolvePlacement(blocks, world, { x: 3, y: groundY + 4, z: 3, face, hitY: 0.5, def: def('lw:torch') })!;
+    assert.deepEqual([r.x, r.z, blocks.getProperty(r.state, 'attach')], [3 + dx, 3 + dz, attach]);
+    const p = blocks.quadModel(r.state)!.flatMap((q) => [...q.positions]);
+    assert.ok(p.every((v) => v >= 0 && v <= 1), 'inside the cell');
+    const axis = dx ? 0 : 2;
+    const at = (top: boolean): number => { const ys = p.filter((_, i) => i % 3 === 1); const y = top ? Math.max(...ys) : Math.min(...ys); return p[p.findIndex((v, i) => i % 3 === 1 && v === y) - 1 + axis]!; };
+    assert.ok((at(true) - at(false)) * (dx + dz) > 0.1, 'the flame is further from the wall than the foot');
+    assert.equal(canSurvive(blocks, { getState: () => blocks.airState }, r.x, r.y, r.z, r.state), false);
+  }
+  assert.equal(resolvePlacement(blocks, world, { x: 3, y: groundY + 4, z: 3, face: Dir.Down, hitY: 0, def: def('lw:torch') }), null, 'none under a ceiling');
   assert.equal(resolvePlacement(blocks, world, { x: 1, y: groundY, z: 1, face: Dir.Up, hitY: 1, def: def('lw:air') }), null);
 });

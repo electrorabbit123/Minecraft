@@ -12,7 +12,12 @@ import { POS_SCALE, VERTEX_BYTES, VertexFlag } from '../mesh/mesher.ts';
 export const DYNAMIC_ORIGIN_OFFSET = 128;
 const MAX_QUADS = 8000;
 
-export class DynamicMeshBuilder {
+/** Anything that takes quads: 4 corners (x,y,z) with uvs, a texture layer, light, face and tint. */
+export interface QuadSink {
+  quad(corners: readonly number[], uvs: readonly number[], layer: number, sky: number, block: number, face: number, rgb: readonly number[]): boolean;
+}
+
+export class DynamicMeshBuilder implements QuadSink {
   private readonly buf = new ArrayBuffer(MAX_QUADS * 4 * VERTEX_BYTES);
   private readonly u16 = new Uint16Array(this.buf);
   private readonly u8 = new Uint8Array(this.buf);
@@ -59,7 +64,7 @@ export class DynamicMeshBuilder {
       this.u8[b + 4] = rgb[0]!;
       this.u8[b + 5] = rgb[1]!;
       this.u8[b + 6] = rgb[2]!;
-      this.u8[b + 7] = 255;
+      this.u8[b + 7] = 0;
       this.verts++;
     }
     return true;
@@ -86,7 +91,7 @@ export const itemLook = (blocks: BlockRegistry, items: ItemRegistry, layerOf: Re
 
 /** A box's six faces with one texture layer per face, optionally rotated about its vertical axis. */
 export const addBox = (
-  m: DynamicMeshBuilder,
+  m: QuadSink,
   cx: number,
   cy: number,
   cz: number,
@@ -129,7 +134,7 @@ export const addBox = (
 
 /** Adds a dropped item: a small spinning cube for full-block items, a camera-facing sprite otherwise. */
 export const addItemEntity = (
-  m: DynamicMeshBuilder,
+  m: QuadSink,
   blocks: BlockRegistry,
   items: ItemRegistry,
   layerOf: ReadonlyMap<string, number>,

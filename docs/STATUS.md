@@ -432,4 +432,16 @@ Known limitations
   recipes but no blocks; paths broke on Windows and in folders with spaces.
 - Not done: worlds are backed up whole, in memory; undo covers the edited blocks, not water that has
   flowed since.
+
+## Version 1.1.0
+- Water sheets meet everywhere: every wave repeats exactly once per 64 blocks (positions reach the shader modulo 64).
+  Merged faces grow by a fraction of a pixel, which closes the pinholes between them.
+- F5 changes the view. Torches lean out from walls. F3 shows the real tick rate (20 a second).
+- Rain: slanted translucent streaks, rings where drops land, haze, ground that gets wet and dries. Shade is bluish,
+  sunlight warm; real shadows are the default on computers (settings saved with the old default move up).
+- Off hand: F swaps hands, and its item is used when the main one has no use. Shields stop hits from the front. A
+  torch in either hand lights the surroundings (only for the one holding it).
+- Players show their armor, shield and skin (six colours); the inventory shows the player.
+- Front page with a turning panorama, taken in the game (seed "lakes"; assets/panorama-*.jpg). Protocol 11.
+- Not done: skins from picture files; moving slower behind a shield.
 See docs/PLAN.md.

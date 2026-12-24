@@ -1,6 +1,6 @@
 {
   "name": "loamwright",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Loamwright \u2014 an original voxel survival sandbox (TypeScript + WebGL2, authoritative simulation core).",
   "type": "module",

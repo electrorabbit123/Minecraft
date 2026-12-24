@@ -549,14 +549,21 @@ const GENERATORS: Record<string, Generator> = {
     }
   },
 
-  /** Falling rain: thin translucent streaks on transparent. colors: [streak]. */
+  /** Falling rain: thin streaks that fade out behind the drop. colors: [streak]. */
   rain: (t, p, _r, seed) => {
     for (let i = 0; i < TILE * TILE; i++) t.set(i % TILE, Math.floor(i / TILE), p[0]!, 0);
-    for (let k = 0; k < 4; k++) {
-      const x = Math.floor(pixelHash(seed, k, 0) * TILE);
+    for (let k = 0; k < 5; k++) {
+      const x = (k * 3 + Math.floor(pixelHash(seed, k, 0) * 3)) % TILE;
       const y0 = Math.floor(pixelHash(seed, k, 1) * TILE);
-      for (let j = 0; j < 6; j++) t.set(x, (y0 + j) % TILE, p[0]!, 255);
+      const len = 5 + Math.floor(pixelHash(seed, k, 2) * 6);
+      // Clear at the tail, brightest at the drop.
+      for (let j = 0; j < len; j++) t.set(x, (y0 + j) % TILE, p[0]!, Math.round(20 + (130 * (j + 1)) / len));
     }
+  },
+
+  /** The ring a raindrop leaves where it lands. colors: [ring]. */
+  ripple: (t, p) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, p[0]!, Math.round(150 * Math.max(0, 1 - Math.abs(Math.hypot(x - 7.5, y - 7.5) - 6.2))));
   },
 
   /** Falling snow: soft white flakes on transparent. */
@@ -641,6 +648,18 @@ const GENERATORS: Record<string, Generator> = {
       t.set(10, 11, p[0]!);
     } else if (r.feature === 'bird') {
       for (let x = 6; x <= 9; x++) t.set(x, 11, p[2]!);
+    }
+  },
+
+  /** A wooden shield with an iron rim and boss. colors: [dark, wood, light wood, iron]. */
+  shield: (t, p) => {
+    for (let y = 1; y <= 14; y++) {
+      const half = y <= 8 ? 6 : 6 - Math.floor((y - 8) * 0.95);
+      for (let x = 8 - half; x < 8 + half; x++) {
+        const rim = y === 1 || x === 8 - half || x === 7 + half || y === 14;
+        const boss = Math.hypot(x - 7.5, y - 6.5) < 2.3;
+        t.set(x, y, rim ? p[3]! : boss ? p[3]! : (x & 3) === 0 ? p[0]! : p[(x >> 2) & 1 ? 2 : 1]!);
+      }
     }
   },
 
